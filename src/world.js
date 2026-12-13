@@ -114,6 +114,13 @@ export class World {
     // 看板
     this.block(-2.2, 2.2, 3.2, 3.8, -4.2, -4.0, 0x8b1e1e, { collide: false });
 
+    // ガソリンスタンド（店の前の道、西側）
+    this.block(-27, -17, 0, 0.3, 3, 9, 0xe8e8e8, { collide: false, shadow: false });
+    this.block(-26, -18, 0, 2.6, 2.5, 3.5, 0xdddddd);            // 屋根の柱
+    this.block(-24.8, -19.2, 0.3, 0.9, 4.5, 5.5, 0xcc2222);      // 給油機
+    this.block(-24.8, -19.2, 0.3, 0.9, 6.5, 7.5, 0xcc2222);
+    this.interact('gas', 'shop', -21, 6.5, 'ガソリンスタンド（給油）');
+
     // 車（店の前）
     this.car = this.makeCar(0xc0392b);
     this.car.position.set(-12, 0, 1);

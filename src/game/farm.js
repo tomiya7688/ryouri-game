@@ -103,9 +103,9 @@ export function plotAction(p, action, arg) {
       if (p.growth < c.growDays) return { ok: false, msg: `まだ収穫できない（あと${Math.ceil(c.growDays - p.growth)}日）` };
       const name = p.crop;
       const quality = Math.round(p.health);
-      const count = Math.max(1, Math.round(c.yield * p.health / 100));
+      const grams = Math.max(1, Math.round(c.yield * c.gramsPerPiece * p.health / 100));
       clearPlot(p);
-      return { ok: true, msg: `${name}を${count}個収穫した（品質${quality}）`, minutes: 20, produce: { name, count, quality } };
+      return { ok: true, msg: `${name}を${grams}g収穫した（品質${quality}）`, minutes: 20, produce: { name, grams, quality } };
     }
     default:
       return { ok: false, msg: '不明な作業' };

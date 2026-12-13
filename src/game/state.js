@@ -1,6 +1,6 @@
 import { CONFIG } from '../config.js';
 import { DISHES } from '../data/dishes.js';
-import { SHOP_ITEMS } from '../data/ingredients.js';
+import { INGREDIENTS, SHOP_ITEMS, FERTILIZERS } from '../data/ingredients.js';
 import { CROPS } from '../data/crops.js';
 import { createPlots, dailyFarmTick, randomWeather, plotAction, clamp } from './farm.js';
 
@@ -11,7 +11,7 @@ const SHOP_BY_NAME = Object.fromEntries(SHOP_ITEMS.map(i => [i.name, i]));
 let nextId = 1;
 const newId = () => nextId++;
 
-// 状態。時刻 now は「0日目 0:00 からの経過分」。day は now を 1440 で割った値 + 1。
+// 状態。now は「0日目 0:00 からの経過分」。食材の在庫は g（グラム）、種・肥料は袋（個）。
 export function createState(rng = Math.random) {
   return {
     now: (CONFIG.startDay - 1) * DAY + CONFIG.startMinute,
@@ -19,13 +19,14 @@ export function createState(rng = Math.random) {
     reputation: CONFIG.shop.startReputation,
     location: 'shop',        // 'shop' | 'farm'
     weather: randomWeather(rng),
-    stock: {},               // 食材・種・肥料・収穫物 name -> qty
-    plates: [],              // 料理 { id, dish, kcal, quality }
-    deliveries: [],          // 配送中 { id, items: {name: qty}, at }
+    fuel: CONFIG.car.startLiters,
+    stock: {},               // 食材 name -> g ／ 種 '種:X' ・肥料 '肥料:X' -> 袋
+    plates: [],              // 料理 { id, dish, kcal, grams, quality }
+    deliveries: [],          // 配送中 { id, items: {name: amount}, at }
     incoming: [],            // 未受付の注文
     accepted: [],            // 受付済み（夜の来店待ち）
     ringing: null,           // 電話が鳴っている { at }
-    listings: [],            // 裏手の直売 { id, name, qty, base, price, quality, plate? }
+    listings: [],            // 裏手の直売 { id, kind:'g'|'plate', name, qty, base, price, quality, plate? }
     plots: createPlots(),
     log: [],
   };
@@ -45,24 +46,27 @@ export function addLog(state, msg) {
 
 export function dishInfo(name) { return DISH_BY_NAME[name]; }
 export function seedName(crop) { return `種:${crop}`; }
+export const yen = n => `${Math.round(n).toLocaleString()}円`;
+
+// 料理の「目安」カロリー（標準の1食分を材料から計算）
+export function kcalOf(ingredients) {
+  return Object.entries(ingredients).reduce((s, [n, g]) => s + (INGREDIENTS[n]?.kcal ?? 0) * g / 100, 0);
+}
+export function standardKcal(dishName) { return Math.round(kcalOf(dishInfo(dishName).ingredients)); }
 
 // ----- 注文 -----
 
-// 1食分（1〜4品、合計 kcal が目標 ±10%）を組み立てる
+// 1食分（1〜4品、目安の合計が 650kcal ±10%）を組み立てる
 export function composeMeal(rng = Math.random) {
   const target = CONFIG.meal.kcalTarget;
-  const lo = target * (1 - CONFIG.meal.goodTolerance);
-  const hi = target * (1 + CONFIG.meal.goodTolerance);
+  const lo = target * 0.9, hi = target * 1.1;
   let best = null;
   for (let attempt = 0; attempt < 400; attempt++) {
     const k = 1 + Math.floor(rng() * 4);
-    const picks = [];
     const pool = [...DISHES];
-    for (let i = 0; i < k && pool.length; i++) {
-      const idx = Math.floor(rng() * pool.length);
-      picks.push(pool.splice(idx, 1)[0]);
-    }
-    const sum = picks.reduce((s, d) => s + d.kcal, 0);
+    const picks = [];
+    for (let i = 0; i < k && pool.length; i++) picks.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+    const sum = picks.reduce((s, d) => s + standardKcal(d.name), 0);
     if (sum >= lo && sum <= hi) return picks.map(d => d.name);
     if (!best || Math.abs(sum - target) < Math.abs(best.sum - target)) best = { sum, names: picks.map(d => d.name) };
   }
@@ -73,24 +77,20 @@ export function suggestedPrice(dishNames) {
   const avgRarity = dishNames.reduce((s, n) => s + dishInfo(n).rarity, 0) / dishNames.length;
   const { priceMin, priceMax, priceStep } = CONFIG.shop;
   const f = clamp(((avgRarity - 1) / 4) * 0.7 + 0.15, 0, 1);
-  const raw = priceMin + f * (priceMax - priceMin);
-  return Math.round(raw / priceStep) * priceStep;
+  return Math.round((priceMin + f * (priceMax - priceMin)) / priceStep) * priceStep;
 }
 
 function makeOrder(state, channel, rng) {
   const dishes = composeMeal(rng);
-  const kcal = dishes.reduce((s, n) => s + dishInfo(n).kcal, 0);
   return {
-    id: newId(), channel, dishes, kcal,
+    id: newId(), channel, dishes,
+    kcal: dishes.reduce((s, n) => s + standardKcal(n), 0),  // 客の目安カロリー
     suggested: suggestedPrice(dishes),
-    price: null,
-    createdAt: state.now,
-    arriveAt: null, deadline: null,
-    status: 'incoming',
+    price: null, createdAt: state.now,
+    arriveAt: null, deadline: null, status: 'incoming',
   };
 }
 
-// 毎分の抽選で来店・電話を発生させる
 function rollCustomers(state, events, rng) {
   const m = minuteOf(state.now);
   if (m >= CONFIG.walkInStart && m < CONFIG.walkInEnd && state.incoming.length < CONFIG.orders.maxIncoming) {
@@ -128,67 +128,78 @@ export function acceptOrder(state, id, price, rng = Math.random) {
   const { priceMin, priceMax } = CONFIG.shop;
   if (price < priceMin || price > priceMax) return { ok: false, msg: '価格は3万〜10万円の範囲で' };
   const dayIndex = Math.floor(state.now / DAY);
-  o.price = price;
-  o.status = 'accepted';
+  Object.assign(o, { price, status: 'accepted' });
   // 客は翌日の 17:00〜21:00 のランダムな時刻に来店する
   o.arriveAt = (dayIndex + 1) * DAY + CONFIG.dinnerMinute + Math.floor(rng() * (CONFIG.serviceEndMinute - CONFIG.dinnerMinute));
   o.deadline = (dayIndex + 1) * DAY + CONFIG.serviceEndMinute;
   state.incoming = state.incoming.filter(x => x.id !== id);
   state.accepted.push(o);
-  addLog(state, `注文を受付（${price.toLocaleString()}円）：${o.dishes.join('、')}`);
+  addLog(state, `注文を受付（${yen(price)}）：${o.dishes.join('、')}`);
   return { ok: true };
 }
 
 export function declineOrder(state, id) {
-  const o = state.incoming.find(x => x.id === id);
-  if (!o) return { ok: false, msg: '注文が見つからない' };
+  if (!state.incoming.some(x => x.id === id)) return { ok: false, msg: '注文が見つからない' };
   state.incoming = state.incoming.filter(x => x.id !== id);
   state.reputation = clamp(state.reputation + CONFIG.reputation.declined, 0, 100);
   addLog(state, `注文を断った（評判 ${CONFIG.reputation.declined}）`);
   return { ok: true };
 }
 
-// ----- 通販 -----
+// ----- 通販（食材は g 単位、種・肥料は袋） -----
 
-export function buyOnline(state, name, qty = 1) {
-  let unit, hours;
+export function buyOnline(state, name, amount) {
+  let cost, hours, unitLabel;
   if (name.startsWith('種:')) {
-    const crop = name.slice(2);
-    const c = CROPS[crop];
+    const c = CROPS[name.slice(2)];
     if (!c) return { ok: false, msg: '不明な種' };
-    unit = c.seedPrice; hours = c.seedHours;
+    cost = c.seedPrice * amount; hours = c.seedHours; unitLabel = `${amount}袋`;
+  } else if (FERTILIZERS[name]) {
+    const f = FERTILIZERS[name];
+    cost = f.price * amount; hours = f.hours; unitLabel = `${amount}袋`;
   } else {
     const item = SHOP_BY_NAME[name];
     if (!item) return { ok: false, msg: '通販で扱っていない' };
-    unit = item.price; hours = item.hours;
+    cost = item.price * amount / 100; hours = item.hours; unitLabel = `${amount}g`;
   }
-  const cost = unit * qty;
   if (state.money < cost) return { ok: false, msg: '所持金が足りない' };
   state.money -= cost;
-  state.deliveries.push({ id: newId(), items: { [name]: qty }, at: state.now + hours * 60 });
-  addLog(state, `ネット注文：${name} ×${qty}（${hours}時間後に届く）`);
-  return { ok: true, msg: `${name} ×${qty} を注文した（${hours}時間後に届く）` };
+  state.deliveries.push({ id: newId(), items: { [name]: amount }, at: state.now + hours * 60 });
+  addLog(state, `ネット注文：${name} ${unitLabel}（${yen(cost)}・${hours}時間後に届く）`);
+  return { ok: true, msg: `${name} ${unitLabel}を注文（${hours}時間後に届く）` };
 }
 
-// ----- 調理 -----
+// ----- 調理（分量は自分で量る） -----
 
-export function canCook(state, dishName) {
+// weights: { 材料名: g }。省略時は標準量。
+export function canCook(state, dishName, weights) {
   const d = dishInfo(dishName);
   if (!d) return { ok: false, msg: '不明な料理' };
-  const missing = Object.entries(d.ingredients).filter(([n, q]) => (state.stock[n] ?? 0) < q).map(([n]) => n);
+  const w = weights ?? d.ingredients;
+  const missing = Object.keys(d.ingredients).filter(n => (state.stock[n] ?? 0) < (w[n] ?? 0));
   if (missing.length) return { ok: false, msg: `食材が足りない：${missing.join('、')}`, missing };
   return { ok: true };
 }
 
-export function cook(state, dishName, portion = 1, rng = Math.random) {
+export function cook(state, dishName, weights, rng = Math.random) {
   const d = dishInfo(dishName);
-  const check = canCook(state, dishName);
+  const w = {};
+  for (const n of Object.keys(d.ingredients)) {
+    const g = Number(weights?.[n] ?? d.ingredients[n]);
+    if (!Number.isFinite(g) || g < 0) return { ok: false, msg: `${n}の量が正しくない` };
+    w[n] = g;
+  }
+  const check = canCook(state, dishName, w);
   if (!check.ok) return check;
-  for (const [n, q] of Object.entries(d.ingredients)) state.stock[n] -= q;
+  for (const [n, g] of Object.entries(w)) state.stock[n] -= g;
   cleanStock(state);
+  const grams = Object.values(w).reduce((s, g) => s + g, 0);
+  const kcal = Math.round(kcalOf(w));
   const quality = Math.round(clamp(60 + rng() * 40, 0, 100));
-  state.plates.push({ id: newId(), dish: dishName, kcal: Math.round(d.kcal * portion), quality, portion });
-  addLog(state, `${dishName}を調理した（${Math.round(d.kcal * portion)}kcal・品質${quality}）`);
+  state.plates.push({ id: newId(), dish: dishName, kcal, grams, quality });
+  const gas = d.cookMinutes * CONFIG.fixedCosts.gasPerCookMinute;
+  state.money -= gas;
+  addLog(state, `${dishName}を調理（${grams}g・${kcal}kcal・品質${quality}・ガス代${yen(gas)}）`);
   return { ok: true, minutes: d.cookMinutes };
 }
 
@@ -201,38 +212,76 @@ function cleanStock(state) {
 export function farmAction(state, plotId, action, arg) {
   const p = state.plots[plotId];
   if (!p) return { ok: false, msg: '区画がない' };
-  if (action === 'plant') {
-    if ((state.stock[seedName(arg)] ?? 0) < 1) return { ok: false, msg: `${arg}の種がない` };
-  }
+  if (action === 'plant' && (state.stock[seedName(arg)] ?? 0) < 1) return { ok: false, msg: `${arg}の種がない` };
   if (action === 'fertilize' && (state.stock['肥料:化成肥料'] ?? 0) < 1) return { ok: false, msg: '肥料がない' };
   const r = plotAction(p, action, arg);
   if (!r.ok) return r;
   if (r.consumeSeed) state.stock[seedName(r.consumeSeed)] -= 1;
   if (r.consumeFert) state.stock['肥料:化成肥料'] -= 1;
+  if (action === 'water') {
+    state.money -= CONFIG.fixedCosts.waterPerWatering;
+  }
   if (r.produce) {
-    const { name, count, quality } = r.produce;
-    state.stock[name] = (state.stock[name] ?? 0) + count;
-    addLog(state, `${name}を${count}個収穫（品質${quality}）`);
+    const { name, grams, quality } = r.produce;
+    state.stock[name] = (state.stock[name] ?? 0) + grams;
+    addLog(state, `${name}を${grams}g収穫（品質${quality}）`);
   }
   cleanStock(state);
   return r;
 }
 
-// ----- 裏手の直売 -----
+// ----- 車・ガソリン -----
+
+export function refuel(state, liters) {
+  const { tankLiters, gasPricePerLiter, refuelMinutesPerStep } = CONFIG.car;
+  if (state.location !== 'shop') return { ok: false, msg: 'ガソリンスタンドは店の近くにある' };
+  const room = tankLiters - state.fuel;
+  const add = Math.min(liters, room);
+  if (add <= 0) return { ok: false, msg: 'タンクは満タンです' };
+  const cost = Math.round(add * gasPricePerLiter);
+  if (state.money < cost) return { ok: false, msg: '所持金が足りない' };
+  state.money -= cost;
+  state.fuel = +(state.fuel + add).toFixed(1);
+  addLog(state, `給油：${add}L（${yen(cost)}）`);
+  return { ok: true, minutes: Math.ceil(add / CONFIG.car.refuelLitersPerStep) * refuelMinutesPerStep };
+}
+
+export function roadService(state) {
+  const { roadServiceFee, roadServiceMinutes, roadServiceLiters } = CONFIG.car;
+  if (state.fuel >= CONFIG.car.fuelPerDrive) return { ok: false, msg: '燃料は足りている' };
+  if (state.money < roadServiceFee) return { ok: false, msg: '所持金が足りない' };
+  state.money -= roadServiceFee;
+  state.fuel = +(state.fuel + roadServiceLiters).toFixed(1);
+  addLog(state, `ロードサービスで${roadServiceLiters}L届いた（${yen(roadServiceFee)}）`);
+  return { ok: true, minutes: roadServiceMinutes };
+}
+
+// 車で移動（燃料を使う）
+export function drive(state, to) {
+  if (state.location === to) return { ok: false, msg: 'すでにその場所にいる' };
+  const need = CONFIG.car.fuelPerDrive;
+  if (state.fuel < need) return { ok: false, msg: 'ガソリンが足りない（ガソリンスタンドへ、または燃料切れのロードサービス）' };
+  state.fuel = +(state.fuel - need).toFixed(1);
+  const events = advance(state, CONFIG.car.driveMinutes);
+  state.location = to;
+  addLog(state, to === 'farm' ? '車で畑に着いた' : '車で店に戻った');
+  return { ok: true, events };
+}
+
+// ----- 裏手の直売（食材は 100g 単位で売る） -----
 
 function baseValueOf(name) {
   const s = SHOP_BY_NAME[name];
-  if (s) return s.price * 1.3;
-  if (CROPS[name]) return 300;
-  return 500;
+  if (s) return s.price * CONFIG.stall.baseMultiplier;   // 100gあたり
+  return 150;                                              // 畑の収穫物 100gあたり
 }
 
-export function listStock(state, name, qty, price) {
+export function listStock(state, name, grams, pricePer100g) {
   const have = state.stock[name] ?? 0;
-  if (have < qty) return { ok: false, msg: '在庫が足りない' };
-  state.stock[name] -= qty;
+  if (have < grams) return { ok: false, msg: '在庫が足りない' };
+  state.stock[name] -= grams;
   cleanStock(state);
-  state.listings.push({ id: newId(), kind: 'stock', name, qty, base: baseValueOf(name), price, quality: 70 });
+  state.listings.push({ id: newId(), kind: 'g', name, qty: grams, base: baseValueOf(name), price: pricePer100g, quality: 70 });
   return { ok: true };
 }
 
@@ -240,8 +289,7 @@ export function listPlate(state, plateId, price) {
   const idx = state.plates.findIndex(p => p.id === plateId);
   if (idx < 0) return { ok: false, msg: '料理が見つからない' };
   const plate = state.plates.splice(idx, 1)[0];
-  const d = dishInfo(plate.dish);
-  const base = 1500 + d.rarity * 1500 + plate.kcal * 2;
+  const base = 1500 + dishInfo(plate.dish).rarity * 1500 + plate.kcal * 2;
   state.listings.push({ id: newId(), kind: 'plate', name: plate.dish, qty: 1, base, price, quality: plate.quality, plate });
   return { ok: true };
 }
@@ -250,12 +298,12 @@ export function withdrawListing(state, id) {
   const l = state.listings.find(x => x.id === id);
   if (!l) return { ok: false, msg: '出品が見つからない' };
   state.listings = state.listings.filter(x => x.id !== id);
-  if (l.kind === 'stock') state.stock[l.name] = (state.stock[l.name] ?? 0) + l.qty;
+  if (l.kind === 'g') state.stock[l.name] = (state.stock[l.name] ?? 0) + l.qty;
   else state.plates.push(l.plate);
   return { ok: true };
 }
 
-// 売れるかどうか：値段が基準より高いほど売れにくい。運と品質も影響する。
+// 売れるかどうか：値段が基準より高いほど売れにくい。品質と運も影響する。
 export function salesRoll(listing, rng = Math.random) {
   const ratio = listing.price / listing.base;
   const luck = 0.6 + rng() * 0.8;
@@ -265,21 +313,36 @@ export function salesRoll(listing, rng = Math.random) {
 
 function hourlySales(state, events, rng) {
   for (const l of [...state.listings]) {
-    if (l.qty <= 0) continue;
-    if (salesRoll(l, rng)) {
-      l.qty -= 1;
-      state.money += l.price;
-      addLog(state, `裏手で${l.name}が売れた（+${l.price.toLocaleString()}円）`);
-      events.push({ type: 'sold', listing: l });
-      if (l.qty <= 0) state.listings = state.listings.filter(x => x.id !== l.id);
+    if (l.qty <= 0 || !salesRoll(l, rng)) continue;
+    let revenue, sold;
+    if (l.kind === 'g') {
+      sold = Math.min(100, l.qty);
+      revenue = l.price * sold / 100;
+      l.qty -= sold;
+    } else {
+      sold = 1; revenue = l.price; l.qty = 0;
     }
+    state.money += revenue;
+    addLog(state, `裏手で${l.name}${l.kind === 'g' ? `${sold}g` : '1皿'}が売れた（+${yen(revenue)}）`);
+    events.push({ type: 'sold', listing: l });
+    if (l.qty <= 0) state.listings = state.listings.filter(x => x.id !== l.id);
   }
 }
 
 // ----- 来店客の提供 -----
 
+// 料理の量の判定。目安 kcal（注文の合計）に対する、実際の kcal の比で満足度が決まる。
+export function judgeMeal(actual, target) {
+  const r = actual / target;
+  const m = CONFIG.meal;
+  if (r < m.refuseLow || r > m.refuseHigh) return { verdict: 'refused', ratio: r };
+  if (r >= m.goodLow && r <= m.goodHigh) return { verdict: 'good', ratio: r };
+  if (r >= m.okLow && r <= m.okHigh) return { verdict: 'ok', ratio: r };
+  if (r > m.okHigh) return { verdict: 'overEaten', ratio: r };
+  return { verdict: 'underFed', ratio: r };
+}
+
 function tryServe(state, o, events) {
-  // 料理名ごとに 1 皿ずつ使う
   const used = [];
   for (const name of o.dishes) {
     const plate = state.plates.find(p => p.dish === name && !used.includes(p));
@@ -287,43 +350,47 @@ function tryServe(state, o, events) {
     used.push(plate);
   }
   const kcal = used.reduce((s, p) => s + p.kcal, 0);
-  const target = CONFIG.meal.kcalTarget;
-  const dev = Math.abs(kcal - target) / target;
   const avgQ = used.reduce((s, p) => s + p.quality, 0) / used.length;
-  const r = CONFIG.reputation;
+  const { verdict, ratio } = judgeMeal(kcal, o.kcal);
+  const R = CONFIG.reputation;
+  const pct = Math.round(ratio * 100);
 
-  if (dev > CONFIG.meal.okTolerance) {
-    state.reputation = clamp(state.reputation + r.refused, 0, 100);
-    addLog(state, `客が ${kcal}kcal の食事を受け取り拒否（評判 ${r.refused}）`);
-    o.status = 'done';
-    state.accepted = state.accepted.filter(x => x.id !== o.id);
-    events.push({ type: 'leave', order: o, result: 'refused' });
+  if (verdict === 'refused') {
+    state.reputation = clamp(state.reputation + R.refused, 0, 100);
+    addLog(state, `客は ${kcal}kcal（目安の${pct}%）で受け取り拒否（評判 ${R.refused}）`);
+    finish(state, o, events, 'refused');
     return true;
   }
+
   state.plates = state.plates.filter(p => !used.includes(p));
-  state.money += o.price;
-  let gain = dev <= CONFIG.meal.goodTolerance ? r.servedGood : r.served;
-  if (avgQ >= 80) gain += 1;
+  let gain = { good: R.good, ok: R.ok, overEaten: R.overEaten, underFed: R.underFed }[verdict];
+  let pay = o.price;
+  if (verdict === 'good' && avgQ >= 80) gain += 1;
+  if (verdict === 'underFed') pay = Math.round(o.price * CONFIG.meal.underPayFactor);
+  state.money += pay;
   state.reputation = clamp(state.reputation + gain, 0, 100);
-  addLog(state, `提供完了：${o.dishes.join('、')}（${kcal}kcal）+${o.price.toLocaleString()}円・評判 +${gain}`);
+  const label = { good: '満足', ok: '普通', overEaten: '食べきれず残した', underFed: '少なくて不満' }[verdict];
+  addLog(state, `提供（${label}・${kcal}kcal／目安の${pct}%）+${yen(pay)}・評判 ${gain >= 0 ? '+' : ''}${gain}`);
+  finish(state, o, events, verdict);
+  return true;
+}
+
+function finish(state, o, events, result) {
   o.status = 'done';
   state.accepted = state.accepted.filter(x => x.id !== o.id);
-  events.push({ type: 'leave', order: o, result: 'served' });
-  return true;
+  events.push({ type: 'leave', order: o, result });
 }
 
 // ----- 時間の進行 -----
 
-// minutes 分進める。夜 24:00 になったら翌 6:00 まで眠って（残りの分は打ち切り）、農地の日次処理を行う。
+// minutes 分進める。夜 24:00 になったら翌 6:00 まで眠る（残りの分は打ち切り）。
 export function advance(state, minutes, rng = Math.random) {
   const events = [];
   let remaining = minutes;
   while (remaining > 0) {
     state.now += 1;
     remaining -= 1;
-
     if (minuteOf(state.now) === 0) {
-      // 就寝 → 翌朝
       state.now += CONFIG.wakeMinute;
       newDay(state, events, rng);
       addLog(state, `翌朝になった（天気：${weatherLabel(state.weather)}）`);
@@ -335,57 +402,44 @@ export function advance(state, minutes, rng = Math.random) {
 }
 
 function tick(state, events, rng) {
-  // 配送
   state.deliveries = state.deliveries.filter(d => {
-    if (state.now >= d.at) {
-      for (const [n, q] of Object.entries(d.items)) state.stock[n] = (state.stock[n] ?? 0) + q;
-      addLog(state, `配送が届いた：${Object.entries(d.items).map(([n, q]) => `${n}×${q}`).join('、')}`);
-      return false;
+    if (state.now < d.at) return true;
+    for (const [n, q] of Object.entries(d.items)) {
+      state.stock[n] = (state.stock[n] ?? 0) + q;
     }
-    return true;
+    addLog(state, `配送が届いた：${Object.entries(d.items).map(([n, q]) => `${n} ${q}`).join('、')}`);
+    return false;
   });
 
   rollCustomers(state, events, rng);
 
-  // 夜の来店
   for (const o of [...state.accepted]) {
     if (o.status === 'accepted' && state.now >= o.arriveAt) {
       o.status = 'arrived';
       addLog(state, `客が来店した（${o.dishes.join('、')}）`);
       events.push({ type: 'arrive', order: o });
     }
-    if (o.status === 'arrived') {
-      if (!tryServe(state, o, events) && state.now >= o.deadline) {
-        o.status = 'done';
-        state.reputation = clamp(state.reputation + CONFIG.reputation.failed, 0, 100);
-        state.accepted = state.accepted.filter(x => x.id !== o.id);
-        addLog(state, `料理が間に合わず失注（評判 ${CONFIG.reputation.failed}）`);
-        events.push({ type: 'leave', order: o, result: 'failed' });
-      }
+    if (o.status === 'arrived' && !tryServe(state, o, events) && state.now >= o.deadline) {
+      state.reputation = clamp(state.reputation + CONFIG.reputation.failed, 0, 100);
+      addLog(state, `料理が間に合わず失注（評判 ${CONFIG.reputation.failed}）`);
+      finish(state, o, events, 'failed');
     }
   }
 
-  // 1 時間ごとに直売の判定
   if (minuteOf(state.now) % 60 === 0) hourlySales(state, events, rng);
 }
 
 function newDay(state, events, rng) {
+  const f = CONFIG.fixedCosts;
+  const fixed = f.rentPerDay + f.utilitiesPerDay + f.waterPerDay;
+  state.money -= fixed;
+  addLog(state, `固定費を支払い（家賃・光熱費・水道 計${yen(fixed)}）`);
   state.weather = randomWeather(rng);
-  const report = dailyFarmTick(state.plots, state.weather, rng);
-  for (const r of report) addLog(state, r);
-  // 受付していない注文は 1 日過ぎたら自動で流れる
+  for (const r of dailyFarmTick(state.plots, state.weather, rng)) addLog(state, r);
+  // 受付していない注文は 1 日過ぎたら流れる
   state.incoming = state.incoming.filter(o => o.createdAt >= state.now - DAY);
 }
 
 export function weatherLabel(w) {
   return { sunny: '晴れ', cloudy: '曇り', rain: '雨', hot: '猛暑' }[w] ?? w;
-}
-
-// 車で畑へ（または店へ）移動
-export function drive(state, to) {
-  if (state.location === to) return { ok: false, msg: 'すでにその場所にいる' };
-  const events = advance(state, CONFIG.car.driveMinutes);
-  state.location = to;
-  addLog(state, to === 'farm' ? '車で畑に着いた' : '車で店に戻った');
-  return { ok: true, events };
 }

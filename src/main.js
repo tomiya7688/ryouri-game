@@ -1,10 +1,12 @@
 import { CONFIG } from './config.js';
+import { DISHES } from './data/dishes.js';
 import { World, SHOP_SPAWN, FARM_SPAWN } from './world.js';
 import {
   createState, advance, minuteOf, acceptOrder, declineOrder, answerPhone, buyOnline,
   cook, farmAction, listStock, listPlate, withdrawListing, drive, addLog,
+  refuel, roadService,
 } from './game/state.js';
-import { renderHud, panelFor } from './ui.js';
+import { renderHud, panelFor, weighedKcal } from './ui.js';
 import { clamp } from './game/farm.js';
 
 // ---- DOM ----
@@ -38,7 +40,7 @@ const el = {
 // ---- ゲーム状態 ----
 const state = createState();
 const world = new World(app);
-const ui = { kind: null, plotId: 0, pcTab: 'ingredients', portion: 1, prices: {} };
+const ui = { kind: null, plotId: 0, pcTab: 'ingredients', prices: {} };
 const player = { x: SHOP_SPAWN.x, z: SHOP_SPAWN.z, yaw: 0, pitch: 0 };
 const keys = {};
 let started = false;
@@ -85,9 +87,6 @@ function refreshPanel() {
     const span = document.getElementById(`price-${o.id}`);
     if (span) span.textContent = `${(ui.prices[o.id] ?? o.suggested).toLocaleString()}円`;
   }
-  // 分量の選択
-  const radio = el.panelBody.querySelector(`input[name="portion"][value="${ui.portion}"]`);
-  if (radio) radio.checked = true;
 }
 
 function message(msg) {
@@ -123,14 +122,30 @@ el.panelBody.addEventListener('click', e => {
     const r = buyOnline(state, t.dataset.name, Number(t.dataset.qty));
     if (!r.ok) message(r.msg);
   } else if (act === 'cook') {
-    const r = cook(state, t.dataset.name, ui.portion);
+    const idx = Number(t.dataset.dish);
+    const dish = DISHES[idx];
+    const weights = {};
+    for (const n of Object.keys(dish.ingredients)) {
+      const input = el.panelBody.querySelector(`input[data-dish="${idx}"][data-ing="${CSS.escape(n)}"]`);
+      weights[n] = Number(input?.value ?? 0);
+    }
+    const r = cook(state, dish.name, weights);
+    if (!r.ok) message(r.msg);
+    else step(r.minutes);
+  } else if (act === 'refuel') {
+    const r = refuel(state, Number(t.dataset.liters));
+    if (!r.ok) message(r.msg);
+    else step(r.minutes);
+  } else if (act === 'roadservice') {
+    const r = roadService(state);
     if (!r.ok) message(r.msg);
     else step(r.minutes);
   } else if (act === 'list') {
     let r;
     if (t.dataset.kind === 'stock') {
-      const input = document.getElementById(`sp-${t.dataset.idx}`);
-      r = listStock(state, t.dataset.name, 1, Number(input?.value) || 0);
+      const i = t.dataset.idx;
+      r = listStock(state, t.dataset.name, Number(document.getElementById(`sq-${i}`)?.value) || 0,
+        Number(document.getElementById(`sg-${i}`)?.value) || 0);
     } else {
       const input = document.getElementById(`pp-${t.dataset.id}`);
       r = listPlate(state, Number(t.dataset.id), Number(input?.value) || 0);
@@ -162,8 +177,14 @@ el.panelBody.addEventListener('click', e => {
   refreshPanel();
 });
 
-el.panelBody.addEventListener('change', e => {
-  if (e.target.name === 'portion') ui.portion = Number(e.target.value);
+// 量を変えたら、その分量のカロリーを即表示する
+el.panelBody.addEventListener('input', e => {
+  const idx = e.target.dataset?.dish;
+  if (idx === undefined) return;
+  const inputs = {};
+  el.panelBody.querySelectorAll(`input[data-dish="${idx}"]`).forEach(i => { inputs[i.dataset.ing] = i.value; });
+  const out = document.getElementById(`kc-${idx}`);
+  if (out) out.textContent = weighedKcal(Number(idx), inputs);
 });
 
 document.getElementById('panel-close').addEventListener('click', closePanel);
@@ -215,6 +236,7 @@ function interactNearby() {
   else if (it.id === 'pc') openPanel('pc');
   else if (it.id === 'stall') openPanel('stall');
   else if (it.id === 'car') openPanel('car');
+  else if (it.id === 'gas') openPanel('gas');
   else if (it.id.startsWith('plot:')) openPanel('plot', { plotId: Number(it.id.slice(5)) });
 }
 
