@@ -1,6 +1,7 @@
 // 街の見た目。参考：東京の下町の商店街（谷中・高円寺あたりの低層の店舗兼住宅）。
 // 低い建物、店の看板、ひさし、洗濯物、街路樹、電柱と電線、街灯、駐車車両を置く。
 import * as THREE from 'three';
+import { makeTree, tileRoofTex, awningTex } from './streetdress.js';
 
 const SIGNS = ['食堂', '酒', '薬局', '米穀', '喫茶', '鮮魚', '精肉', '珈琲', '居酒屋', '和菓子',
   'クリーニング', '理髪', '文具', '八百屋', '豆腐', 'そば', 'ラーメン', 'たばこ', '花屋', '書店'];
@@ -25,16 +26,33 @@ function facadeTexture({ w, h, floors, wall }) {
   // 1階：店先（ガラス戸）と看板
   const groundH = floorH * 1.2;
   g.fillStyle = '#2a3038'; g.fillRect(0, H - groundH, W, groundH);
+  const shut = Math.random() < 0.3;
+  if (shut) {                                  // 閉まったシャッター
+    g.fillStyle = '#b9bec4'; g.fillRect(10, H - groundH + floorH * 0.5, W - 20, groundH - floorH * 0.5);
+    g.fillStyle = '#7b818a';
+    for (let y = H - groundH + floorH * 0.5; y < H; y += 5) g.fillRect(10, y, W - 20, 1.5);
+  }
   g.fillStyle = hex(pick(SIGN_BG)); g.fillRect(8, H - groundH - floorH * 0.05, W - 16, floorH * 0.5);
   g.fillStyle = '#ffffff';
   g.font = `bold ${Math.round(floorH * 0.36)}px "Noto Sans JP", "Hiragino Sans", sans-serif`;
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(pick(SIGNS), W / 2, H - groundH + floorH * 0.2 - floorH * 0.05);
   // ガラス戸の格子
-  g.fillStyle = 'rgba(180,220,240,0.35)';
-  g.fillRect(14, H - groundH + floorH * 0.5, W - 28, groundH - floorH * 0.5 - 6);
-  g.fillStyle = '#c9cdd2';
-  for (let x = 14; x < W - 14; x += (W - 28) / 3) g.fillRect(x, H - groundH + floorH * 0.5, 3, groundH - floorH * 0.5 - 6);
+  if (!shut) {
+    g.fillStyle = 'rgba(180,220,240,0.35)';
+    g.fillRect(14, H - groundH + floorH * 0.5, W - 28, groundH - floorH * 0.5 - 6);
+    g.fillStyle = '#c9cdd2';
+    for (let x = 14; x < W - 14; x += (W - 28) / 3) g.fillRect(x, H - groundH + floorH * 0.5, 3, groundH - floorH * 0.5 - 6);
+  }
+  // 縦看板（2階の壁から下がる細長い板）
+  if (floors >= 2 && w > 5) {
+    const bx = W - 34, by = H - groundH - floorH * 1.75;
+    g.fillStyle = '#f4f1e8'; g.fillRect(bx, by, 22, floorH * 0.9);
+    g.fillStyle = hex(pick(SIGN_BG));
+    g.font = `bold 15px "Noto Sans JP", "Hiragino Sans", sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    [...pick(SIGNS)].forEach((ch, i) => g.fillText(ch, bx + 11, by + 14 + i * 16));
+  }
 
   // 2階以上：窓（と時々洗濯物）
   const cols = Math.max(2, Math.round(w / 2.2));
@@ -65,7 +83,8 @@ export function addBuilding(world, x0, z0, w, d, floors, front) {
   const wall = pick(WALLS);
   const tex = facadeTexture({ w, h, floors, wall });
   const plain = new THREE.MeshStandardMaterial({ color: wall, roughness: 0.9 });
-  const roof = new THREE.MeshStandardMaterial({ color: pick([0x5a5f66, 0x7a4f3a, 0x3d4a57]), roughness: 0.85 });
+  const roofCol = pick([0x5a5f66, 0x6a5a4a, 0x4a525c]);
+  const roof = new THREE.MeshStandardMaterial({ map: tileRoofTex([Math.max(1, w / 2.5), Math.max(1, d / 2.5)], hex(roofCol)), roughness: 0.85 });
   const facing = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
   // BoxGeometry の面の順：+x, -x, +y, -y, +z, -z
   const mats = [plain, plain, roof, roof, front === '+z' ? facing : plain, front === '-z' ? facing : plain];
@@ -75,6 +94,19 @@ export function addBuilding(world, x0, z0, w, d, floors, front) {
   m.receiveShadow = true;
   world.scene.add(m);
   world.colliders.push({ minX: x0, maxX: x0 + w, minZ: z0, maxZ: z0 + d });
+
+  // 店先のひさし（縞）
+  if (Math.random() < 0.7) {
+    const groundTop = Math.min(h * 1.2 / (floors + 0.6), 2.9);
+    const colors = pick([[0xb3261e, 0xf4f1e8], [0x1e5b8c, 0xf4f1e8], [0x2e7d32, 0xf4f1e8], [0x8a5a00, 0xf1e6c8]]);
+    const aw = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.06, 0.9),
+      new THREE.MeshStandardMaterial({ map: awningTex(colors), roughness: 0.8 }));
+    const outZ = front === '+z' ? z0 + d + 0.45 : z0 - 0.45;
+    aw.position.set(x0 + w / 2, groundTop - 0.1, outZ);
+    aw.rotation.x = front === '+z' ? 0.12 : -0.12;
+    aw.castShadow = true;
+    world.scene.add(aw);
+  }
 
   // 屋上のエアコンの室外機
   if (Math.random() < 0.6) {
@@ -87,13 +119,7 @@ export function addBuilding(world, x0, z0, w, d, floors, front) {
 }
 
 function addTree(world, x, z) {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 2.4, 8), new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 1 }));
-  trunk.position.y = 1.2;
-  const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.3, 1), new THREE.MeshStandardMaterial({ color: pick([0x4f8f3a, 0x5d9b45, 0x3f7f3a]), roughness: 0.9, flatShading: true }));
-  crown.position.y = 3.2;
-  g.add(trunk, crown);
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const g = makeTree();
   g.position.set(x, 0, z);
   world.scene.add(g);
   world.colliders.push({ minX: x - 0.25, maxX: x + 0.25, minZ: z - 0.25, maxZ: z + 0.25 });

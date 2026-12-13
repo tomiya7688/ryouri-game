@@ -4,6 +4,7 @@ import { PLOT_COUNT } from './game/farm.js';
 import { CutView } from './cutting3d.js';
 import { buildCity } from './city.js';
 import { buildDistricts } from './districts.js';
+import { dressStreet } from './streetdress.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export const BOARD_CENTER = { x: -4.3, z: -12.2 };
@@ -97,6 +98,7 @@ export class World {
     this.buildStreet();
     buildCity(this);
     buildDistricts(this);
+    dressStreet(this);
     this.buildShop();
     this.buildFarm();
     this.buildWalkers(10);
@@ -129,8 +131,6 @@ export class World {
     this.scene.add(ground);
 
     // 歩道と車道
-    this.block(-22, 22, 0, 0.03, -4, 10, 0xd9d4c7, { collide: false, shadow: false });
-    this.block(-22, 22, 0, 0.03, 10, 20, 0x3b3f44, { collide: false, shadow: false });
     // 看板
     this.block(-2.2, 2.2, 3.2, 3.8, -4.2, -4.0, 0x8b1e1e, { collide: false });
 
@@ -173,6 +173,21 @@ export class World {
     this.block(-6.3, -1, 0, 3, -4.3, -4, wall);                // 正面（左）
     this.block(1, 6.3, 0, 3, -4.3, -4, wall);                  // 正面（右）
     this.block(-1, 1, 2.4, 3, -4.3, -4, wall, { collide: false }); // ドアの上
+    // 店の看板（店名は仮。ここを変えれば店名が変わる）
+    const signTex = (() => {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+      const g = c.getContext('2d');
+      g.fillStyle = '#2b1d12'; g.fillRect(0, 0, 512, 128);
+      g.strokeStyle = '#c9a25a'; g.lineWidth = 6; g.strokeRect(8, 8, 496, 112);
+      g.fillStyle = '#e9cf8a'; g.font = 'bold 74px "Noto Sans JP", "Hiragino Sans", serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('一膳食堂', 256, 68);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05),
+      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6 }));
+    sign.position.set(0, 2.55, -3.96);
+    this.scene.add(sign);
 
     // 厨房のカウンター
     this.block(-5.8, -3.0, 0, 1.0, -13.5, -7.5, 0x8c8c8c);
