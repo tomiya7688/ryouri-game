@@ -207,10 +207,10 @@ def nobori(idx, x, z, pole_color):
     o.data.materials.append(mat(f'nobori_base_{idx}', pole_color, 0.7))
 
 
-BICYCLES = [(-19, 0.6, 'blue'), (1.5, 1.2, 'red'), (15, 0.4, 'black')]
-BINS = [(0.5, -3.4, BIN_GREEN), (-4, -3.4, BIN_BLUE)]
-ABOARDS = [(-5, 2.5), (13, 3.8)]
-NOBORI = [(-20, -1.6), (8, -1.2), (19, -1.4)]
+BICYCLES = [(-19, -3.4, 'blue'), (1.5, -3.1, 'red'), (15, -3.6, 'black')]
+BINS = [(0.5, -3.7, BIN_GREEN), (-4, -3.7, BIN_BLUE)]
+ABOARDS = [(-5, -2.8), (13, -2.8)]
+NOBORI = [(-20, -3.2), (8, -3.2), (19, -3.2)]
 
 for x, z, k in BICYCLES:
     bicycle(x, z, FRAME[k])

@@ -69,18 +69,19 @@ function flatPlane(world, x0, x1, z0, z1, y, mat) {
 
 // 街の地面（都会の範囲）と、道・歩道・点字ブロック・マンホール・小物
 export function dressStreet(world) {
-  const pave = new THREE.MeshStandardMaterial({ map: pavingTex([50, 25]), roughness: 0.95 });
-  flatPlane(world, -100, 100, -60, 40, -0.05, pave);                   // 都会の舗装
-  const road = new THREE.MeshStandardMaterial({ map: asphaltTex([11, 2.5]), roughness: 0.97 });
-  flatPlane(world, -22, 22, 10, 20, 0.03, road);                       // 車道
-  const walk = new THREE.MeshStandardMaterial({ map: pavingTex([11, 3.5]), roughness: 0.95 });
-  flatPlane(world, -22, 22, -4, 9.8, 0.03, walk);                      // 店側の歩道
-  flatPlane(world, -22, 22, 20.2, 22, 0.03, walk);                     // 向こう側の歩道
+  // 商店街の外は土と草（舗装は道と歩道だけ。広場にしない）
+  const ground = new THREE.MeshStandardMaterial({ color: 0x4d5a3a, roughness: 1 });
+  flatPlane(world, -200, 200, -200, 200, -0.05, ground);
+  const road = new THREE.MeshStandardMaterial({ map: asphaltTex([22, 2.5]), roughness: 0.97 });
+  flatPlane(world, -62, 62, -2.2, 7.0, 0.03, road);                    // 車道（約9m）
+  const walk = new THREE.MeshStandardMaterial({ map: pavingTex([22, 1.2]), roughness: 0.95 });
+  flatPlane(world, -62, 62, -4.5, -2.4, 0.03, walk);                   // 北側の歩道（店の前）
+  flatPlane(world, -62, 62, 7.0, 9.0, 0.03, walk);                     // 南側の歩道（店の前）
   const tact = new THREE.MeshStandardMaterial({ map: tactileTex([44, 1]), roughness: 0.6 });
-  flatPlane(world, -22, 22, 8.9, 9.5, 0.035, tact);                    // 点字ブロック（縁石の前）
+  flatPlane(world, -62, 62, 7.05, 7.35, 0.035, tact);                  // 点字ブロック（縁石の内側）
 
   const manhole = new THREE.MeshStandardMaterial({ color: 0x2c2e33, roughness: 0.5, metalness: 0.4 });
-  for (const [x, z] of [[-6, 15], [12, 16.5], [3, 6.2]]) {
+  for (const [x, z] of [[-6, 1.5], [12, 3.0], [3, -0.6]]) {
     const m = new THREE.Mesh(new THREE.CircleGeometry(0.4, 18), manhole);
     m.rotation.x = -Math.PI / 2; m.position.set(x, 0.045, z);
     world.scene.add(m);

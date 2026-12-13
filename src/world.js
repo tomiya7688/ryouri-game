@@ -144,7 +144,7 @@ export class World {
     // 車（店の前）
     this.car = this.makeCar(0xc0392b);
     this.car.position.set(-12, 0, 1);
-    this.interact('car', 'shop', -12, -1.2, '車で畑へ（30分）');
+    this.interact('car', 'shop', -12, -1.0, '車で畑へ（30分）');
   }
 
   makeCar(color) {

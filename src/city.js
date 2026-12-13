@@ -59,18 +59,14 @@ function addParked(world, x, z, color) {
 export function buildCity(world) {
   const s = world.scene;
   // 歩道の縁石（歩道と車道の境）
-  world.block(-22, 22, 0, 0.14, 9.8, 10.0, 0xb8b4a8, { collide: false });
-  world.block(-22, 22, 0, 0.14, 20.0, 20.2, 0xb8b4a8, { collide: false });
-  // 遠い側の歩道
-  world.block(-22, 22, 0, 0.03, 20.2, 22, 0xd9d4c7, { collide: false, shadow: false });
+  // 車道の両側の縁石（歩道と車道の境）。道幅は約9m
+  world.block(-62, 62, 0, 0.14, -2.4, -2.2, 0xb8b4a8, { collide: false });
+  world.block(-62, 62, 0, 0.14, 6.8, 7.0, 0xb8b4a8, { collide: false });
 
   // 車道の中央線（破線）
-  for (let x = -21; x < 21; x += 5) {
-    world.block(x, x + 2.5, 0, 0.04, 14.85, 15.15, 0xf2f2ee, { collide: false, shadow: false });
+  for (let x = -60; x < 60; x += 5) {
+    world.block(x, x + 2.5, 0, 0.04, 2.3, 2.5, 0xf2f2ee, { collide: false, shadow: false });
   }
-  // 車道の端の白線
-  world.block(-22, 22, 0, 0.035, 10.4, 10.6, 0xeeeeea, { collide: false, shadow: false });
-  world.block(-22, 22, 0, 0.035, 19.4, 19.6, 0xeeeeea, { collide: false, shadow: false });
 
   // 建物は Blender で作った GLB を読む（tools/blender/build_street.py）
   loadStreetBuildings(world);
@@ -79,25 +75,25 @@ export function buildCity(world) {
   loadStreetProps(world);
   loadSidewalkProps(world);
   // 街灯
-  for (let lx = -18; lx <= 18; lx += 12) addLamp(world, lx, 9.2);
-  for (let lx = -12; lx <= 12; lx += 24) addLamp(world, lx, -2.8);
+  for (let lx = -48; lx <= 48; lx += 12) addLamp(world, lx, 7.6);
+  for (let lx = -48; lx <= 48; lx += 12) addLamp(world, lx, -3.0);
 
   // 電柱と電線（歩道の店の側と、向こう側）
-  addUtilityPoles(world, -3.2, [-18, -2, 14, 30]);
-  addUtilityPoles(world, 21.2, [-26, -10, 6, 22]);
+  addUtilityPoles(world, -3.6, [-50, -30, -10, 10, 30, 50]);
+  addUtilityPoles(world, 7.4, [-40, -20, 0, 20, 40]);
 
   // 自販機
   for (const vx of [17, -9]) {
     const v = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: pick([0x2e86c1, 0xc0392b, 0xecf0f1]), roughness: 0.4 }));
-    v.position.set(vx, 0.9, 8.0);
+    v.position.set(vx, 0.9, 7.8);
     v.castShadow = true;
     s.add(v);
-    world.colliders.push({ minX: vx - 0.45, maxX: vx + 0.45, minZ: 7.6, maxZ: 8.4 });
+    world.colliders.push({ minX: vx - 0.45, maxX: vx + 0.45, minZ: 7.4, maxZ: 8.2 });
   }
 
   // 駐車中の車（道の端）
-  addParked(world, -4, 11.2, 0x7f8c8d);
-  addParked(world, 14, 11.2, 0xecf0f1);
+  addParked(world, -4, 4.2, 0x7f8c8d);
+  addParked(world, 14, 4.2, 0xecf0f1);
   addParked(world, 3, 18.8, 0x1f3a5f);
   addParked(world, -16, 18.8, 0xa04000);
 }

@@ -86,11 +86,11 @@ def planter(x, z):
 
 
 TREE_XS = [-11.5, -4.0, 3.5, 11.0, 18.5]
-PLANTERS = [(-9, -2.3), (10, -2.2), (17, -2.2), (-21, -2.3)]
-CRATES = [(-13, -3.2), (6, -3.2), (21, -3.2)]
+PLANTERS = [(-9, -3.0), (10, -3.0), (17, -3.0), (-21, -3.0)]
+CRATES = [(-13, -3.8), (6, -3.8), (21, -3.8)]
 
 for x in TREE_XS:
-    tree(x, 8.4)
+    tree(x, 7.8)
 for x, z in PLANTERS:
     planter(x, z)
 for x, z in CRATES:
