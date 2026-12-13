@@ -2,6 +2,9 @@
 // 道路はアスファルトの補修痕、歩道は舗装タイル、車道側は点字ブロック、マンホール。
 // 店先に自転車・野菜の箱・植木鉢・ゴミ箱・店の看板・のぼり、街路樹は葉の塊を重ねる。
 import * as THREE from 'three';
+import { asphalt, paving, tactile, roofTile, plaster } from './textures.js';
+
+export { plaster };
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
@@ -28,64 +31,22 @@ function speckle(g, w, h, n, colors, rMin, rMax) {
 
 // アスファルト（4m × 4m を1枚に）
 export function asphaltTex(rep) {
-  return canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#3b3e44'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, 2600, ['#575b61', '#2a2c30', '#6c7076'], 0.5, 1.7);
-    for (let i = 0; i < 7; i++) {           // 補修の痕（黒いタール）
-      g.fillStyle = '#1b1d20'; g.globalAlpha = 0.4;
-      g.beginPath(); g.ellipse(rnd(0, w), rnd(0, h), rnd(18, 55), rnd(6, 18), rnd(0, 3), 0, Math.PI * 2); g.fill();
-    }
-    g.globalAlpha = 1;
-    g.strokeStyle = '#26282c'; g.lineWidth = 2; g.globalAlpha = 0.6;   // 継ぎ目
-    g.beginPath(); g.moveTo(0, rnd(0, h)); g.lineTo(w, rnd(0, h)); g.stroke();
-    g.beginPath(); g.moveTo(rnd(0, w), 0); g.lineTo(rnd(0, w), h); g.stroke();
-    g.globalAlpha = 1;
-  }, rep);
+  return asphalt(rep);
 }
 
 // 舗装タイル（50cm 格子、4m × 4m を1枚に）
 export function pavingTex(rep) {
-  return canvasTex(512, 512, (g, w, h) => {
-    const n = 8, s = w / n;
-    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-      const t = rnd(-8, 8) | 0;
-      g.fillStyle = `rgb(${199 + t},${195 + t},${184 + t})`;
-      g.fillRect(i * s, j * s, s, s);
-    }
-    speckle(g, w, h, 900, ['#8f8a7e', '#e4e0d6'], 0.5, 1.4);
-    g.strokeStyle = '#8f8a7e'; g.lineWidth = 3;             // 目地
-    for (let i = 0; i <= n; i++) {
-      g.beginPath(); g.moveTo(i * s, 0); g.lineTo(i * s, h); g.stroke();
-      g.beginPath(); g.moveTo(0, i * s); g.lineTo(w, i * s); g.stroke();
-    }
-  }, rep);
+  return paving(rep);
 }
 
 // 点字ブロック（黄色の地に点の突起）
 export function tactileTex(rep) {
-  return canvasTex(128, 128, (g, w, h) => {
-    g.fillStyle = '#e8c326'; g.fillRect(0, 0, w, h);
-    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
-      const cx = 16 + x * 32, cy = 16 + y * 32;
-      g.fillStyle = '#b8920f'; g.beginPath(); g.arc(cx + 1.5, cy + 1.5, 7, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#fff09a'; g.beginPath(); g.arc(cx, cy, 7, 0, Math.PI * 2); g.fill();
-    }
-  }, rep);
+  return tactile(rep);
 }
 
 // 瓦屋根（灰色の波の列）
 export function tileRoofTex(rep, base) {
-  return canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = base; g.fillRect(0, 0, w, h);
-    const row = 16;
-    for (let y = 0, r = 0; y < h; y += row, r++) {
-      for (let x = (r % 2) * 16 - 16; x < w; x += 32) {
-        g.fillStyle = r % 2 ? '#3f434a' : '#5a5f67';
-        g.beginPath(); g.arc(x + 16, y + row, 16, Math.PI, 0); g.fill();
-      }
-    }
-    speckle(g, w, h, 300, ['#2e3238', '#7a7f87'], 0.5, 1.2);
-  }, rep);
+  return roofTile(rep);
 }
 
 // 日よけ（縞）

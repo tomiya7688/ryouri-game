@@ -1,7 +1,7 @@
 // 街の見た目。参考：東京の下町の商店街（谷中・高円寺あたりの低層の店舗兼住宅）。
 // 低い建物、店の看板、ひさし、洗濯物、街路樹、電柱と電線、街灯、駐車車両を置く。
 import * as THREE from 'three';
-import { makeTree, tileRoofTex, awningTex } from './streetdress.js';
+import { makeTree, tileRoofTex, awningTex, plaster } from './streetdress.js';
 
 const SIGNS = ['食堂', '酒', '薬局', '米穀', '喫茶', '鮮魚', '精肉', '珈琲', '居酒屋', '和菓子',
   'クリーニング', '理髪', '文具', '八百屋', '豆腐', 'そば', 'ラーメン', 'たばこ', '花屋', '書店'];
@@ -143,9 +143,9 @@ export function addBuilding(world, x0, z0, w, d, floors, front) {
   const h = floors * 3.3 + 0.6;
   const wall = pick(WALLS);
   const tex = facadeTexture({ w, h, floors, wall });
-  const plain = new THREE.MeshStandardMaterial({ color: wall, roughness: 0.9 });
+  const plain = new THREE.MeshStandardMaterial({ map: plaster([Math.max(1, d / 4), Math.max(1, h / 4)]), color: wall, roughness: 0.9 });
   const roofCol = pick([0x5a5f66, 0x6a5a4a, 0x4a525c]);
-  const roof = new THREE.MeshStandardMaterial({ map: tileRoofTex([Math.max(1, w / 2.5), Math.max(1, d / 2.5)], hex(roofCol)), roughness: 0.85 });
+  const roof = new THREE.MeshStandardMaterial({ map: tileRoofTex([Math.max(1, w / 2.5), Math.max(1, d / 2.5)]), color: roofCol, roughness: 0.85 });
   const facing = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
   // BoxGeometry の面の順：+x, -x, +y, -y, +z, -z
   const mats = [plain, plain, roof, roof, front === '+z' ? facing : plain, front === '-z' ? facing : plain];
