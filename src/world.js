@@ -4,6 +4,7 @@ import { PLOT_COUNT } from './game/farm.js';
 import { CutView } from './cutting3d.js';
 import { buildCity } from './city.js';
 import { buildDistricts } from './districts.js';
+import { buildRural } from './rural.js';
 import { dressStreet } from './streetdress.js';
 import { buildShopExterior } from './shopfront.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -99,6 +100,7 @@ export class World {
     this.buildStreet();
     buildCity(this);
     buildDistricts(this);
+    buildRural(this);
     dressStreet(this);
     this.buildShop();
     this.buildFarm();
