@@ -47,15 +47,21 @@ SIGN_COLORS = [(0.7, 0.14, 0.11), (0.12, 0.36, 0.55), (0.18, 0.49, 0.18), (0.55,
 
 
 def box(x0, x1, y0, y1, z0, z1, material, name='part'):
-    """ゲームの座標（x, y 高さ, z）で直方体を作る。"""
-    bx0, bx1 = sorted([x0, x1]); bz0, bz1 = sorted([y0, y1]); bz_y0, bz_y1 = sorted([z0, z1])
-    o = bpy.ops.mesh.primitive_cube_add(size=1)
-    obj = bpy.context.active_object
-    obj.name = name
-    obj.location = ((bx0 + bx1) / 2, -(bz_y0 + bz_y1) / 2, (bz0 + bz1) / 2)
-    obj.scale = (bx1 - bx0, bz_y1 - bz_y0, bz1 - bz0)   # 立方体は一辺1なので、寸法がそのまま倍率
-    bpy.ops.object.transform_apply(scale=True)
-    obj.data.materials.append(material)
+    """ゲームの座標（x, y 高さ, z）で直方体を作る。寸法は min/max の全長で渡す。
+    演算子を使わず頂点から直接メッシュを作る（建物の数が多く、演算子だと遅いため）。"""
+    xa, xb = sorted([x0, x1]); ya, yb = sorted([y0, y1]); za, zb = sorted([z0, z1])
+    # Blender: X = x, Y = -z, Z = y
+    verts = [(xa, -za, ya), (xb, -za, ya), (xb, -zb, ya), (xa, -zb, ya),
+             (xa, -za, yb), (xb, -za, yb), (xb, -zb, yb), (xa, -zb, yb)]
+    faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])   # 外向きの法線にそろえる
+    bm.to_mesh(me); bm.free()
+    me.materials.append(material)
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
     return obj
 
 
@@ -71,53 +77,132 @@ WALLS = [
 SHUTTER = [(0.25, 0.30, 0.33), (0.45, 0.20, 0.15), (0.20, 0.36, 0.25), (0.62, 0.58, 0.50)]
 
 
+def cmat(key, color, rough=0.8, metal=0.0):
+    """同じ材質は一度だけ作る（材質の数を抑える）。"""
+    if key not in MATS:
+        MATS[key] = mat(key, color, rough, metal)
+    return MATS[key]
+
+
+CURTAIN = [(0.85, 0.72, 0.52), (0.55, 0.72, 0.80), (0.78, 0.36, 0.34), (0.88, 0.88, 0.84)]
+CLOTH = [(0.92, 0.92, 0.95), (0.60, 0.74, 0.90), (0.90, 0.52, 0.42), (0.55, 0.80, 0.55)]
+GROUND = 3.1   # 1階の高さ。2階以上は 3.1 m ごと
+
+
+def window(idx, wx0, wx1, y0, y1, zf, s):
+    """2階以上の窓 1 つ。枠は壁面から出し、ガラスは 2 cm ほど奥に引っ込める。"""
+    r = random.random()
+    kind = 'alu' if r < 0.6 else ('closed' if r < 0.75 else ('open' if r < 0.85 else 'alu_curtain'))
+    frame = cmat('alu', (0.62, 0.64, 0.67), 0.45, 0.5)
+    # 枠（四辺）
+    box(wx0 - 0.05, wx1 + 0.05, y1, y1 + 0.06, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
+    box(wx0 - 0.05, wx1 + 0.05, y0 - 0.06, y0, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
+    box(wx0 - 0.05, wx0, y0, y1, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
+    box(wx1, wx1 + 0.05, y0, y1, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
+    if kind in ('alu', 'alu_curtain'):
+        # 引き違いのガラス 2 枚（中央にレール）
+        mid = (wx0 + wx1) / 2
+        box(wx0, mid - 0.02, y0, y1, zf - s * 0.02, zf - s * 0.035, MATS['glass'], f'b{idx}_glassL')
+        box(mid + 0.02, wx1, y0, y1, zf - s * 0.02, zf - s * 0.035, MATS['glass'], f'b{idx}_glassR')
+        box(mid - 0.02, mid + 0.02, y0, y1, zf - s * 0.01, zf + s * 0.03, frame, f'b{idx}_rail')
+        if kind == 'alu_curtain':
+            # 片側に寄せたカーテン（窓の外側、ガラスの手前）
+            cc = cmat(f'curt{random.randrange(4)}', random.choice(CURTAIN), 0.95)
+            box(wx0 - 0.02, wx0 + 0.2, y0 - 0.1, y1 + 0.05, zf + s * 0.0, zf + s * 0.05, cc, f'b{idx}_curtain')
+    elif kind == 'closed':
+        # 雨戸を閉めた状態：窓いっぱいの板と、上の戸袋
+        sh = cmat(f'shut{idx}', random.choice(SHUTTER), 0.7)
+        box(wx0, wx1, y0, y1, zf + s * 0.0, zf + s * 0.05, sh, f'b{idx}_shutter')
+        box(wx0 - 0.05, wx1 + 0.05, y1 + 0.06, y1 + 0.2, zf, zf + s * 0.12, sh, f'b{idx}_shutterbox')
+    else:
+        # 雨戸を開けた状態：ガラスが見え、戸が両脇に畳まれている
+        box(wx0, wx1, y0, y1, zf - s * 0.02, zf - s * 0.035, MATS['glass'], f'b{idx}_glass')
+        sh = cmat(f'shut{idx}', random.choice(SHUTTER), 0.7)
+        box(wx0 - 0.34, wx0 - 0.06, y0, y1, zf + s * 0.0, zf + s * 0.05, sh, f'b{idx}_shutterL')
+        box(wx1 + 0.06, wx1 + 0.34, y0, y1, zf + s * 0.0, zf + s * 0.05, sh, f'b{idx}_shutterR')
+    # 窓台（壁から出る）
+    box(wx0 - 0.12, wx1 + 0.12, y0 - 0.1, y0 - 0.02, zf + s * 0.04, zf + s * 0.2, MATS['frame'], f'b{idx}_sill')
+
+
 def building(b, idx):
     x0, z0, w, d, floors, front = b['x0'], b['z0'], b['w'], b['d'], b['floors'], b['front']
     h = floors * 3.1 + 0.5
     s = 1 if front == '+z' else -1
-    zf = z0 + d if front == '+z' else z0
+    zf = z0 + d if front == '+z' else z0          # 道に面する壁の位置
+    zb = zf - s * 0.4                              # 1階の店先（0.4 m 引っ込む）
     kind, col = random.choice(WALLS)
     wall = MATS['plaster'] if kind == 'mortar' and random.random() < 0.5 else mat(f'wall{idx}', col, 0.9)
-    box(x0, x0 + w, 0, h, z0, z0 + d, wall, f'b{idx}_body')
+    tile = cmat('tilebase', (0.36, 0.33, 0.30), 0.5)
+    concrete = cmat('concrete', (0.66, 0.65, 0.62), 0.9)
+    # 2階以上の壁（全奥行き）。1階は店先だけ奥へ下げ、両脇に柱（タイル張り）を残す
+    box(x0, x0 + w, GROUND, h, z0, z0 + d, wall, f'b{idx}_body')
+    lo, hi = (z0, zb) if s > 0 else (zb, z0 + d)
+    pw = 0.3
+    box(x0, x0 + w, 0, GROUND, lo, hi, wall, f'b{idx}_lower')
+    pl = sorted([zb, zf])
+    box(x0, x0 + pw, 0, GROUND, pl[0], pl[1], tile, f'b{idx}_pillarL')
+    box(x0 + w - pw, x0 + w, 0, GROUND, pl[0], pl[1], tile, f'b{idx}_pillarR')
+    box(x0 + pw, x0 + w - pw, 0, 0.9, zb, zb + s * 0.02, tile, f'b{idx}_tileband')
     # 屋上：パラペット（縁）と、たまに給水タンク
     box(x0 - 0.04, x0 + w + 0.04, h, h + 0.5, z0 - 0.04, z0 + d + 0.04, MATS['roof'], f'b{idx}_parapet')
     if random.random() < 0.35:
         tx = x0 + random.uniform(0.8, w - 1.6)
-        box(tx, tx + 1.1, h + 0.5, h + 1.6, z0 + 2, z0 + 3.2, mat(f'tank{idx}', (0.55, 0.55, 0.52), 0.6, 0.3), f'b{idx}_tank')
+        box(tx, tx + 1.1, h + 0.5, h + 1.6, z0 + 2, z0 + 3.2, cmat('tank', (0.55, 0.55, 0.52), 0.6, 0.3), f'b{idx}_tank')
     colour = b['signColor']
     sm = mat(f'sign{idx}', tuple(colour), 0.5)
     awn = random.choice(AWNING_COLORS)
     am = mat(f'awn{idx}', awn, 0.85)
-    shutter = mat(f'shutter{idx}', random.choice(SHUTTER), 0.7)
-    ground = 3.1
-    # 1階：看板帯、ガラス戸（奥に引っ込む）、木の腰板、庇（店ごとに幅が違う）
-    box(x0 + 0.15, x0 + w - 0.15, ground + 0.1, ground + 0.7, zf + s * 0.05, zf + s * 0.30, sm, f'b{idx}_fascia')
-    door_w = w * random.uniform(0.45, 0.7)
-    dx0 = x0 + (w - door_w) * random.uniform(0.2, 0.8)
-    box(dx0, dx0 + door_w, 0.45, ground - 0.5, zf - s * 0.08, zf + s * 0.03, MATS['glass'], f'b{idx}_shopglass')
-    box(x0 + 0.1, x0 + w - 0.1, 0, 0.45, zf + s * 0.01, zf + s * 0.14, MATS['wood'], f'b{idx}_kick')
-    box(x0 + 0.05, x0 + w - 0.05, ground - 0.12, ground + 0.02, zf + s * 0.02, zf + s * 0.85, am, f'b{idx}_awning')
-    # 突き出し看板（壁から道に向かって出る板）：店の半分以上に付ける
-    if random.random() < 0.6:
+    balcony = random.random() < 0.3
+    metal_m = MATS['metal']
+    # 1階：看板帯（壁面に付く）、庇、奥の店先（木の枠・ガラス戸・暖簾）
+    box(x0 + 0.15, x0 + w - 0.15, GROUND + 0.1, GROUND + 0.7, zf + s * 0.05, zf + s * 0.30, sm, f'b{idx}_fascia')
+    box(x0 + 0.05, x0 + w - 0.05, GROUND - 0.12, GROUND + 0.02, zf + s * 0.0, zf + s * 0.85, am, f'b{idx}_awning')
+    inner = w - 2 * pw
+    door_w = inner * random.uniform(0.5, 0.8)
+    dx0 = x0 + pw + (inner - door_w) * random.uniform(0.0, 1.0)
+    fw = 0.07
+    wood = MATS['wood']
+    box(dx0, dx0 + door_w, 0.98, GROUND - 0.5, zb + s * 0.02, zb + s * 0.04, MATS['glass'], f'b{idx}_shopglass')
+    box(dx0 - fw, dx0 + door_w + fw, 0.9, 0.98, zb, zb + s * 0.08, wood, f'b{idx}_sillwood')
+    box(dx0 - fw, dx0 + door_w + fw, GROUND - 0.57, GROUND - 0.5, zb, zb + s * 0.08, wood, f'b{idx}_headwood')
+    box(dx0 - fw, dx0, 0.98, GROUND - 0.5, zb, zb + s * 0.08, wood, f'b{idx}_postL')
+    box(dx0 + door_w, dx0 + door_w + fw, 0.98, GROUND - 0.5, zb, zb + s * 0.08, wood, f'b{idx}_postR')
+    if random.random() < 0.5:
+        # 暖簾（店の入口の布）
+        box(dx0 + 0.08, dx0 + door_w - 0.08, GROUND - 1.0, GROUND - 0.6, zb + s * 0.1, zb + s * 0.13, am, f'b{idx}_noren')
+    # 突き出し看板（壁から道に向かって出る板）：バルコニーの無い店に付ける
+    if not balcony and random.random() < 0.6:
         bx = x0 + random.uniform(0.2, w - 0.7)
-        box(bx, bx + 0.55, ground + 1.0, ground + 1.75, zf + s * 0.05, zf + s * 0.85, sm, f'b{idx}_blade')
-        box(bx + 0.27, bx + 0.31, ground + 0.6, ground + 1.0, zf + s * 0.05, zf + s * 0.08, MATS['frame'], f'b{idx}_bracket')
-    # 2階以上：窓。枠・奥の窓ガラス・窓台・エアコン・雨戸（一部）
+        box(bx, bx + 0.55, GROUND + 1.0, GROUND + 1.75, zf + s * 0.05, zf + s * 0.85, sm, f'b{idx}_blade')
+        box(bx + 0.27, bx + 0.31, GROUND + 0.6, GROUND + 1.0, zf + s * 0.05, zf + s * 0.08, MATS['frame'], f'b{idx}_bracket')
+    # 2階以上：窓（枠を壁から出し、ガラスは 2 cm 奥へ）。下から 2 階の窓台の高さに合わせる
     cols = max(1, round(w / 1.9)); cw = w / cols
-    for f in range(floors - 1):
-        y0 = ground + (f + 1) * 3.1 + 0.75; y1 = y0 + 1.2
+    for k in range(1, floors):
+        y0 = k * 3.1 + 0.95; y1 = y0 + 1.4
         for c in range(cols):
             wx0 = x0 + c * cw + cw * 0.18; wx1 = wx0 + cw * 0.64
-            box(wx0 - 0.07, wx1 + 0.07, y0 - 0.07, y1 + 0.07, zf + s * 0.0, zf + s * 0.1, MATS['frame'], f'b{idx}_frame')
-            if random.random() < 0.8:
-                box(wx0, wx1, y0, y1, zf + s * 0.03, zf + s * 0.09, MATS['glass'], f'b{idx}_glass')
-            else:
-                box(wx0, wx1, y0, y1, zf + s * 0.03, zf + s * 0.09, shutter, f'b{idx}_shutter')
-            box(wx0 - 0.12, wx1 + 0.12, y0 - 0.12, y0 - 0.04, zf + s * 0.09, zf + s * 0.26, MATS['frame'], f'b{idx}_sill')
-            if random.random() < 0.3:
-                box(wx1 - 0.6, wx1 - 0.05, y0 - 0.75, y0 - 0.25, zf + s * 0.09, zf + s * 0.55, MATS['ac'], f'b{idx}_ac')
-            if random.random() < 0.2:
-                box(wx0 + 0.05, wx1 - 0.05, y1 + 0.2, y1 + 0.28, zf + s * 0.1, zf + s * 0.5, mat(f'laundry{idx}', (0.9, 0.9, 0.95), 0.9), f'b{idx}_laundry')
+            window(idx, wx0, wx1, y0, y1, zf, s)
+            if random.random() < 0.3 and not (k == 1 and balcony):
+                box(wx1 - 0.6, wx1 - 0.05, y0 - 0.7, y0 - 0.2, zf + s * 0.09, zf + s * 0.55, MATS['ac'], f'b{idx}_ac')
+    # 2 階のベランダ（約 3 割）：床、手すり、干し物
+    if balcony:
+        bz = zf + s * 0.9
+        bl, bh = x0 + 0.05, x0 + w - 0.05
+        box(bl, bh, 3.75, 3.9, zf, bz, concrete, f'b{idx}_balslab')
+        box(bl, bh, 3.7, 3.9, bz - s * 0.04, bz, concrete, f'b{idx}_baledge')
+        box(bl, bh, 4.85, 4.9, bz - s * 0.02, bz, metal_m, f'b{idx}_railtop')
+        box(bl, bl + 0.05, 3.9, 4.9, zf, bz, metal_m, f'b{idx}_railL')
+        box(bh - 0.05, bh, 3.9, 4.9, zf, bz, metal_m, f'b{idx}_railR')
+        n = max(2, int((bh - bl) / 0.25))
+        for i in range(1, n):
+            px = bl + i * (bh - bl) / n
+            box(px, px + 0.02, 3.9, 4.85, bz - s * 0.03, bz - s * 0.01, metal_m, f'b{idx}_baluster')
+        # 物干し竿と洗濯物
+        box(bl + 0.2, bh - 0.2, 4.45, 4.48, zf + s * 0.6, zf + s * 0.62, metal_m, f'b{idx}_pole')
+        for i in range(random.randint(1, 3)):
+            cx = bl + 0.3 + random.uniform(0, bh - bl - 1.2)
+            box(cx, cx + random.uniform(0.35, 0.55), 4.0, 4.45, zf + s * 0.6, zf + s * 0.61,
+                cmat(f'cloth{random.randrange(4)}', random.choice(CLOTH), 0.9), f'b{idx}_laundry')
     # 屋根の縁
     box(x0 - 0.1, x0 + w + 0.1, h + 0.45, h + 0.5, zf + s * 0.0, zf + s * 0.35, MATS['frame'], f'b{idx}_eave')
 

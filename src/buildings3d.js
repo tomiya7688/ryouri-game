@@ -12,10 +12,12 @@ import sidewalkLayout from './assets/models/street_sidewalk.json';
 
 const hex = rgb => `#${rgb.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
 
-// 看板の文字（白抜き）の板。fascia は x0+0.2..x0+w-0.2、高さ ground+0.1..ground+0.75
+// 1 階の高さ（build_street.py の GROUND と同じ）
+const GROUND = 3.1;
+
+// 看板の文字（白抜き）の板。fascia は x0+0.15..x0+w-0.15、高さ GROUND+0.1..GROUND+0.7
 function signPlane(b) {
-  const h = b.floors * 3.3 + 0.6;
-  const ground = h * 1.2 / (b.floors + 0.6);
+  const ground = GROUND;
   const c = document.createElement('canvas');
   c.width = 512; c.height = 96;
   const g = c.getContext('2d');
