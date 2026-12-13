@@ -4,8 +4,9 @@ import { World, SHOP_SPAWN, FARM_SPAWN } from './world.js';
 import {
   createState, advance, minuteOf, acceptOrder, declineOrder, answerPhone, buyOnline,
   cook, farmAction, listStock, listPlate, withdrawListing, drive, addLog,
-  refuel, roadService,
+  refuel, roadService, startCutting, finishCutting,
 } from './game/state.js';
+import { CutSession, SHAPES } from './game/cutting.js';
 import { renderHud, panelFor, weighedKcal } from './ui.js';
 import { clamp } from './game/farm.js';
 
@@ -17,6 +18,7 @@ app.innerHTML = `
   <div id="hud-log" class="hud"></div>
   <div id="prompt"></div>
   <div id="ringing">📞 電話が鳴っている（Eで出る）</div>
+  <div id="cutting"><div id="cut-info"></div><button id="cut-done">切り終える (Esc)</button></div>
   <div id="panel">
     <div id="panel-head"><span id="panel-title"></span><button id="panel-close">閉じる (Esc)</button></div>
     <div id="panel-body"></div>
@@ -35,6 +37,8 @@ const el = {
   panelTitle: document.getElementById('panel-title'),
   panelBody: document.getElementById('panel-body'),
   start: document.getElementById('start'),
+  cutting: document.getElementById('cutting'),
+  cutInfo: document.getElementById('cut-info'),
 };
 
 // ---- ゲーム状態 ----
@@ -43,6 +47,7 @@ const world = new World(app);
 const ui = { kind: null, plotId: 0, pcTab: 'ingredients', prices: {} };
 const player = { x: SHOP_SPAWN.x, z: SHOP_SPAWN.z, yaw: 0, pitch: 0 };
 const keys = {};
+const cut = { active: false, session: null, weight: 0, down: null };   // まな板で切っている最中
 let started = false;
 let acc = 0;
 
@@ -132,6 +137,15 @@ el.panelBody.addEventListener('click', e => {
     const r = cook(state, dish.name, weights);
     if (!r.ok) message(r.msg);
     else step(r.minutes);
+  } else if (act === 'cutstart') {
+    const r = startCutting(state, t.dataset.name, t.dataset.shape);
+    if (!r.ok) message(r.msg);
+    else {
+      ui.kind = null;
+      el.panel.style.display = 'none';
+      enterCut(t.dataset.name, t.dataset.shape, r.weight);
+      return;
+    }
   } else if (act === 'refuel') {
     const r = refuel(state, Number(t.dataset.liters));
     if (!r.ok) message(r.msg);
@@ -188,6 +202,69 @@ el.panelBody.addEventListener('input', e => {
 });
 
 document.getElementById('panel-close').addEventListener('click', closePanel);
+document.getElementById('cut-done').addEventListener('click', finishCut);
+
+// ---- まな板で切る ----
+function enterCut(name, shape, weight) {
+  cut.session = new CutSession(name, shape);
+  cut.weight = weight;
+  cut.active = true;
+  cut.down = null;
+  world.cut.begin(name);
+  document.exitPointerLock?.();
+  el.cutting.style.display = 'flex';
+  updateCutInfo(`${name}（1個 ${weight}g）を「${shape}」に。${SHAPES[shape].desc}。ドラッグで包丁を入れる。`);
+}
+
+function finishCut() {
+  if (!cut.active) return;
+  const r = finishCutting(state, cut.session, cut.weight);
+  handleEvents(r.events);
+  cut.active = false;
+  cut.down = null;
+  world.cut.end();
+  el.cutting.style.display = 'none';
+  canvasClick();
+}
+
+function updateCutInfo(msg) {
+  const ev = cut.session.evaluate();
+  el.cutInfo.innerHTML = `<div>${msg}</div>
+    <div>目標「${cut.session.shape}」に合う割合 ${Math.round(ev.quality * 100)}%　ピース ${ev.pieceCount}個　切った回数 ${cut.session.cuts}</div>`;
+}
+
+const REASON = {
+  miss: 'ナイフが食材に当たっていない',
+  short: '端から端まで切れていない',
+  same: 'すでに切った場所と同じ',
+  diagonal: '斜めには切れない（横か縦にまっすぐ引く）',
+};
+
+const cutDom = world.renderer.domElement;
+cutDom.addEventListener('pointerdown', e => {
+  if (!cut.active) return;
+  cut.down = world.cut.localPoint(world.camera, e.clientX, e.clientY);
+  world.cut.moveKnife(cut.down, true);
+});
+cutDom.addEventListener('pointermove', e => {
+  if (!cut.active) return;
+  world.cut.moveKnife(world.cut.localPoint(world.camera, e.clientX, e.clientY), !!cut.down);
+});
+window.addEventListener('pointerup', e => {
+  if (!cut.active || !cut.down) return;
+  const a = cut.down;
+  cut.down = null;
+  const b = world.cut.localPoint(world.camera, e.clientX, e.clientY);
+  world.cut.moveKnife(b, false);
+  if (!b || Math.hypot(b.x - a.x, b.z - a.z) < 0.5) return;
+  const r = cut.session.stroke(a.x, a.z, b.x, b.z);
+  if (r.ok) {
+    world.cut.render(cut.session);
+    updateCutInfo(r.type === 'cross' ? '横に切った' : '縦に切った');
+  } else {
+    updateCutInfo(REASON[r.reason] ?? '切れなかった');
+  }
+});
 
 // ---- 入力 ----
 function canvasClick() {
@@ -201,7 +278,7 @@ el.start.addEventListener('click', () => {
   canvasClick();
 });
 document.addEventListener('pointerlockchange', () => {
-  if (!document.pointerLockElement && !ui.kind && started) {
+  if (!document.pointerLockElement && !ui.kind && !cut.active && started) {
     el.start.style.display = 'flex';
     el.start.querySelector('p').textContent = 'クリックして再開';
   }
@@ -217,10 +294,11 @@ document.addEventListener('keydown', e => {
   if (e.repeat) return;
   keys[e.code] = true;
   if (e.code === 'Escape') {
-    if (ui.kind) closePanel();
+    if (cut.active) finishCut();
+    else if (ui.kind) closePanel();
     return;
   }
-  if (ui.kind || !started) return;
+  if (ui.kind || !started || cut.active) return;
   if (e.code === 'KeyE') interactNearby();
   if (e.code === 'KeyI') openPanel('inventory');
   if (e.code === 'KeyT') { step(30); refreshPanel(); }
@@ -237,6 +315,7 @@ function interactNearby() {
   else if (it.id === 'stall') openPanel('stall');
   else if (it.id === 'car') openPanel('car');
   else if (it.id === 'gas') openPanel('gas');
+  else if (it.id === 'cutboard') openPanel('cutpick');
   else if (it.id.startsWith('plot:')) openPanel('plot', { plotId: Number(it.id.slice(5)) });
 }
 
@@ -247,7 +326,7 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
 
-  if (started && !ui.kind) {
+  if (started && !ui.kind && !cut.active) {
     // 時間の進行
     acc += dt * CONFIG.gameMinutesPerRealSecond;
     const m = Math.floor(acc);
@@ -273,16 +352,20 @@ function frame(now) {
   }
 
   // 位置・視点
-  world.camera.rotation.order = 'YXZ';
-  world.camera.position.set(player.x, 1.6, player.z);
-  world.camera.rotation.set(player.pitch, player.yaw, 0);
+  if (cut.active) {
+    world.cut.poseCamera(world.camera);
+  } else {
+    world.camera.rotation.order = 'YXZ';
+    world.camera.position.set(player.x, 1.6, player.z);
+    world.camera.rotation.set(player.pitch, player.yaw, 0);
+  }
 
   world.updateWalkers(dt);
   world.setTimeOfDay(minuteOf(state.now), state.weather);
   world.renderPlots(state.plots);
 
   // 足元の案内
-  const near = started && !ui.kind ? world.nearest(player.x, player.z, state.location) : null;
+  const near = started && !ui.kind && !cut.active ? world.nearest(player.x, player.z, state.location) : null;
   el.prompt.style.display = near ? 'block' : 'none';
   if (near) el.prompt.textContent = `E：${near.label}`;
 

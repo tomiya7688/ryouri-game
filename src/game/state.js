@@ -3,6 +3,7 @@ import { DISHES } from '../data/dishes.js';
 import { INGREDIENTS, SHOP_ITEMS, FERTILIZERS } from '../data/ingredients.js';
 import { CROPS } from '../data/crops.js';
 import { createPlots, dailyFarmTick, randomWeather, plotAction, clamp } from './farm.js';
+import { prepKey, weightOfWhole, SHAPES } from './cutting.js';
 
 const DAY = 1440;
 const DISH_BY_NAME = Object.fromEntries(DISHES.map(d => [d.name, d]));
@@ -28,6 +29,7 @@ export function createState(rng = Math.random) {
     ringing: null,           // 電話が鳴っている { at }
     listings: [],            // 裏手の直売 { id, kind:'g'|'plate', name, qty, base, price, quality, plate? }
     plots: createPlots(),
+    prepQuality: {},         // 切った食材の出来（0〜1）。在庫キーごと
     log: [],
   };
 }
@@ -172,13 +174,42 @@ export function buyOnline(state, name, amount) {
 // ----- 調理（分量は自分で量る） -----
 
 // weights: { 材料名: g }。省略時は標準量。
+// 料理の材料の在庫キー（切る指定がある材料は「切った食材」）
+export function ingKey(dish, n) { return prepKey(n, dish.cut?.[n]); }
+
 export function canCook(state, dishName, weights) {
   const d = dishInfo(dishName);
   if (!d) return { ok: false, msg: '不明な料理' };
   const w = weights ?? d.ingredients;
-  const missing = Object.keys(d.ingredients).filter(n => (state.stock[n] ?? 0) < (w[n] ?? 0));
-  if (missing.length) return { ok: false, msg: `食材が足りない：${missing.join('、')}`, missing };
+  const missing = Object.keys(d.ingredients).filter(n => (state.stock[ingKey(d, n)] ?? 0) < (w[n] ?? 0));
+  if (missing.length) return { ok: false, msg: `まだ用意できていない：${missing.map(n => ingKey(d, n)).join('、')}`, missing };
   return { ok: true };
+}
+
+// 包丁で切る。食材を 1 個丸ごと使い、切った食材を在庫に入れる。
+export function startCutting(state, name, shape) {
+  const weight = weightOfWhole(name);
+  if (weight == null) return { ok: false, msg: 'この食材は切れない' };
+  if (!SHAPES[shape]) return { ok: false, msg: '不明な切り方' };
+  if ((state.stock[name] ?? 0) < weight) return { ok: false, msg: `${name}が足りない（1個 ${weight}g 必要）` };
+  state.stock[name] -= weight;
+  cleanStock(state);
+  return { ok: true, weight };
+}
+
+// 切り終える：切った食材を在庫に入れ、時間を進める（包丁さばきの分）
+export function finishCutting(state, session, weight) {
+  const key = prepKey(session.name, session.shape);
+  const ev = session.evaluate();
+  const grams = Math.round(weight * 0.97);   // 皮・ヘタなどのロス 3%
+  const q = Math.round(ev.quality * 100);
+  // 同じ在庫キーに足す時は、出来の重み付き平均
+  const prev = state.stock[key] ?? 0;
+  const prevQ = state.prepQuality[key] ?? ev.quality;
+  state.prepQuality[key] = prev + grams > 0 ? (prevQ * prev + ev.quality * grams) / (prev + grams) : ev.quality;
+  state.stock[key] = prev + grams;
+  addLog(state, `${session.name}を${session.shape}に（${grams}g・出来${q}%・${session.strokes}回）`);
+  return { ok: true, events: advance(state, 2 + session.strokes * 0.3) };
 }
 
 export function cook(state, dishName, weights, rng = Math.random) {
@@ -191,11 +222,14 @@ export function cook(state, dishName, weights, rng = Math.random) {
   }
   const check = canCook(state, dishName, w);
   if (!check.ok) return check;
-  for (const [n, g] of Object.entries(w)) state.stock[n] -= g;
+  const keys = Object.keys(w).map(n => ingKey(d, n));
+  Object.entries(w).forEach(([n, g]) => { state.stock[ingKey(d, n)] -= g; });
   cleanStock(state);
   const grams = Object.values(w).reduce((s, g) => s + g, 0);
   const kcal = Math.round(kcalOf(w));
-  const quality = Math.round(clamp(60 + rng() * 40, 0, 100));
+  // 出来は調理の腕（乱数）と、切り方の出来の低い方で決まる
+  const prepQ = Math.min(...keys.map(k => state.prepQuality[k] ?? 1)) * 100;
+  const quality = Math.round(clamp(Math.min(60 + rng() * 40, prepQ), 0, 100));
   state.plates.push({ id: newId(), dish: dishName, kcal, grams, quality });
   const gas = d.cookMinutes * CONFIG.fixedCosts.gasPerCookMinute;
   state.money -= gas;
@@ -271,7 +305,8 @@ export function drive(state, to) {
 // ----- 裏手の直売（食材は 100g 単位で売る） -----
 
 function baseValueOf(name) {
-  const s = SHOP_BY_NAME[name];
+  const base = name.split('（')[0];            // 切った食材は元の食材の値段で見る
+  const s = SHOP_BY_NAME[base];
   if (s) return s.price * CONFIG.stall.baseMultiplier;   // 100gあたり
   return 150;                                              // 畑の収穫物 100gあたり
 }

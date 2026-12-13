@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { CROPS } from './data/crops.js';
 import { PLOT_COUNT } from './game/farm.js';
+import { CutView } from './cutting3d.js';
+
+export const BOARD_CENTER = { x: -4.3, z: -12.2 };
 
 export const SHOP_SPAWN = { x: 0, z: -9 };
 export const FARM_ORIGIN = { x: 300, z: 0 };
@@ -161,6 +164,11 @@ export class World {
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.3, 18), new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.5 }));
     pot.position.set(-4.5, 1.2, -9.5); this.scene.add(pot);
     this.interact('stove', 'shop', -4.5, -7.2, 'コンロ（調理）');
+
+    // まな板（厨房のカウンターの上。包丁で切る）
+    this.block(BOARD_CENTER.x - 0.25, BOARD_CENTER.x + 0.25, 1.0, 1.03, BOARD_CENTER.z - 0.2, BOARD_CENTER.z + 0.2, 0xd2a46b, { collide: false });
+    this.cut = new CutView(this.scene, BOARD_CENTER);
+    this.interact('cutboard', 'shop', -2.6, -12.2, 'まな板（包丁で切る）');
 
     // レジ・電話
     this.block(-3.2, -1.8, 0, 1.0, -6.5, -5.5, 0x6b4a2e);

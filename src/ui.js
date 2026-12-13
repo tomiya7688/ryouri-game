@@ -3,7 +3,8 @@ import { DISHES } from './data/dishes.js';
 import { INGREDIENTS, SHOP_ITEMS, FERTILIZERS } from './data/ingredients.js';
 import { CROPS } from './data/crops.js';
 import { plotStatusLines } from './game/farm.js';
-import { fmtTime, dishInfo, canCook, seedName, weatherLabel, standardKcal, yen, kcalOf } from './game/state.js';
+import { fmtTime, dishInfo, canCook, seedName, weatherLabel, standardKcal, yen, kcalOf, ingKey } from './game/state.js';
+import { CUT_ITEMS, SHAPES, weightOfWhole } from './game/cutting.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const hm = m => `${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -33,6 +34,7 @@ export function panelFor(kind, state, ui) {
     case 'phone': return phonePanel(state);
     case 'pc': return pcPanel(state, ui);
     case 'stove': return stovePanel(state);
+    case 'cutpick': return cutPickPanel(state);
     case 'stall': return stallPanel(state);
     case 'car': return carPanel(state);
     case 'gas': return gasPanel(state);
@@ -86,7 +88,7 @@ function pcPanel(state, ui) {
     body = DISHES.map(d => `
       <div class="row"><span>${esc(d.name)}（${esc(d.origin)}）</span>
       <small>目安 ${standardKcal(d.name)}kcal（1食分の標準）・調理${d.cookMinutes}分<br>
-      材料：${Object.entries(d.ingredients).map(([n, g]) => `${esc(n)} ${g}g`).join('、')}</small></div>`).join('');
+      材料：${Object.entries(d.ingredients).map(([n, g]) => `${esc(n)} ${g}g${d.cut?.[n] ? `（${d.cut[n]}に切る）` : ''}`).join('、')}</small></div>`).join('');
   }
   return {
     title: `PC（所持金 ${yen(state.money)}）`,
@@ -99,10 +101,13 @@ function pcPanel(state, ui) {
 function stovePanel(state) {
   const rows = DISHES.map((d, i) => {
     const ings = Object.entries(d.ingredients).map(([n, g]) => {
-      const have = state.stock[n] ?? 0;
-      return `<div class="row"><span>${esc(n)}</span>
+      const k = ingKey(d, n);
+      const have = state.stock[k] ?? 0;
+      const quality = state.prepQuality[k] !== undefined ? `・切り方の出来${Math.round(state.prepQuality[k] * 100)}%` : '';
+      const status = have > 0 ? '' : `<b class="warn">未準備（${d.cut?.[n] ? `まな板で${d.cut[n]}に` : '購入'}）</b>`;
+      return `<div class="row"><span>${esc(k)}</span>
         <input type="number" min="0" step="5" value="${g}" data-dish="${i}" data-ing="${esc(n)}" style="width:80px"> g
-        <small class="muted">（在庫 ${Math.round(have)}g・1kgあたり${Math.round((INGREDIENTS[n]?.kcal ?? 0) * 10)}kcal）</small></div>`;
+        <small class="muted">（在庫 ${Math.round(have)}g${quality}・1kgあたり${Math.round((INGREDIENTS[n]?.kcal ?? 0) * 10)}kcal）</small> ${status}</div>`;
     }).join('');
     return `<details><summary>${esc(d.name)}（${esc(d.origin)}）目安 ${standardKcal(d.name)}kcal・${d.cookMinutes}分</summary>
       <div class="list">${ings}
@@ -112,7 +117,7 @@ function stovePanel(state) {
   }).join('');
   return {
     title: 'コンロ（調理）',
-    html: `<p class="muted">材料は自分で量る。入れた量で完成品のカロリーが変わる。多すぎると客が食べきれず、少なすぎると満足しない。</p>
+    html: `<p class="muted">材料は、まな板で切ってから量る（切っていない食材は使えない）。入れた量で完成品のカロリーが変わる。多すぎると客が食べきれず、少なすぎると満足しない。</p>
       <p class="muted">調理にはガス代がかかる（1分あたり${CONFIG.fixedCosts.gasPerCookMinute}円）。</p>${rows}`,
   };
 }
@@ -126,7 +131,7 @@ export function weighedKcal(dishIdx, inputs) {
 }
 
 function stallPanel(state) {
-  const stockRows = Object.entries(state.stock).filter(([n, q]) => q > 0 && INGREDIENTS[n]).map(([n, q], i) => `
+  const stockRows = Object.entries(state.stock).filter(([n, q]) => q > 0 && (INGREDIENTS[n] || n.includes('（'))).map(([n, q], i) => `
     <div class="row"><span>${esc(n)} ${Math.round(q)}g</span>
     <input type="number" id="sg-${i}" value="${Math.round(baseGuess(n))}" step="10" min="0" style="width:80px">円／100g
     <input type="number" id="sq-${i}" value="100" min="1" step="10" style="width:70px">g
@@ -149,7 +154,7 @@ function stallPanel(state) {
 }
 
 function baseGuess(name) {
-  const s = SHOP_ITEMS.find(i => i.name === name);
+  const s = SHOP_ITEMS.find(i => i.name === name.split('（')[0]);
   return s ? s.price * CONFIG.stall.baseMultiplier : 150;
 }
 
@@ -200,6 +205,24 @@ function plotPanel(state, ui) {
       <button data-act="pest" data-plot="${i}">害虫を取る</button>
       <button data-act="harvest" data-plot="${i}">収穫</button>
       </div>`,
+  };
+}
+
+// まな板：丸ごとの食材を、切り方を選んで切り始める
+function cutPickPanel(state) {
+  const rows = Object.keys(CUT_ITEMS).map(n => {
+    const w = weightOfWhole(n);
+    const have = state.stock[n] ?? 0;
+    if (have < w) return `<div class="row"><span>${esc(n)}</span><span class="muted">在庫なし（1個 ${w}g 必要・在庫 ${Math.round(have)}g）</span></div>`;
+    const btns = Object.keys(SHAPES).map(s => `<button data-act="cutstart" data-name="${esc(n)}" data-shape="${esc(s)}">${esc(s)}</button>`).join('');
+    return `<div class="row"><span>${esc(n)}（1個 ${w}g）</span>${btns}</div>`;
+  }).join('');
+  const shapes = Object.entries(SHAPES).map(([k, v]) => `<li>${esc(k)}：${esc(v.desc)}</li>`).join('');
+  return {
+    title: 'まな板（包丁で切る）',
+    html: `<p class="muted">丸ごとの食材を選んで切り方を決める。まな板の上で、ドラッグして包丁を入れる。
+      横に引くと横切り、縦に引くと縦切り。目標の切り方に近いほど料理の出来が上がる。</p>
+      <div class="list">${rows}</div><ul class="muted">${shapes}</ul>`,
   };
 }
 
