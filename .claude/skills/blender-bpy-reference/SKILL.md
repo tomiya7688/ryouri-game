@@ -1,5 +1,5 @@
 ---
-name: blender
+name: blender-bpy-reference
 description: "Automate Blender scenes with the bpy Python API, build Geometry Nodes workflows, configure Cycles or EEVEE renders, and troubleshoot headless batch jobs."
 category: 3d
 risk: safe
