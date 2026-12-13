@@ -90,8 +90,13 @@ export function loadSidewalkProps(world) {
       o.castShadow = true; o.receiveShadow = true;
       const m = /^aboard_(\d+)_[ab]$/.exec(o.name);
       if (m) {
-        const tex = signCanvas(128, 160, '#1e1e1e', ABOARD_TEXT[+m[1]].split('\n'), '#f7f3e6',
-          'bold 26px "Noto Sans JP", "Hiragino Sans", sans-serif', 40, 40);
+        // 面の縦横比（約 0.6 : 0.86）に合わせた 128 x 184 の黒板。文字は大きめに中央へ
+        const tex = signCanvas(128, 184, '#1e1e1e', ABOARD_TEXT[+m[1]].split('\n'), '#f7f3e6',
+          'bold 34px "Noto Sans JP", "Hiragino Sans", sans-serif', 66, 52);
+        // 面の UV で文字が 180 度回って見えるため、テクスチャを 180 度戻す（のぼりと同じ理由）
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(1, -1);
         o.material = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
       }
       const n = /^nobori_(\d+)$/.exec(o.name);

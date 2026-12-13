@@ -6,7 +6,7 @@
 看板の文字と、のぼりの色・文字は JS 側で貼る。Blender 側は面の名前（aboard_N, nobori_N）だけ付ける。
 """
 import bpy, json, math, os, sys
-from mathutils import Vector
+from mathutils import Vector, Quaternion
 
 OUT = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else '.'
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -157,11 +157,40 @@ def bin_can(x, z, m):
 
 
 def aboard(idx, x, z):
-    """A 型看板。2 枚の板が頂点（上）で開き、足元（前後）で床に立つ。面は JS 側で文字を貼る。"""
-    top = (x, 0.88, 0.0)
-    for s in (-1, 1):
-        foot = (x, 0.0, s * 0.42)
-        slab(top, foot, 0.6, 0.025, WOOD, name=f'aboard_{idx}_{"a" if s > 0 else "b"}')   # 両面に文字（JS 側で両方の板に貼る）
+    """A 型看板。2 枚の板が上で開き、足元（前後）で床に立つ。
+    板は木の薄い箱。文字の面は板の両側に薄い平面を置き、JS 側で文字を貼る（名前 aboard_N_a / aboard_N_b）。
+    平面は下から上へ向くように置く（文字が上向きに読める）。"""
+    W, L, T = 0.6, 0.92, 0.025
+    top = Vector(bl(x, 0.88, 0.0))
+    for sgn, tag in ((1, 'a'), (-1, 'b')):
+        foot = Vector(bl(x, 0.0, sgn * 0.42))
+        d = top - foot
+        center = (top + foot) / 2
+        rot = Vector((0, 1, 0)).rotation_difference(d.normalized())
+        # 木の板
+        bpy.ops.mesh.primitive_cube_add(size=1, location=center)
+        o = bpy.context.object
+        o.scale = (W, L, T)
+        o.rotation_mode = 'QUATERNION'
+        o.rotation_quaternion = rot
+        o.data.materials.append(WOOD)
+        o.name = f'aboard_{idx}_wood_{tag}'
+        # 文字の面（板の外側に 1 mm 離す）
+        normal = rot @ Vector((0, 0, 1))
+        if sgn < 0:
+            normal = -normal
+        face_center = center + normal * (T / 2 + 0.001)
+        bpy.ops.mesh.primitive_plane_add(size=1, location=face_center)
+        f = bpy.context.object
+        f.scale = (W - 0.04, L - 0.06, 1)
+        # 平面の上方向（ローカル Y）を、足元から頂点へ向ける
+        f.rotation_mode = 'QUATERNION'
+        f.rotation_quaternion = Vector((0, 1, 0)).rotation_difference((top - foot).normalized())
+        if sgn < 0:
+            # 反対側は、法線を外へ向けるため X 軸まわりに半回転
+            f.rotation_quaternion = f.rotation_quaternion @ Quaternion((1, 0, 0), math.pi)
+        f.data.materials.append(WOOD)
+        f.name = f'aboard_{idx}_{tag}'
     # 開きを止める横棒（高さ 0.3m の位置で両方の板をつなぐ）
     zb = 0.42 * (1 - 0.3 / 0.88)
     tube((x - 0.3, 0.3, -zb), (x + 0.3, 0.3, -zb), 0.012, WOOD)
