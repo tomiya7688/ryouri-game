@@ -4,11 +4,12 @@ import { World, SHOP_SPAWN, FARM_SPAWN } from './world.js';
 import {
   createState, advance, minuteOf, acceptOrder, declineOrder, answerPhone, buyOnline,
   cook, farmAction, listStock, listPlate, withdrawListing, drive, addLog,
-  refuel, roadService, startCutting, finishCutting,
+  refuel, roadService, startCutting, finishCutting, eatPlate,
 } from './game/state.js';
 import { CutSession, SHAPES } from './game/cutting.js';
 import { renderHud, panelFor, weighedKcal } from './ui.js';
 import { clamp } from './game/farm.js';
+import { moveSpeedFactor, refuseInputChance } from './game/player.js';
 
 // ---- DOM ----
 const app = document.getElementById('app');
@@ -134,7 +135,10 @@ el.panelBody.addEventListener('click', e => {
       const input = el.panelBody.querySelector(`input[data-dish="${idx}"][data-ing="${CSS.escape(n)}"]`);
       weights[n] = Number(input?.value ?? 0);
     }
-    const r = cook(state, dish.name, weights);
+    const heat = Number(el.panelBody.querySelector(`select[data-heat="${idx}"]`)?.value ?? 0.6);
+    const salt = Number(el.panelBody.querySelector(`input[data-salt="${idx}"]`)?.value ?? 0);
+    const minutes = Number(el.panelBody.querySelector(`input[data-minutes="${idx}"]`)?.value ?? dish.cookMinutes);
+    const r = cook(state, dish.name, weights, Math.random, { heat, salt, minutes });
     if (!r.ok) message(r.msg);
     else step(r.minutes);
   } else if (act === 'cutstart') {
@@ -146,6 +150,9 @@ el.panelBody.addEventListener('click', e => {
       enterCut(t.dataset.name, t.dataset.shape, r.weight);
       return;
     }
+  } else if (act === 'eat') {
+    const r = eatPlate(state, Number(t.dataset.id));
+    if (!r.ok) message(r.msg);
   } else if (act === 'refuel') {
     const r = refuel(state, Number(t.dataset.liters));
     if (!r.ok) message(r.msg);
@@ -338,6 +345,8 @@ function frame(now) {
     }
 
     // 移動
+    // やる気が極端に低いと、操作を聞かない時がある
+    if (Math.random() < refuseInputChance(state.player) * dt) { keys.KeyW = keys.KeyS = keys.KeyA = keys.KeyD = false; }
     const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
     const r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
     if (f || r) {
@@ -345,7 +354,8 @@ function frame(now) {
       const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
       let dx = f * fx + r * rx, dz = f * fz + r * rz;
       const len = Math.hypot(dx, dz);
-      dx = dx / len * 4.2 * dt; dz = dz / len * 4.2 * dt;
+      const speed = 4.2 * moveSpeedFactor(state.player);
+      dx = dx / len * speed * dt; dz = dz / len * speed * dt;
       if (!world.blocked(player.x + dx, player.z)) player.x += dx;
       if (!world.blocked(player.x, player.z + dz)) player.z += dz;
     }

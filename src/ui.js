@@ -13,15 +13,21 @@ const dishIndex = name => DISHES.findIndex(d => d.name === name);
 export function renderHud(state, el) {
   const arrivals = state.accepted.map(o => `<li>${esc(o.dishes.join('、'))}<br><small>来店 ${hm(o.arriveAt)} 〜 ${hm(o.deadline)}（${yen(o.price)}・目安${o.kcal}kcal）</small></li>`).join('');
   const moneyColor = state.money < 0 ? ' style="color:#ff6b6b"' : '';
+  const hunger = Math.round(state.player.hunger), mood = Math.round(state.player.mood);
+  const recentReviews = state.reviews.slice(-3).reverse()
+    .map(r => `<li>★${r.stars} ${esc(r.dish)}<br><small>${esc(r.text)}</small></li>`).join('');
   el.topLeft.innerHTML = `
     <div class="big">${fmtTime(state.now)}</div>
     <div>${state.location === 'shop' ? '店（店主兼シェフ）' : '畑'} ／ 天気：${weatherLabel(state.weather)}</div>
     <div${moneyColor}>所持金：${yen(state.money)}</div>
-    <div>評判：<b>${Math.round(state.reputation)}</b> ／ ガソリン：${state.fuel.toFixed(1)}L</div>`;
+    <div>評判：<b>${Math.round(state.reputation)}</b> ／ ガソリン：${state.fuel.toFixed(1)}L</div>
+    <div>空腹：${hunger} ／ やる気：${mood}</div>`;
   el.right.innerHTML = `
     <div class="head">受付済みの注文</div>
     <ul>${arrivals || '<li class="muted">なし</li>'}</ul>
     <div class="head">注文ボード：${state.incoming.length}件 ／ 配送中：${state.deliveries.length}件</div>
+    <div class="head">口コミ（直近）</div>
+    <ul>${recentReviews || '<li class="muted">まだない</li>'}</ul>
     <div class="head">料理の在庫</div>
     <ul>${state.plates.map(p => `<li>${esc(p.dish)}（${p.grams}g・${p.kcal}kcal）</li>`).join('') || '<li class="muted">なし</li>'}</ul>`;
   el.log.innerHTML = state.log.slice(-7).map(l => `<div>${esc(l)}</div>`).join('');
@@ -112,6 +118,12 @@ function stovePanel(state) {
     return `<details><summary>${esc(d.name)}（${esc(d.origin)}）目安 ${standardKcal(d.name)}kcal・${d.cookMinutes}分</summary>
       <div class="list">${ings}
       <div class="row"><span>計算カロリー：<b id="kc-${i}">${standardKcal(d.name)}</b> kcal</span>
+      <div class="row"><span>火加減</span>
+        <select data-heat="${i}">
+          <option value="0.3">弱火</option><option value="0.6" selected>中火</option><option value="0.9">強火</option>
+        </select>
+        <span>追加の塩</span><input type="number" min="0" step="0.5" value="0" data-salt="${i}" style="width:70px"> g
+        <span>加熱</span><input type="number" min="0.5" step="0.5" value="${d.cookMinutes}" data-minutes="${i}" style="width:70px"> 分</div>
       <button data-act="cook" data-dish="${i}">この分量で調理</button></div>
       </div></details>`;
   }).join('');
@@ -232,7 +244,9 @@ function inventoryPanel(state) {
   return {
     title: '持ち物',
     html: `<h4>食材・種・肥料</h4><ul>${stock || '<li class="muted">なし</li>'}</ul>
-      <h4>料理</h4><ul>${state.plates.map(p => `<li>${esc(p.dish)}（${p.grams}g・${p.kcal}kcal・品質${p.quality}）</li>`).join('') || '<li class="muted">なし</li>'}</ul>`,
+      <h4>料理</h4><div class="list">${state.plates.map(p => `<div class="row"><span>${esc(p.dish)}（${p.grams}g・${p.kcal}kcal・品質${p.quality}${p.reasons?.length ? '・' + p.reasons.join('・') : ''}）</span>
+        <button data-act="eat" data-id="${p.id}">食べる</button></div>`).join('') || '<li class="muted">なし</li>'}</div>
+      <p class="muted">空腹：${Math.round(state.player.hunger)} ／ やる気：${Math.round(state.player.mood)}。自分で食べて空腹を満たす。</p>`,
   };
 }
 

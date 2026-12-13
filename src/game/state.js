@@ -4,6 +4,9 @@ import { INGREDIENTS, SHOP_ITEMS, FERTILIZERS } from '../data/ingredients.js';
 import { CROPS } from '../data/crops.js';
 import { createPlots, dailyFarmTick, randomWeather, plotAction, clamp } from './farm.js';
 import { prepKey, weightOfWhole, SHAPES } from './cutting.js';
+import { simulateCooking, cookedScore, prepareItems, DEFAULT_HEAT } from './cooking.js';
+import { rollFlavorRequest, tasteFit, rollComplaint, rollReview, reviewStars, arrivalFactor, payFactor } from './customers.js';
+import { createPlayer, tickPlayer, eat } from './player.js';
 
 const DAY = 1440;
 const DISH_BY_NAME = Object.fromEntries(DISHES.map(d => [d.name, d]));
@@ -30,6 +33,8 @@ export function createState(rng = Math.random) {
     listings: [],            // 裏手の直売 { id, kind:'g'|'plate', name, qty, base, price, quality, plate? }
     plots: createPlots(),
     prepQuality: {},         // 切った食材の出来（0〜1）。在庫キーごと
+    reviews: [],            // 店の口コミ { day, dish, stars, text }
+    player: createPlayer(), // 店主の空腹とやる気
     log: [],
   };
 }
@@ -86,6 +91,7 @@ function makeOrder(state, channel, rng) {
   const dishes = composeMeal(rng);
   return {
     id: newId(), channel, dishes,
+    request: rollFlavorRequest(rng),                         // 味の要望（なしのことも）
     kcal: dishes.reduce((s, n) => s + standardKcal(n), 0),  // 客の目安カロリー
     suggested: suggestedPrice(dishes),
     price: null, createdAt: state.now,
@@ -96,7 +102,7 @@ function makeOrder(state, channel, rng) {
 function rollCustomers(state, events, rng) {
   const m = minuteOf(state.now);
   if (m >= CONFIG.walkInStart && m < CONFIG.walkInEnd && state.incoming.length < CONFIG.orders.maxIncoming) {
-    if (rng() < CONFIG.orders.walkInPerHour / 60) {
+    if (rng() < CONFIG.orders.walkInPerHour / 60 * arrivalFactor(state.reviews)) {
       const o = makeOrder(state, 'walkin', rng);
       state.incoming.push(o);
       addLog(state, '来店客が注文を頼んでいる（注文ボードで確認）');
@@ -104,7 +110,7 @@ function rollCustomers(state, events, rng) {
     }
   }
   if (m >= CONFIG.phoneStart && m < CONFIG.phoneEnd && !state.ringing) {
-    if (rng() < CONFIG.orders.phonePerHour / 60) {
+    if (rng() < CONFIG.orders.phonePerHour / 60 * arrivalFactor(state.reviews)) {
       state.ringing = { at: state.now };
       addLog(state, '電話が鳴った（電話に出ると注文を聞ける）');
     }
@@ -212,7 +218,9 @@ export function finishCutting(state, session, weight) {
   return { ok: true, events: advance(state, 2 + session.strokes * 0.3) };
 }
 
-export function cook(state, dishName, weights, rng = Math.random) {
+// 調理：材料を入れて、加熱・蒸発・味付けを物理的に計算し、出来を決める。
+// opts: { heat 火加減 0〜1, minutes 加熱時間, salt 追加の塩(g), sugar 追加の砂糖(g) }
+export function cook(state, dishName, weights, rng = Math.random, opts = {}) {
   const d = dishInfo(dishName);
   const w = {};
   for (const n of Object.keys(d.ingredients)) {
@@ -227,14 +235,30 @@ export function cook(state, dishName, weights, rng = Math.random) {
   cleanStock(state);
   const grams = Object.values(w).reduce((s, g) => s + g, 0);
   const kcal = Math.round(kcalOf(w));
-  // 出来は調理の腕（乱数）と、切り方の出来の低い方で決まる
+  const minutes = opts.minutes ?? d.cookMinutes;
+  // 物理シミュレーション（火の通り・焦げ・水分・味の濃さ）
+  const sim = simulateCooking({
+    items: Object.entries(w).map(([name, g]) => ({ name, grams: g })),
+    heat: opts.heat ?? DEFAULT_HEAT, seconds: minutes * 60,
+    extraSalt: opts.salt ?? 0, extraSugar: opts.sugar ?? 0,
+  });
+  const cs = cookedScore(sim);
+  // 標準のレシピの塩分（100g あたり）との比。味の要望はこの比で判定する
+  const std = prepareItems(Object.entries(d.ingredients).map(([name, g]) => ({ name, grams: g })));
+  const stdSalt100 = std.mass > 0 && std.salt > 0 ? std.salt / std.mass * 100 : null;
+  const saltRatio = stdSalt100 ? sim.saltPer100 / stdSalt100 : 1;
+  // 切り方の出来の低い方も足を引っ張る
   const prepQ = Math.min(...keys.map(k => state.prepQuality[k] ?? 1)) * 100;
-  const quality = Math.round(clamp(Math.min(60 + rng() * 40, prepQ), 0, 100));
-  state.plates.push({ id: newId(), dish: dishName, kcal, grams, quality });
-  const gas = d.cookMinutes * CONFIG.fixedCosts.gasPerCookMinute;
+  const quality = Math.round(Math.min(cs.score, prepQ));
+  state.plates.push({
+    id: newId(), dish: dishName, kcal, grams, quality,
+    salt: sim.saltPer100, saltRatio, char: sim.char, coreC: sim.coreC, lossFrac: sim.lossFrac, reasons: cs.reasons,
+  });
+  const gas = minutes * CONFIG.fixedCosts.gasPerCookMinute;
   state.money -= gas;
-  addLog(state, `${dishName}を調理（${grams}g・${kcal}kcal・品質${quality}・ガス代${yen(gas)}）`);
-  return { ok: true, minutes: d.cookMinutes };
+  const note = cs.reasons.length ? `・${cs.reasons.join('・')}` : '';
+  addLog(state, `${dishName}を調理（${grams}g・${kcal}kcal・中心${sim.coreC}℃・出来${quality}${note}・ガス代${yen(gas)}）`);
+  return { ok: true, minutes };
 }
 
 function cleanStock(state) {
@@ -320,6 +344,16 @@ export function listStock(state, name, grams, pricePer100g) {
   return { ok: true };
 }
 
+// 店主が自分の料理を食べる（空腹が満たされ、やる気が戻る）
+export function eatPlate(state, plateId) {
+  const idx = state.plates.findIndex(p => p.id === plateId);
+  if (idx < 0) return { ok: false, msg: '料理が見つからない' };
+  const plate = state.plates.splice(idx, 1)[0];
+  eat(state.player, plate.kcal);
+  addLog(state, `${plate.dish}を食べた（${plate.kcal}kcal・空腹が満たされた）`);
+  return { ok: true };
+}
+
 export function listPlate(state, plateId, price) {
   const idx = state.plates.findIndex(p => p.id === plateId);
   if (idx < 0) return { ok: false, msg: '料理が見つからない' };
@@ -377,7 +411,7 @@ export function judgeMeal(actual, target) {
   return { verdict: 'underFed', ratio: r };
 }
 
-function tryServe(state, o, events) {
+function tryServe(state, o, events, rng = Math.random) {
   const used = [];
   for (const name of o.dishes) {
     const plate = state.plates.find(p => p.dish === name && !used.includes(p));
@@ -385,7 +419,10 @@ function tryServe(state, o, events) {
     used.push(plate);
   }
   const kcal = used.reduce((s, p) => s + p.kcal, 0);
+  // 味の要望への合い具合と、料理そのものの出来を合わせて評価する
   const avgQ = used.reduce((s, p) => s + p.quality, 0) / used.length;
+  const avgFit = used.reduce((s, p) => s + tasteFit(p, o.request), 0) / used.length;
+  const finalQ = (avgQ + avgFit) / 2;
   const { verdict, ratio } = judgeMeal(kcal, o.kcal);
   const R = CONFIG.reputation;
   const pct = Math.round(ratio * 100);
@@ -398,16 +435,30 @@ function tryServe(state, o, events) {
   }
 
   state.plates = state.plates.filter(p => !used.includes(p));
+  const complaint = rollComplaint(rng, { quality: finalQ, request: o.request });
   let gain = { good: R.good, ok: R.ok, overEaten: R.overEaten, underFed: R.underFed }[verdict];
-  let pay = o.price;
-  if (verdict === 'good' && avgQ >= 80) gain += 1;
-  if (verdict === 'underFed') pay = Math.round(o.price * CONFIG.meal.underPayFactor);
+  let pay = Math.round(o.price * payFactor(state.reviews));
+  if (verdict === 'good' && finalQ >= 80) gain += 1;
+  if (complaint) gain -= 1;
+  if (verdict === 'underFed') pay = Math.round(pay * CONFIG.meal.underPayFactor);
   state.money += pay;
   state.reputation = clamp(state.reputation + gain, 0, 100);
   const label = { good: '満足', ok: '普通', overEaten: '食べきれず残した', underFed: '少なくて不満' }[verdict];
-  addLog(state, `提供（${label}・${kcal}kcal／目安の${pct}%）+${yen(pay)}・評判 ${gain >= 0 ? '+' : ''}${gain}`);
+  const req = o.request ? `（要望：${o.request.label}）` : '';
+  addLog(state, `提供${req}（${label}・${kcal}kcal／目安の${pct}%・出来${Math.round(finalQ)}）+${yen(pay)}・評判 ${gain >= 0 ? '+' : ''}${gain}${complaint ? '・文句を言われた' : ''}`);
+  if (rollReview(rng, { quality: finalQ, complaint })) {
+    const stars = reviewStars({ quality: finalQ, complaint });
+    state.reviews.push({ day: dayOf(state.now), dish: o.dishes.join('、'), stars, text: reviewText(stars, complaint) });
+    if (state.reviews.length > 30) state.reviews.shift();
+    addLog(state, `客が口コミを書いた（★${stars}）`);
+  }
   finish(state, o, events, verdict);
   return true;
+}
+
+function reviewText(stars, complaint) {
+  const base = ['二度と来ない', '少し残念', '普通においしい', 'また来たい', '素晴らしい味でした'][stars - 1];
+  return complaint ? `${base}。ただ、なぜか文句を言われた` : base;
 }
 
 function finish(state, o, events, result) {
@@ -447,6 +498,7 @@ function tick(state, events, rng) {
   });
 
   rollCustomers(state, events, rng);
+  tickPlayer(state.player, 1);
 
   for (const o of [...state.accepted]) {
     if (o.status === 'accepted' && state.now >= o.arriveAt) {
@@ -454,7 +506,7 @@ function tick(state, events, rng) {
       addLog(state, `客が来店した（${o.dishes.join('、')}）`);
       events.push({ type: 'arrive', order: o });
     }
-    if (o.status === 'arrived' && !tryServe(state, o, events) && state.now >= o.deadline) {
+    if (o.status === 'arrived' && !tryServe(state, o, events, rng) && state.now >= o.deadline) {
       state.reputation = clamp(state.reputation + CONFIG.reputation.failed, 0, 100);
       addLog(state, `料理が間に合わず失注（評判 ${CONFIG.reputation.failed}）`);
       finish(state, o, events, 'failed');
