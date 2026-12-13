@@ -88,7 +88,7 @@ export function loadSidewalkProps(world) {
     gltf.scene.traverse(o => {
       if (!o.isMesh) return;
       o.castShadow = true; o.receiveShadow = true;
-      const m = /^aboard_(\d+)$/.exec(o.name);
+      const m = /^aboard_(\d+)_[ab]$/.exec(o.name);
       if (m) {
         const tex = signCanvas(128, 160, '#1e1e1e', ABOARD_TEXT[+m[1]].split('\n'), '#f7f3e6',
           'bold 26px "Noto Sans JP", "Hiragino Sans", sans-serif', 40, 40);
@@ -99,6 +99,10 @@ export function loadSidewalkProps(world) {
         const [text, color] = NOBORI_TEXT[+n[1]];
         const tex = signCanvas(128, 320, color, [...text], '#fff',
           'bold 44px "Noto Sans JP", "Hiragino Sans", sans-serif', 50, 56);
+        // 平面の UV で文字が 180 度回って見えるため、テクスチャを 180 度戻して読める向きにする
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(-1, -1);
         o.material = new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide });
       }
     });

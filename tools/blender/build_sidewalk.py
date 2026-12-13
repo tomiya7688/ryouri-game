@@ -55,30 +55,96 @@ def tube(p0, p1, r, m):
     return o
 
 
+def slab(p0, p1, width, thick, m, name=None):
+    """JS 座標の2点を結ぶ薄い板。幅は JS の x 方向、厚みは板の法線方向。"""
+    a = Vector(bl(*p0)); b = Vector(bl(*p1))
+    d = b - a
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(a + b) / 2)
+    o = bpy.context.object
+    o.scale = (width, d.length, thick)
+    o.rotation_mode = 'QUATERNION'
+    o.rotation_quaternion = Vector((0, 1, 0)).rotation_difference(d.normalized())
+    o.data.materials.append(m)
+    if name:
+        o.name = name
+    return o
+
+
+def ball(p, r, m):
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, segments=12, ring_count=6, location=bl(*p))
+    o = bpy.context.object
+    o.data.materials.append(m)
+    return o
+
+
 TYRE = mat('tyre', (0.11, 0.11, 0.11), 0.9)
-STEEL = mat('steel', (0.6, 0.62, 0.65), 0.4, 0.5)
-SEAT = mat('seat', (0.13, 0.13, 0.13), 0.7)
+STEEL = mat('steel', (0.66, 0.68, 0.7), 0.35, 0.6)
+SADDLE = mat('saddle', (0.08, 0.08, 0.08), 0.6)
+RUBBER = mat('rubber', (0.05, 0.05, 0.05), 0.95)
 BIN_GREEN = mat('bin_green', hex_rgb('#2f6f4f'), 0.6)
 BIN_BLUE = mat('bin_blue', hex_rgb('#2b5f8a'), 0.6)
 WOOD = mat('wood', (0.54, 0.42, 0.28), 0.9)
-FRAME = {k: mat('bike_' + k, hex_rgb(v), 0.5, 0.2) for k, v in
-         {'blue': '#2b5f8a', 'red': '#b8422e', 'black': '#3d3d3d'}.items()}
+FRAME = {k: mat('bike_' + k, hex_rgb(v), 0.45, 0.25) for k, v in
+         {'blue': '#2b5f8a', 'red': '#b8422e', 'black': '#2a2a2a'}.items()}
+
+# 実物の寸法（シティサイクルの目安）: 車輪直径 0.66m、ホイールベース 1.0m、サドル高 0.85m、ハンドル高 1.05m
+WHEEL_R = 0.33
+HUB_Y = 0.36                 # 車輪の中心の高さ（地面から、タイヤ外径 0.66 m の半分に近い）
+
+
+def wheel(cx, cy, cz):
+    """車輪：タイヤ、リム、ハブ、スポーク。JS の XY 平面に立つ。"""
+    bpy.ops.mesh.primitive_torus_add(major_radius=WHEEL_R - 0.03, minor_radius=0.03,
+                                     major_segments=28, minor_segments=8,
+                                     location=bl(cx, cy, cz))
+    t = bpy.context.object
+    t.rotation_euler = (math.radians(90), 0, 0)
+    t.data.materials.append(TYRE)
+    bpy.ops.mesh.primitive_torus_add(major_radius=WHEEL_R - 0.06, minor_radius=0.008,
+                                     major_segments=28, minor_segments=4,
+                                     location=bl(cx, cy, cz))
+    r = bpy.context.object
+    r.rotation_euler = (math.radians(90), 0, 0)
+    r.data.materials.append(STEEL)
+    for i in range(16):
+        ang = 2 * math.pi * i / 16
+        rim = (cx + (WHEEL_R - 0.06) * math.cos(ang), cy + (WHEEL_R - 0.06) * math.sin(ang), cz)
+        tube((cx, cy, cz), rim, 0.0025, STEEL)   # スポーク
+    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.03, depth=0.07, location=bl(cx, cy, cz))
+    bpy.context.object.rotation_euler = (math.radians(90), 0, 0)
+    bpy.context.object.data.materials.append(STEEL)
 
 
 def bicycle(x, z, frame_mat):
-    # 車輪：JS の XY 平面（x と y で広がる）→ Blender の XZ 平面
-    for dx in (-0.5, 0.5):
-        bpy.ops.mesh.primitive_torus_add(major_radius=0.31, minor_radius=0.025,
-                                         major_segments=16, minor_segments=6,
-                                         location=bl(x + dx, 0.33, z))
-        bpy.context.object.rotation_euler = (math.radians(90), 0, 0)
-        bpy.context.object.data.materials.append(TYRE)
-    tube((x - 0.05, 0.6, z), (x + 0.2, 0.6, z), 0.025, frame_mat)
-    tube((x + 0.15, 0.62, z), (x + 0.45, 0.82, z), 0.025, frame_mat)   # ハンドル側
-    tube((x, 0.42, z), (x - 0.36, 0.85, z), 0.025, frame_mat)          # 座席へ
-    tube((x - 0.05, 0.6, z), (x - 0.36, 0.85, z), 0.02, frame_mat)
-    tube((x, 0.42, z), (x + 0.45, 0.82, z), 0.02, frame_mat)
-    cube(x - 0.46, x - 0.26, 0.83, 0.88, z - 0.06, z + 0.06, SEAT)
+    rear = (x - 0.5, HUB_Y, z)
+    front = (x + 0.5, HUB_Y, z)
+    bb = (x - 0.05, HUB_Y + 0.02, z)          # ペダル軸
+    seat_top = (x - 0.18, 0.9, z)             # シートチューブの上端
+    head_bot = (x + 0.4, 0.84, z)             # ヘッドチューブの下
+    head_top = (x + 0.42, 1.0, z)             # ヘッドチューブの上
+    stem = (x + 0.36, 1.08, z)                # ステム（ハンドル軸）
+    wheel(*rear)
+    wheel(*front)
+    # フレーム（ダイヤモンド型）
+    tube(bb, seat_top, 0.022, frame_mat)                    # シートチューブ
+    tube(seat_top, head_top, 0.02, frame_mat)               # トップチューブ
+    tube(bb, head_bot, 0.024, frame_mat)                    # ダウンチューブ
+    tube(head_bot, head_top, 0.026, frame_mat)              # ヘッドチューブ
+    tube(bb, rear, 0.014, frame_mat)                        # チェーンステー
+    tube(seat_top, rear, 0.012, frame_mat)                  # シートステー
+    tube(head_bot, front, 0.013, STEEL)                     # フロントフォーク
+    tube(head_top, stem, 0.016, STEEL)                      # ステム
+    # ハンドル（アップライト）
+    tube(stem, (x + 0.3, 1.1, z - 0.27), 0.012, STEEL)
+    tube(stem, (x + 0.3, 1.1, z + 0.27), 0.012, STEEL)
+    # サドルとシートポスト
+    tube(seat_top, (x - 0.22, 0.98, z), 0.014, STEEL)
+    slab((x - 0.36, 0.99, z), (x - 0.1, 0.99, z), 0.14, 0.05, SADDLE)
+    # ペダル（クランク）
+    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.1, depth=0.01, location=bl(bb[0], bb[1] + 0.02, z + 0.07))
+    bpy.context.object.rotation_euler = (math.radians(90), 0, 0)
+    bpy.context.object.data.materials.append(STEEL)
+    ball(bb, 0.03, STEEL)
 
 
 def bin_can(x, z, m):
@@ -86,14 +152,15 @@ def bin_can(x, z, m):
 
 
 def aboard(idx, x, z):
-    # 2 枚の板を A 型に開く。面は JS 側で文字を貼る（名前 aboard_N）
+    """A 型看板。2 枚の板が頂点（上）で開き、足元（前後）で床に立つ。面は JS 側で文字を貼る。"""
+    top = (x, 0.88, 0.0)
     for s in (-1, 1):
-        bpy.ops.mesh.primitive_cube_add(size=1, location=bl(x, 0.42, z))
-        o = bpy.context.object
-        o.scale = (0.5, 0.03, 0.85)
-        o.rotation_euler = (s * 0.22, 0, 0)
-        o.data.materials.append(WOOD)
-        o.name = f'aboard_{idx}' if s > 0 else f'aboard_{idx}_back'
+        foot = (x, 0.0, s * 0.42)
+        slab(top, foot, 0.6, 0.025, WOOD, name=f'aboard_{idx}_{"a" if s > 0 else "b"}')   # 両面に文字（JS 側で両方の板に貼る）
+    # 開きを止める横棒（高さ 0.3m の位置で両方の板をつなぐ）
+    zb = 0.42 * (1 - 0.3 / 0.88)
+    tube((x - 0.3, 0.3, -zb), (x + 0.3, 0.3, -zb), 0.012, WOOD)
+    tube((x - 0.3, 0.3, zb), (x + 0.3, 0.3, zb), 0.012, WOOD)
 
 
 def nobori(idx, x, z, pole_color):
