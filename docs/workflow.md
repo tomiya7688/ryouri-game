@@ -1,0 +1,76 @@
+# 開発の作業手順（必ず守る）
+
+この文書は作業の規則です。口頭の指示より優先して、ここに書いた手順を守ります。
+
+## 1. 役割とモデル
+
+- 進行役（メインの Claude）は、作業を分けて、サブエージェントに渡し、結果を確認して統合します。
+- サブエージェントのモデルは **haiku を既定** にします。
+- **sonnet は次の場合だけ使います**：
+  - 複数の系（物理、データ構造、描画）にまたがる非常に複雑な設計
+  - 仕様の解釈が割れていて、判断を誤ると作り直しになる場面
+  それ以外では sonnet を使いません。使うときは理由を進行役の報告に書きます。
+
+## 2. 作業の分け方
+
+- 1つのサブエージェントは、**所有するファイルを明記** して渡します。所有外のファイルは編集しません。
+- 2つ以上のエージェントが同じファイルを触る場合は、同時に走らせません。
+- 共有ファイル（例：`src/world.js`）への変更は、1行のフックだけにして、他の作業と衝突させません。
+- 各エージェントは `isolation: worktree` で別の作業ツリーを使います。
+
+## 3. エージェントへの指示に必ず含めること
+
+1. 目的と、参照すべき仕様（`docs/game-design.md` の章）
+2. 所有するファイルの一覧と、触ってはいけないファイル
+3. 実行コマンド（Blender、ビルド、デバッグ用の撮影手順）
+4. 検証の手順（後述）
+5. コミットメッセージと、末尾の attribution 2行
+6. 報告の形式（コミットSHA、ブランチ、ビルド結果、残った問題を15行以内）
+
+## 4. 禁止事項
+
+- エージェントが `main` に直接 push すること
+- PR を作ること（ユーザーが頼んだときだけ）
+- 撮影用の `window.__dbg` を `src/main.js` に残すこと
+- 撮影やメモを、リポジトリ内（ルートや docs）に置くこと。作業用の一時ファイルは scratchpad に置く
+- 「直った」と書くこと。確認した事実だけを書く
+
+## 5. 検証の手順（完了の条件）
+
+コミット前に、次の全部を確認します。1つでも欠けたら完了と言いません。
+
+1. `npx vite build` が通る
+2. デバッグ用の撮影をする（手順は下記）
+3. 撮影した画像を実際に見て、見た目の要点を言葉にする
+4. ページのエラーがない
+5. `grep -c __dbg src/main.js` が 0 である
+
+### デバッグ撮影の手順
+
+1. `cp src/main.js <scratchpad>/main.before-dbg.js`
+2. `src/main.js` の末尾に `window.__dbg = { state, world, cut, startCutting, player };` を追加
+3. `npx vite build --outDir <scratchpad>/dbgdist --emptyOutDir`
+4. `cp <scratchpad>/main.before-dbg.js src/main.js` で戻す
+5. Playwright（`require('playwright')`、引数 `--use-gl=swiftshader --enable-unsafe-swiftshader --no-sandbox`）で `file://<絶対パス>/dbgdist/index.html` を開く
+6. `#start` をクリックし、`__dbg.player.x/z/yaw/pitch` と `__dbg.state.now = 720` を設定して撮る
+7. 撮影は scratchpad に保存する
+
+## 6. 統合の手順（進行役が行う）
+
+1. 完了したエージェントのブランチを確認する（コミットSHA、変更ファイル）
+2. 所有外のファイルを触っていないことを `git diff --stat` で確かめる
+3. 作業ブランチに取り込み（cherry-pick または merge）、ビルドを再実行する
+4. 撮影して、見た目を確認する
+5. 作業ブランチと `main` の両方に push する
+6. `docs/game-design.md` の実装状況の表を更新する
+
+## 7. コミットの形式
+
+コミットメッセージの末尾に次の2行を付けます。
+
+```
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01XBdQUHqirsgwTtaJ3gcFDh
+```
+
+モデル名は、コミットメッセージやリポジトリの成果物に書きません（この2行の attribution を除く）。
