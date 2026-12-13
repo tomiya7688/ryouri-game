@@ -361,6 +361,7 @@ function frame(now) {
   }
 
   world.updateWalkers(dt);
+  world.followSun(player.x, player.z);
   world.setTimeOfDay(minuteOf(state.now), state.weather);
   world.renderPlots(state.plots);
 

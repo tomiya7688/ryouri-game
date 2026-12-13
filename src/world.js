@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { CROPS } from './data/crops.js';
 import { PLOT_COUNT } from './game/farm.js';
 import { CutView } from './cutting3d.js';
+import { buildCity } from './city.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export const BOARD_CENTER = { x: -4.3, z: -12.2 };
 
@@ -60,17 +62,29 @@ export class World {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setSize(innerWidth, innerHeight);
+    // 影と陰影：柔らかい影、ACES のトーンマップ、周囲の映り込み（IBL）
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
     container.appendChild(this.renderer.domElement);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.35;
 
-    this.hemi = new THREE.HemisphereLight(0xffffff, 0x4a5a3a, 1.0);
-    this.sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    this.hemi = new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 1.0);
+    this.sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
     this.sun.position.set(40, 60, 30);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.camera.left = -60; this.sun.shadow.camera.right = 60;
-    this.sun.shadow.camera.top = 60; this.sun.shadow.camera.bottom = -60;
-    this.scene.add(this.hemi, this.sun);
+    this.sun.shadow.mapSize.set(2048, 2048);
+    // 影の範囲はプレイヤーの周りだけ（followSun で追いかける）
+    this.sun.shadow.camera.left = -35; this.sun.shadow.camera.right = 35;
+    this.sun.shadow.camera.top = 35; this.sun.shadow.camera.bottom = -35;
+    this.sun.shadow.camera.near = 1; this.sun.shadow.camera.far = 160;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.03;
+    this.sun.shadow.radius = 3;     // 影の縁をぼかす
+    this.scene.add(this.hemi, this.sun, this.sun.target);
 
     this.colliders = [];      // {minX,maxX,minZ,maxZ} 歩けない場所
     this.interactables = [];  // {id, loc, x, z, label}
@@ -80,6 +94,7 @@ export class World {
     this.seats = [];
 
     this.buildStreet();
+    buildCity(this);
     this.buildShop();
     this.buildFarm();
     this.buildWalkers(10);
@@ -343,6 +358,13 @@ export class World {
       if (x > c.minX - r && x < c.maxX + r && z > c.minZ - r && z < c.maxZ + r) return true;
     }
     return false;
+  }
+
+  // 太陽の影の範囲を、プレイヤーの周りに合わせる
+  followSun(x, z) {
+    this.sun.target.position.set(x, 0, z);
+    this.sun.position.set(x + 40, 60, z + 30);
+    this.sun.target.updateMatrixWorld();
   }
 
   render() { this.renderer.render(this.scene, this.camera); }
