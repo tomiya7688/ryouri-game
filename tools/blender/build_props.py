@@ -28,13 +28,35 @@ def mat(name, color, rough=0.9):
 BARK = mat('bark', (0.33, 0.24, 0.17), 1.0)
 POT = mat('pot', (0.6, 0.32, 0.18), 0.9)
 SOIL = mat('soil', (0.22, 0.15, 0.09), 1.0)
+TUFT = mat('tuft', (0.5, 0.72, 0.28), 0.95)
+LEAF_SHADOW = mat('leaf_shadow', (0.08, 0.16, 0.08), 1.0)
 CRATE = [mat('crate_a', (0.9, 0.62, 0.23)), mat('crate_b', (0.44, 0.68, 0.29)), mat('crate_c', (0.95, 0.95, 0.93)), mat('crate_d', (0.85, 0.42, 0.23))]
-LEAVES = [mat(f'leaf{i}', c, 0.95) for i, c in enumerate([(0.31, 0.56, 0.23), (0.36, 0.61, 0.27), (0.25, 0.5, 0.2), (0.42, 0.66, 0.3)])]
+CRATE_INNER = mat('crate_inner', (0.12, 0.1, 0.08), 1.0)
+# 木ごとに 3〜4 色を選ぶ。黄緑・濃い緑・オリーブを混ぜて単色に見えないようにする
+LEAF_PAL = [mat('leaf_mid', (0.31, 0.56, 0.23)), mat('leaf_light', (0.42, 0.66, 0.3)),
+            mat('leaf_yellow', (0.6, 0.72, 0.26)), mat('leaf_dark', (0.16, 0.37, 0.17)),
+            mat('leaf_olive', (0.36, 0.52, 0.2))]
+CABBAGE = mat('cabbage', (0.45, 0.66, 0.3), 0.9)
+DAIKON = mat('daikon', (0.95, 0.95, 0.92), 0.8)
+CARROT = mat('carrot', (0.95, 0.45, 0.1), 0.8)
+TOMATO = mat('tomato', (0.8, 0.12, 0.08), 0.5)
 
 
 def shade_smooth(obj):
     for p in obj.data.polygons:
         p.use_smooth = True
+
+
+def box(center, size, material):
+    """ゲーム座標の中心と全長（幅、高さ、奥行き）で直方体を作る。"""
+    cx, cy, cz = center
+    w, h, d = size
+    bpy.ops.mesh.primitive_cube_add(size=1, location=bl(cx, cy, cz))
+    o = bpy.context.active_object
+    o.scale = (w, d, h)
+    bpy.ops.object.transform_apply(scale=True)
+    o.data.materials.append(material)
+    return o
 
 
 def lumpy_sphere(center, radius, material):
@@ -55,34 +77,88 @@ def tree(x, z):
     bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.17, radius2=0.1, depth=trunk_h, location=bl(x, trunk_h / 2, z))
     t = bpy.context.active_object
     t.data.materials.append(BARK)
+    pal = random.sample(LEAF_PAL, random.choice([3, 4]))   # この木の葉の色（3〜4 色）
     for _ in range(8):                      # 大小の葉の塊を重ねる
         r = random.uniform(0.5, 0.95)
-        c = (x + random.uniform(-0.7, 0.7), 3.3 + random.uniform(-0.2, 0.8), z + random.uniform(-0.7, 0.7))
-        lumpy_sphere(c, r, random.choice(LEAVES))
+        dx, dz = random.uniform(-0.7, 0.7), random.uniform(-0.7, 0.7)
+        if random.random() < 0.3:           # 一部は外へずらして、すき間を作る
+            dx, dz = dx * 1.5, dz * 1.5
+        c = (x + dx, 3.3 + random.uniform(-0.2, 0.8), z + dz)
+        lumpy_sphere(c, r, random.choice(pal))
+    for _ in range(3):                      # 葉のすき間から見える暗い影
+        lumpy_sphere((x + random.uniform(-0.4, 0.4), 3.2 + random.uniform(0, 0.2), z + random.uniform(-0.4, 0.4)),
+                     0.4, LEAF_SHADOW)
 
 
-def crate_stack(x, z):
+def crate_frame(cx, cy, cz, body):
+    """プラスチックの青果箱 1 個。すき間のある横板、角の柱、少し引っ込んだ縁、暗い底。"""
+    W, H, D = 0.6, 0.42, 0.3
+    box((cx, cy - H / 2 + 0.02, cz), (W - 0.04, 0.03, D - 0.04), CRATE_INNER)   # 底（すき間から見える）
+    for sx in (-1, 1):
+        for sz in (-1, 1):                  # 四隅の柱
+            box((cx + sx * (W / 2 - 0.02), cy, cz + sz * (D / 2 - 0.02)), (0.04, H, 0.04), body)
+    for k in range(4):                      # 横板 4 本（前後と左右）
+        y = cy - H / 2 + 0.04 + k * 0.085 + 0.0225
+        for sz in (-1, 1):
+            box((cx, y, cz + sz * (D / 2 - 0.0125)), (W - 0.08, 0.045, 0.025), body)
+        for sx in (-1, 1):
+            box((cx + sx * (W / 2 - 0.0125), y, cz), (0.025, 0.045, D - 0.08), body)
+    for sz in (-1, 1):                      # 縁（外側より少し内側に引っ込める）
+        box((cx, cy + H / 2 - 0.025, cz + sz * (D / 2 - 0.035)), (W - 0.02, 0.05, 0.03), body)
+    for sx in (-1, 1):
+        box((cx + sx * (W / 2 - 0.035), cy + H / 2 - 0.025, cz), (0.03, 0.05, D - 0.02), body)
+
+
+def vegetables(x, z):
+    """箱の上の野菜（上端は高さ 0.67）。"""
+    top = 0.67
+    lumpy_sphere((x + 0.3, top + 0.1, z - 0.02), 0.11, CABBAGE)
+    lumpy_sphere((x + 0.12, top + 0.045, z + 0.07), 0.045, TOMATO)
+    lumpy_sphere((x + 0.22, top + 0.045, z + 0.09), 0.045, TOMATO)
+    bpy.ops.mesh.primitive_cone_add(vertices=10, radius1=0.04, radius2=0.012, depth=0.42,
+                                    location=bl(x + 0.75, top + 0.045, z + 0.07), rotation=(0, math.pi / 2, 0))
+    bpy.context.active_object.data.materials.append(DAIKON)
+    for cx, cz in ((0.6, -0.1), (1.02, -0.09)):    # にんじん 2 本
+        bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.04, radius2=0.005, depth=0.22,
+                                        location=bl(x + cx, top + 0.04, z + cz), rotation=(0, math.pi / 2, 0))
+        bpy.context.active_object.data.materials.append(CARROT)
+
+
+def crate_stack(x, z, veg):
     for i in range(2):
         for j in range(2):
-            bpy.ops.mesh.primitive_cube_add(size=1, location=bl(x + i * 0.62 + 0.3, 0.15 + j * 0.31, z))
-            b = bpy.context.active_object
-            b.scale = (0.6, 0.3, 0.42)
-            bpy.ops.object.transform_apply(scale=True)
-            b.data.materials.append(random.choice(CRATE))
+            body = random.choice(CRATE)
+            crate_frame(x + i * 0.62 + 0.3, 0.15 + j * 0.31, z, body)
+    if veg:
+        vegetables(x, z)
 
 
 def planter(x, z):
-    """植木鉢：上がすぼまったテラコッタ、縁の帯、土、葉のかたまり（数を増やして密度を出す）。"""
+    """植木鉢：上がすぼまったテラコッタ、縁の帯、少しもり上がった土、葉のかたまり、外へ出た葉。"""
     bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=0.24, radius2=0.18, depth=0.3, location=bl(x, 0.15, z))
     bpy.context.active_object.data.materials.append(POT)
     bpy.ops.mesh.primitive_torus_add(major_radius=0.235, minor_radius=0.022, major_segments=16, minor_segments=6,
                                      location=bl(x, 0.3, z))
     bpy.context.active_object.data.materials.append(POT)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.225, depth=0.02, location=bl(x, 0.29, z))
-    bpy.context.active_object.data.materials.append(SOIL)
+    # 土：わずかにドーム状（平たい球を上半分だけ見せる）
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=6, radius=0.19, location=bl(x, 0.28, z))
+    soil = bpy.context.active_object
+    soil.scale = (1, 1, 0.2)
+    bpy.ops.object.transform_apply(scale=True)
+    soil.data.materials.append(SOIL)
+    shade_smooth(soil)
     for _ in range(7):
         ox, oz = random.uniform(-0.13, 0.13), random.uniform(-0.13, 0.13)
-        lumpy_sphere((x + ox, 0.5 + random.uniform(0, 0.2), z + oz), random.uniform(0.13, 0.22), random.choice(LEAVES))
+        lumpy_sphere((x + ox, 0.5 + random.uniform(0, 0.2), z + oz), random.uniform(0.13, 0.22), random.choice(LEAF_PAL))
+    for _ in range(5):                      # 土の縁から外へ出た小さい葉
+        a = random.uniform(0, 2 * math.pi)
+        gx, gz = x + math.cos(a) * 0.2, z + math.sin(a) * 0.2
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.5, location=bl(gx, 0.33 + random.uniform(0, 0.04), gz))
+        leaf = bpy.context.active_object
+        leaf.scale = (0.2, 0.05, 0.1)
+        bpy.ops.object.transform_apply(scale=True)
+        leaf.data.materials.append(TUFT)
+        leaf.rotation_euler = (0, -0.5, -a)  # 外向きに、少し上へ傾ける
 
 
 TREE_XS = [-11.5, -4.0, 3.5, 11.0, 18.5]
@@ -93,8 +169,8 @@ for x in TREE_XS:
     tree(x, 7.8)
 for x, z in PLANTERS:
     planter(x, z)
-for x, z in CRATES:
-    crate_stack(x, z)
+for idx, (x, z) in enumerate(CRATES):
+    crate_stack(x, z, veg=(idx % 2 == 0))   # 3 つのうち 2 つに野菜を乗せる
 
 os.makedirs(OUT, exist_ok=True)
 bpy.ops.object.select_all(action='SELECT')
