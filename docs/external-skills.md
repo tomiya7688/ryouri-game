@@ -24,4 +24,4 @@
 
 | 名前 | 出どころ | 版（SHA） | 検査日 | 確認者 | 判断 |
 |---|---|---|---|---|---|
-| （まだありません） | | | | | |
+| blender-bpy-reference | major-ai-skills@2.3.0（unpkg、第三者配布）の `skills/blender/SKILL.md` | SHA-256 `870c4d4b…aa206e`（ファイル単体） | 2026-12-13 | Claude（自動検査＋全文読解） | 導入。静的検査の2件は `eval` という語（図の中の説明）による誤検出。通信・資格情報・スクリプトは無し。`name` を `blender-bpy-reference` に変更。手順書のみで、実行は人が判断する。 |
