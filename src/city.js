@@ -60,7 +60,7 @@ function facadeTexture({ w, h, floors, wall }) {
 }
 
 // 1 棟。(x0,z0) から w×d の箱。front は通りに面する側（'+z' か '-z'）
-function addBuilding(world, x0, z0, w, d, floors, front) {
+export function addBuilding(world, x0, z0, w, d, floors, front) {
   const h = floors * 3.3 + 0.6;
   const wall = pick(WALLS);
   const tex = facadeTexture({ w, h, floors, wall });

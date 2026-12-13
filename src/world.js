@@ -3,6 +3,7 @@ import { CROPS } from './data/crops.js';
 import { PLOT_COUNT } from './game/farm.js';
 import { CutView } from './cutting3d.js';
 import { buildCity } from './city.js';
+import { buildDistricts } from './districts.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export const BOARD_CENTER = { x: -4.3, z: -12.2 };
@@ -95,6 +96,7 @@ export class World {
 
     this.buildStreet();
     buildCity(this);
+    buildDistricts(this);
     this.buildShop();
     this.buildFarm();
     this.buildWalkers(10);
