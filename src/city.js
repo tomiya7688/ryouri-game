@@ -2,7 +2,7 @@
 // 建物は Blender の GLB（buildings3d.js）。ここは街路樹、街灯、電柱と電線、駐車車両などを置く。
 import * as THREE from 'three';
 import { awningTex, plaster } from './streetdress.js';
-import { loadStreetBuildings, loadStreetProps } from './buildings3d.js';
+import { loadStreetBuildings, loadStreetProps, loadSidewalkProps } from './buildings3d.js';
 
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -77,6 +77,7 @@ export function buildCity(world) {
 
   // 街路樹・植木鉢・野菜の箱は Blender の GLB
   loadStreetProps(world);
+  loadSidewalkProps(world);
   // 街灯
   for (let lx = -18; lx <= 18; lx += 12) addLamp(world, lx, 9.2);
   for (let lx = -12; lx <= 12; lx += 24) addLamp(world, lx, -2.8);

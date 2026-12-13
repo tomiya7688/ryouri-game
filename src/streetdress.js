@@ -58,77 +58,6 @@ export function awningTex(colors) {
 }
 
 // のぼり（縦長の旗に文字）
-function nobori(world, x, z, text, color) {
-  const g = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 3.6, 6), new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.5, roughness: 0.4 }));
-  pole.position.y = 1.8;
-  const tex = canvasTex(128, 320, (c, w, h) => {
-    c.fillStyle = color; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#fff'; c.font = 'bold 44px "Noto Sans JP", "Hiragino Sans", sans-serif';
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    [...text].forEach((ch, i) => c.fillText(ch, w / 2, 50 + i * 56));
-  });
-  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 1.9), new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide }));
-  flag.position.set(0.4, 2.6, 0);
-  g.add(pole, flag);
-  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  g.position.set(x, 0, z);
-  world.scene.add(g);
-}
-
-function bicycle(world, x, z, color) {
-  const g = new THREE.Group();
-  const tyre = new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.9 });
-  const frame = new THREE.MeshStandardMaterial({ color, roughness: 0.5, metalness: 0.2 });
-  for (const dx of [-0.5, 0.5]) {
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.025, 6, 16), tyre);
-    wheel.position.set(dx, 0.33, 0);
-    g.add(wheel);
-  }
-  const bar = (len, x0, y0, rot) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(len, 0.05, 0.05), frame);
-    m.position.set(x0, y0, 0); m.rotation.z = rot; g.add(m);
-  };
-  bar(0.75, -0.05, 0.6, 0.2);     // 三角のフレーム
-  bar(0.55, 0.15, 0.62, -0.3);
-  bar(0.6, 0.0, 0.42, 0);
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.12), new THREE.MeshStandardMaterial({ color: 0x222222 }));
-  seat.position.set(-0.36, 0.85, 0); g.add(seat);
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.3, 0.04), frame);
-  handle.position.set(0.42, 0.82, 0); g.add(handle);
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
-  g.position.set(x, 0, z);
-  g.rotation.y = rnd(-0.25, 0.25);
-  world.scene.add(g);
-}
-
-function bin(world, x, z, color) {
-  const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.8, 0.5), new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
-  b.position.set(x, 0.4, z); b.castShadow = true;
-  world.scene.add(b);
-  world.colliders.push({ minX: x - 0.25, maxX: x + 0.25, minZ: z - 0.25, maxZ: z + 0.25 });
-}
-
-// A 型看板（店先の立て看板）
-function aBoard(world, x, z, text) {
-  const tex = canvasTex(128, 160, (c, w, h) => {
-    c.fillStyle = '#1e1e1e'; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#f7f3e6'; c.font = 'bold 26px "Noto Sans JP", "Hiragino Sans", sans-serif';
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    text.split('\n').forEach((line, i) => c.fillText(line, w / 2, 40 + i * 40));
-  });
-  const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
-  const wood = new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.9 });
-  for (const s of [-1, 1]) {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.85, 0.03), [wood, wood, wood, wood, face, face]);
-    p.position.set(x, 0.42, z);
-    p.rotation.x = s * 0.22;
-    p.castShadow = true;
-    world.scene.add(p);
-  }
-  world.colliders.push({ minX: x - 0.3, maxX: x + 0.3, minZ: z - 0.15, maxZ: z + 0.15 });
-}
-
 function flatPlane(world, x0, x1, z0, z1, y, mat) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), mat);
   m.rotation.x = -Math.PI / 2;
@@ -158,14 +87,4 @@ export function dressStreet(world) {
   }
 
   // 店先の小物（店の前の歩道）
-  bicycle(world, -19, 0.6, 0x2b5f8a);
-  bicycle(world, 1.5, 1.2, 0xb8422e);
-  bicycle(world, 15, 0.4, 0x3d3d3d);
-  bin(world, 0.5, -3.4, 0x2f6f4f);
-  bin(world, -4, -3.4, 0x2b5f8a);
-  aBoard(world, -5, 2.5, '本日\n特売');
-  aBoard(world, 13, 3.8, '鮮魚\n入荷');
-  nobori(world, -20, -1.6, '特売', '#c0392b');
-  nobori(world, 8, -1.2, '新米', '#1e5b8c');
-  nobori(world, 19, -1.4, '豆腐', '#2e7d32');
 }

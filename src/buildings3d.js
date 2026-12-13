@@ -7,6 +7,8 @@ import glbUrl from './assets/models/street_buildings.glb';
 import layout from './assets/models/street_layout.json';
 import propsUrl from './assets/models/street_props.glb';
 import propsLayout from './assets/models/street_props.json';
+import sidewalkUrl from './assets/models/street_sidewalk.glb';
+import sidewalkLayout from './assets/models/street_sidewalk.json';
 
 const hex = rgb => `#${rgb.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
 
@@ -60,4 +62,46 @@ export function loadStreetProps(world) {
     });
     world.scene.add(gltf.scene);
   }, undefined, err => console.error('小物の読み込みに失敗', err));
+}
+
+// 歩道の小物（自転車・ゴミ箱・A 型看板・のぼり）。作り方は tools/blender/build_sidewalk.py。
+const ABOARD_TEXT = ['本日\n特売', '鮮魚\n入荷'];
+const NOBORI_TEXT = [['特売', '#c0392b'], ['新米', '#1e5b8c'], ['豆腐', '#2e7d32']];
+
+function signCanvas(w, h, bg, lines, fg, font, y0, step) {
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const c = cv.getContext('2d');
+  c.fillStyle = bg; c.fillRect(0, 0, w, h);
+  c.fillStyle = fg; c.font = font;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  lines.forEach((ch, i) => c.fillText(ch, w / 2, y0 + i * step));
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+export function loadSidewalkProps(world) {
+  for (const c of sidewalkLayout.colliders) world.colliders.push(c);
+  new GLTFLoader().load(sidewalkUrl, gltf => {
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true; o.receiveShadow = true;
+      const m = /^aboard_(\d+)$/.exec(o.name);
+      if (m) {
+        const tex = signCanvas(128, 160, '#1e1e1e', ABOARD_TEXT[+m[1]].split('\n'), '#f7f3e6',
+          'bold 26px "Noto Sans JP", "Hiragino Sans", sans-serif', 40, 40);
+        o.material = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 });
+      }
+      const n = /^nobori_(\d+)$/.exec(o.name);
+      if (n) {
+        const [text, color] = NOBORI_TEXT[+n[1]];
+        const tex = signCanvas(128, 320, color, [...text], '#fff',
+          'bold 44px "Noto Sans JP", "Hiragino Sans", sans-serif', 50, 56);
+        o.material = new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide });
+      }
+    });
+    world.scene.add(gltf.scene);
+  }, undefined, err => console.error('歩道の小物の読み込みに失敗', err));
 }
