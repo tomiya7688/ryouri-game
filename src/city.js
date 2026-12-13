@@ -76,7 +76,8 @@ export function buildCity(world) {
   loadSidewalkProps(world);
   // 街灯
   for (let lx = -48; lx <= 48; lx += 12) addLamp(world, lx, 7.6);
-  for (let lx = -48; lx <= 48; lx += 12) addLamp(world, lx, -3.0);
+  // 北側の街灯は店の入口の前（x -10〜10）を空ける
+  for (let lx = -48; lx <= 48; lx += 12) if (Math.abs(lx) > 10) addLamp(world, lx, -3.0);
 
   // 電柱と電線（歩道の店の側と、向こう側）
   addUtilityPoles(world, -3.6, [-50, -30, -10, 10, 30, 50]);
