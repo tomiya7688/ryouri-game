@@ -3,10 +3,11 @@
 実行: blender -b --factory-startup --python tools/blender/build_sidewalk.py -- <出力フォルダ>
 座標はゲームと同じ（x 横、y 高さ、z 奥行き）。Blender 内では Blender の X = x、Y = -z、Z = y。
 
-看板の文字と、のぼりの色・文字は JS 側で貼る。Blender 側は面の名前（aboard_N, nobori_N）だけ付ける。
+看板の文字と、のぼりの色・文字は JS 側で貼る。Blender 側は面の名前（aboard_N_a, aboard_N_b, nobori_N）だけ付ける。
+看板の裏側（板の内側）の面は aboard_N_a_back のように別名にし、JS の文字貼りの対象にしない。
 """
 import bpy, json, math, os, sys
-from mathutils import Vector, Quaternion
+from mathutils import Vector, Matrix
 
 OUT = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else '.'
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -44,7 +45,7 @@ def cube(x0, x1, y0, y1, z0, z1, m, name=None):
 
 
 def tube(p0, p1, r, m):
-    """JS 座標の2点を結ぶ円柱。"""
+    """JS 座標の2点を結ぶ円柱。両端は点で接する（端同士を重ねて繋ぐ）。"""
     a = Vector(bl(*p0)); b = Vector(bl(*p1))
     d = b - a
     bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=r, depth=d.length, location=(a + b) / 2)
@@ -55,25 +56,25 @@ def tube(p0, p1, r, m):
     return o
 
 
-def slab(p0, p1, width, thick, m, name=None):
-    """JS 座標の2点を結ぶ薄い板。幅は JS の x 方向、厚みは板の法線方向。"""
-    a = Vector(bl(*p0)); b = Vector(bl(*p1))
-    d = b - a
-    bpy.ops.mesh.primitive_cube_add(size=1, location=(a + b) / 2)
-    o = bpy.context.object
-    o.scale = (width, d.length, thick)
-    o.rotation_mode = 'QUATERNION'
-    o.rotation_quaternion = Vector((0, 1, 0)).rotation_difference(d.normalized())
-    o.data.materials.append(m)
-    if name:
-        o.name = name
-    return o
-
-
 def ball(p, r, m):
     bpy.ops.mesh.primitive_uv_sphere_add(radius=r, segments=12, ring_count=6, location=bl(*p))
     o = bpy.context.object
     o.data.materials.append(m)
+    return o
+
+
+def face_plane(center, dn, n, w, h, m, name):
+    """中心 center、上方向 dn（Blender 座標の単位ベクトル）、外向き法線 n の平面。
+    平面のローカル +Z が n を向くので、n の側から見ると文字は上向きに、左から右へ読める。"""
+    ax = dn.cross(n)
+    rot = Matrix((ax, dn, n)).transposed().to_quaternion()
+    bpy.ops.mesh.primitive_plane_add(size=1, location=center)
+    o = bpy.context.object
+    o.scale = (w, h, 1)
+    o.rotation_mode = 'QUATERNION'
+    o.rotation_quaternion = rot
+    o.data.materials.append(m)
+    o.name = name
     return o
 
 
@@ -83,13 +84,14 @@ SADDLE = mat('saddle', (0.08, 0.08, 0.08), 0.6)
 RUBBER = mat('rubber', (0.05, 0.05, 0.05), 0.95)
 BIN_GREEN = mat('bin_green', hex_rgb('#2f6f4f'), 0.6)
 BIN_BLUE = mat('bin_blue', hex_rgb('#2b5f8a'), 0.6)
+BIN_LID = mat('bin_lid', (0.07, 0.07, 0.07), 0.7)
 WOOD = mat('wood', (0.54, 0.42, 0.28), 0.9)
 FRAME = {k: mat('bike_' + k, hex_rgb(v), 0.45, 0.25) for k, v in
          {'blue': '#2b5f8a', 'red': '#b8422e', 'black': '#2a2a2a'}.items()}
 
 # 実物の寸法（シティサイクルの目安）: 車輪直径 0.66m、ホイールベース 1.0m、サドル高 0.85m、ハンドル高 1.05m
 WHEEL_R = 0.33
-HUB_Y = 0.36                 # 車輪の中心の高さ（地面から、タイヤ外径 0.66 m の半分に近い）
+HUB_Y = 0.36                 # 車輪の中心の高さ（地面から）
 
 
 def wheel(cx, cy, cz):
@@ -115,14 +117,14 @@ def wheel(cx, cy, cz):
     bpy.context.object.data.materials.append(STEEL)
 
 
-def bicycle(x, z, frame_mat):
+def bicycle(x, z, frame_mat, basket=False):
     rear = (x - 0.5, HUB_Y, z)
     front = (x + 0.5, HUB_Y, z)
-    bb = (x - 0.05, HUB_Y + 0.02, z)          # ペダル軸
+    bb = (x - 0.05, HUB_Y + 0.02, z)          # ボトムブラケット（ペダル軸の中心）
     seat_top = (x - 0.18, 0.9, z)             # シートチューブの上端
     head_bot = (x + 0.4, 0.84, z)             # ヘッドチューブの下
     head_top = (x + 0.42, 1.0, z)             # ヘッドチューブの上
-    stem = (x + 0.36, 1.08, z)                # ステム（ハンドル軸）
+    bar = (x + 0.36, 1.1, z)                  # ハンドルの中央（ステムの先）
     wheel(*rear)
     wheel(*front)
     # フレーム（ダイヤモンド型）
@@ -133,68 +135,84 @@ def bicycle(x, z, frame_mat):
     tube(bb, rear, 0.014, frame_mat)                        # チェーンステー
     tube(seat_top, rear, 0.012, frame_mat)                  # シートステー
     tube(head_bot, front, 0.013, STEEL)                     # フロントフォーク
-    tube(head_top, stem, 0.016, STEEL)                      # ステム
-    # ハンドル：ステムの先に横棒、両端にグリップ
-    hb = (x + 0.36, 1.1, z)
-    tube(stem, hb, 0.01, STEEL)
-    tube((x + 0.33, 1.1, z - 0.27), (x + 0.33, 1.1, z + 0.27), 0.013, STEEL)
-    tube((x + 0.33, 1.1, z - 0.27), (x + 0.2, 1.1, z - 0.27), 0.02, RUBBER)   # グリップ
-    tube((x + 0.33, 1.1, z + 0.27), (x + 0.2, 1.1, z + 0.27), 0.02, RUBBER)
+    tube(head_top, bar, 0.016, STEEL)                       # ステム
+    # ハンドル：ステムの先に横棒。棒の両端にグリップを、棒の端から後ろへ伸ばす
+    tube((bar[0], 1.1, z - 0.27), (bar[0], 1.1, z + 0.27), 0.013, STEEL)
+    for sz in (-1, 1):
+        tube((bar[0], 1.1, z + sz * 0.27), (x + 0.22, 1.1, z + sz * 0.27), 0.02, RUBBER)
     # サドルとシートポスト
     tube(seat_top, (x - 0.22, 0.98, z), 0.014, STEEL)
-    slab((x - 0.36, 0.99, z), (x - 0.1, 0.99, z), 0.14, 0.05, SADDLE)
-    # クランクとペダル（左右）
+    cube(x - 0.36, x - 0.1, 0.97, 1.01, z - 0.07, z + 0.07, SADDLE)
+    # クランクとペダル（左右）。ペダルの軸はクランクの先端に接する
     for sz in (-1, 1):
-        crank_end = (bb[0] + 0.0, bb[1], z + sz * 0.1)
-        tube(bb, crank_end, 0.012, STEEL)
-        pedal = (bb[0], bb[1] - 0.0, z + sz * 0.13)
-        slab((bb[0] - 0.05, bb[1] - 0.01, pedal[2]), (bb[0] + 0.05, bb[1] - 0.01, pedal[2]), 0.09, 0.02, RUBBER)
+        cz = z + sz * 0.17
+        tube(bb, (bb[0], bb[1], cz), 0.012, STEEL)
+        cube(bb[0] - 0.05, bb[0] + 0.05, bb[1] - 0.012, bb[1] + 0.012, cz - 0.04, cz + 0.04, RUBBER)
     ball(bb, 0.03, STEEL)
+    if basket:
+        # 前カゴ：ハンドルの前、前輪の上。ワイヤーの箱
+        x0, x1 = x + 0.5, x + 0.74
+        y0, y1 = 0.7, 0.92
+        w = 0.17
+        z0, z1 = z - w, z + w
+        pb = [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)]
+        pt = [(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)]
+        for i in range(4):
+            tube(pb[i], pb[(i + 1) % 4], 0.004, STEEL)
+            tube(pt[i], pt[(i + 1) % 4], 0.004, STEEL)
+            tube(pb[i], pt[i], 0.004, STEEL)
+        for k in (1, 2, 3):
+            xx = x0 + (x1 - x0) * k / 4
+            tube((xx, y0, z0), (xx, y0, z1), 0.003, STEEL)
+        # カゴの取り付け：後ろの下角をフォークの上へ、後ろの上角をハンドルの棒へ
+        tube(pb[0], head_bot, 0.005, STEEL)
+        tube(pb[3], head_bot, 0.005, STEEL)
+        tube(pt[0], (bar[0], 1.1, z - 0.27), 0.005, STEEL)
+        tube(pt[3], (bar[0], 1.1, z + 0.27), 0.005, STEEL)
 
 
 def bin_can(x, z, m):
+    """プラのゴミ箱：箱と、箱より一回り大きい暗い色のフタ。"""
     cube(x - 0.25, x + 0.25, 0.0, 0.8, z - 0.25, z + 0.25, m)
+    cube(x - 0.28, x + 0.28, 0.8, 0.84, z - 0.28, z + 0.28, BIN_LID)
 
 
 def aboard(idx, x, z):
-    """A 型看板。2 枚の板が上で開き、足元（前後）で床に立つ。
-    板は木の薄い箱。文字の面は板の両側に薄い平面を置き、JS 側で文字を貼る（名前 aboard_N_a / aboard_N_b）。
-    平面は下から上へ向くように置く（文字が上向きに読める）。"""
-    W, L, T = 0.6, 0.92, 0.025
+    """A 型看板。2 枚の看板（脚で支える）が上（頂点）で開き、足元で床に立つ。
+    看板の外側の面は aboard_N_a / aboard_N_b（JS 側で文字を貼る）。
+    内側の面は aboard_N_a_back / aboard_N_b_back（木の地色）。
+    脚は看板の後ろの 2 本の丸棒で、看板の下端から下は脚だけが見える。"""
     top = Vector(bl(x, 0.88, 0.0))
+    PANEL_BOTTOM = 0.12                       # 看板の下端の高さ（それより下は脚だけ）
+    t_pan = (0.88 - PANEL_BOTTOM) / 0.88      # 頂点から下端までの割合
     for sgn, tag in ((1, 'a'), (-1, 'b')):
         foot = Vector(bl(x, 0.0, sgn * 0.42))
         d = top - foot
-        center = (top + foot) / 2
-        rot = Vector((0, 1, 0)).rotation_difference(d.normalized())
-        # 木の板
+        dn = d.normalized()
+        rot = Vector((0, 1, 0)).rotation_difference(dn)
+        normal = rot @ Vector((0, 0, 1))      # 外向き（この脚の看板の表側）
+        if sgn < 0:
+            normal = -normal
+        # 脚：看板の後ろ（中心線上）に 2 本。頂点から足元まで
+        for xo in (-0.26, 0.26):
+            tube((x + xo, 0.88, 0.0), (x + xo, 0.0, sgn * 0.42), 0.02, WOOD)
+        # 看板の板（厚さ 0.02、中心線から外へ 0.03）
+        Lp = d.length * t_pan
+        center = top + (foot - top) * (t_pan / 2) + normal * 0.03
         bpy.ops.mesh.primitive_cube_add(size=1, location=center)
         o = bpy.context.object
-        o.scale = (W, L, T)
+        o.scale = (0.6, Lp, 0.02)
         o.rotation_mode = 'QUATERNION'
         o.rotation_quaternion = rot
         o.data.materials.append(WOOD)
-        o.name = f'aboard_{idx}_wood_{tag}'
-        # 文字の面（板の外側に 1 mm 離す）
-        normal = rot @ Vector((0, 0, 1))
-        if sgn < 0:
-            normal = -normal
-        face_center = center + normal * (T / 2 + 0.001)
-        bpy.ops.mesh.primitive_plane_add(size=1, location=face_center)
-        f = bpy.context.object
-        f.scale = (W - 0.04, L - 0.06, 1)
-        # 平面の上方向（ローカル Y）を、足元から頂点へ向ける
-        f.rotation_mode = 'QUATERNION'
-        f.rotation_quaternion = Vector((0, 1, 0)).rotation_difference((top - foot).normalized())
-        if sgn < 0:
-            # 反対側は、法線を外へ向けるため X 軸まわりに半回転
-            f.rotation_quaternion = f.rotation_quaternion @ Quaternion((1, 0, 0), math.pi)
-        f.data.materials.append(WOOD)
-        f.name = f'aboard_{idx}_{tag}'
-    # 開きを止める横棒（高さ 0.3m の位置で両方の板をつなぐ）
-    zb = 0.42 * (1 - 0.3 / 0.88)
-    tube((x - 0.3, 0.3, -zb), (x + 0.3, 0.3, -zb), 0.012, WOOD)
-    tube((x - 0.3, 0.3, zb), (x + 0.3, 0.3, zb), 0.012, WOOD)
+        o.name = f'aboard_{idx}_panel_{tag}'
+        # 文字の面（外側の面から 1 mm 外）と、裏の面（内側の面から 1 mm 内）
+        tw, th = 0.54, 0.54 * 184 / 128       # 文字テクスチャの縦横比（128 x 184）に合わせる
+        face_plane(center + normal * 0.011, dn, normal, tw, th, WOOD, f'aboard_{idx}_{tag}')
+        face_plane(center - normal * 0.011, dn, -normal, tw, th, WOOD, f'aboard_{idx}_{tag}_back')
+    # 足元の床の横棒（2 脚の足をつなぐ）
+    for xo in (-0.26, 0.26):
+        tube((x + xo, 0.04, -0.42), (x + xo, 0.04, 0.42), 0.015, WOOD)
 
 
 def nobori(idx, x, z, pole_color):
@@ -207,13 +225,13 @@ def nobori(idx, x, z, pole_color):
     o.data.materials.append(mat(f'nobori_base_{idx}', pole_color, 0.7))
 
 
-BICYCLES = [(-19, -3.4, 'blue'), (1.5, -3.1, 'red'), (15, -3.6, 'black')]
+BICYCLES = [(-19, -3.4, 'blue', False), (1.5, -3.1, 'red', True), (15, -3.6, 'black', False)]
 BINS = [(0.5, -3.7, BIN_GREEN), (-4, -3.7, BIN_BLUE)]
 ABOARDS = [(-5, -2.8), (13, -2.8)]
 NOBORI = [(-20, -3.2), (8, -3.2), (19, -3.2)]
 
-for x, z, k in BICYCLES:
-    bicycle(x, z, FRAME[k])
+for x, z, k, basket in BICYCLES:
+    bicycle(x, z, FRAME[k], basket)
 for x, z, m in BINS:
     bin_can(x, z, m)
 for i, (x, z) in enumerate(ABOARDS):
