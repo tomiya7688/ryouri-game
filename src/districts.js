@@ -1,7 +1,6 @@
 // 地区：他のレストラン、コンビニ、スーパー、農産物直売所、海辺の魚市場。
 // 設計は docs/game-design.md の 13.1 を参照。店の買い物・客の流れは未実装（見た目だけ）。
 import * as THREE from 'three';
-import { addBuilding } from './city.js';
 
 const hex = c => `#${c.toString(16).padStart(6, '0')}`;
 
