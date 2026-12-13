@@ -134,16 +134,21 @@ def bicycle(x, z, frame_mat):
     tube(seat_top, rear, 0.012, frame_mat)                  # シートステー
     tube(head_bot, front, 0.013, STEEL)                     # フロントフォーク
     tube(head_top, stem, 0.016, STEEL)                      # ステム
-    # ハンドル（アップライト）
-    tube(stem, (x + 0.3, 1.1, z - 0.27), 0.012, STEEL)
-    tube(stem, (x + 0.3, 1.1, z + 0.27), 0.012, STEEL)
+    # ハンドル：ステムの先に横棒、両端にグリップ
+    hb = (x + 0.36, 1.1, z)
+    tube(stem, hb, 0.01, STEEL)
+    tube((x + 0.33, 1.1, z - 0.27), (x + 0.33, 1.1, z + 0.27), 0.013, STEEL)
+    tube((x + 0.33, 1.1, z - 0.27), (x + 0.2, 1.1, z - 0.27), 0.02, RUBBER)   # グリップ
+    tube((x + 0.33, 1.1, z + 0.27), (x + 0.2, 1.1, z + 0.27), 0.02, RUBBER)
     # サドルとシートポスト
     tube(seat_top, (x - 0.22, 0.98, z), 0.014, STEEL)
     slab((x - 0.36, 0.99, z), (x - 0.1, 0.99, z), 0.14, 0.05, SADDLE)
-    # ペダル（クランク）
-    bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=0.1, depth=0.01, location=bl(bb[0], bb[1] + 0.02, z + 0.07))
-    bpy.context.object.rotation_euler = (math.radians(90), 0, 0)
-    bpy.context.object.data.materials.append(STEEL)
+    # クランクとペダル（左右）
+    for sz in (-1, 1):
+        crank_end = (bb[0] + 0.0, bb[1], z + sz * 0.1)
+        tube(bb, crank_end, 0.012, STEEL)
+        pedal = (bb[0], bb[1] - 0.0, z + sz * 0.13)
+        slab((bb[0] - 0.05, bb[1] - 0.01, pedal[2]), (bb[0] + 0.05, bb[1] - 0.01, pedal[2]), 0.09, 0.02, RUBBER)
     ball(bb, 0.03, STEEL)
 
 
