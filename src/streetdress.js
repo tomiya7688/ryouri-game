@@ -102,32 +102,6 @@ function bicycle(world, x, z, color) {
   world.scene.add(g);
 }
 
-function crates(world, x, z) {
-  const cols = [0xe8a33a, 0x6fae4a, 0xf2f2ee, 0xd96b3a];
-  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.3, 0.42), new THREE.MeshStandardMaterial({ color: pick(cols), roughness: 0.9 }));
-    b.position.set(x + i * 0.62, 0.15 + j * 0.31, z);
-    b.castShadow = true; b.receiveShadow = true;
-    world.scene.add(b);
-  }
-  world.colliders.push({ minX: x - 0.3, maxX: x + 0.92, minZ: z - 0.22, maxZ: z + 0.22 });
-}
-
-function planter(world, x, z) {
-  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.17, 0.32, 10), new THREE.MeshStandardMaterial({ color: 0xa0522d, roughness: 0.9 }));
-  pot.position.set(x, 0.16, z);
-  const leaf = new THREE.MeshStandardMaterial({ color: pick([0x3f7f3a, 0x5d9b45, 0x2f6b34]), roughness: 0.95, flatShading: true });
-  for (let i = 0; i < 3; i++) {
-    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(rnd(0.2, 0.32), 1), leaf);
-    b.position.set(x + rnd(-0.1, 0.1), 0.55 + rnd(0, 0.15), z + rnd(-0.1, 0.1));
-    b.castShadow = true;
-    world.scene.add(b);
-  }
-  pot.castShadow = true;
-  world.scene.add(pot);
-  world.colliders.push({ minX: x - 0.22, maxX: x + 0.22, minZ: z - 0.22, maxZ: z + 0.22 });
-}
-
 function bin(world, x, z, color) {
   const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.8, 0.5), new THREE.MeshStandardMaterial({ color, roughness: 0.6 }));
   b.position.set(x, 0.4, z); b.castShadow = true;
@@ -153,23 +127,6 @@ function aBoard(world, x, z, text) {
     world.scene.add(p);
   }
   world.colliders.push({ minX: x - 0.3, maxX: x + 0.3, minZ: z - 0.15, maxZ: z + 0.15 });
-}
-
-// 街路樹：葉の塊を重ねる（単純な1つの球にしない）
-export function makeTree() {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 2.6, 7), new THREE.MeshStandardMaterial({ color: 0x5b4330, roughness: 1 }));
-  trunk.position.y = 1.3;
-  g.add(trunk);
-  const leaves = [0x4f8f3a, 0x5d9b45, 0x3f7f3a, 0x6aa84f, 0x2f6b34].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, flatShading: true }));
-  for (let i = 0; i < 7; i++) {
-    const r = rnd(0.45, 0.85);
-    const s = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), pick(leaves));
-    s.position.set(rnd(-0.6, 0.6), rnd(2.9, 3.9), rnd(-0.6, 0.6));
-    g.add(s);
-  }
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return g;
 }
 
 function flatPlane(world, x0, x1, z0, z1, y, mat) {
@@ -204,10 +161,6 @@ export function dressStreet(world) {
   bicycle(world, -19, 0.6, 0x2b5f8a);
   bicycle(world, 1.5, 1.2, 0xb8422e);
   bicycle(world, 15, 0.4, 0x3d3d3d);
-  crates(world, -13, -3.2);
-  crates(world, 6, -3.2);
-  crates(world, 21, -3.2);
-  for (const [x, z] of [[-9, -2.3], [10, -2.2], [17, -2.2], [-21, -2.3]]) planter(world, x, z);
   bin(world, 0.5, -3.4, 0x2f6f4f);
   bin(world, -4, -3.4, 0x2b5f8a);
   aBoard(world, -5, 2.5, '本日\n特売');

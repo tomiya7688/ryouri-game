@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import glbUrl from './assets/models/street_buildings.glb';
 import layout from './assets/models/street_layout.json';
+import propsUrl from './assets/models/street_props.glb';
+import propsLayout from './assets/models/street_props.json';
 
 const hex = rgb => `#${rgb.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
 
@@ -47,4 +49,15 @@ export function loadStreetBuildings(world) {
     world.scene.add(gltf.scene);
     for (const b of layout) world.scene.add(signPlane(b));
   }, undefined, err => console.error('建物の読み込みに失敗', err));
+}
+
+// 街路樹・植木鉢・野菜の箱（tools/blender/build_props.py）
+export function loadStreetProps(world) {
+  for (const c of propsLayout.colliders) world.colliders.push(c);
+  new GLTFLoader().load(propsUrl, gltf => {
+    gltf.scene.traverse(o => {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+    world.scene.add(gltf.scene);
+  }, undefined, err => console.error('小物の読み込みに失敗', err));
 }

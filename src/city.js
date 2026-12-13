@@ -1,19 +1,12 @@
 // 街の見た目。参考：東京の下町の商店街（谷中・高円寺あたりの低層の店舗兼住宅）。
 // 建物は Blender の GLB（buildings3d.js）。ここは街路樹、街灯、電柱と電線、駐車車両などを置く。
 import * as THREE from 'three';
-import { makeTree, tileRoofTex, awningTex, plaster } from './streetdress.js';
-import { loadStreetBuildings } from './buildings3d.js';
+import { awningTex, plaster } from './streetdress.js';
+import { loadStreetBuildings, loadStreetProps } from './buildings3d.js';
 
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
-
-function addTree(world, x, z) {
-  const g = makeTree();
-  g.position.set(x, 0, z);
-  world.scene.add(g);
-  world.colliders.push({ minX: x - 0.25, maxX: x + 0.25, minZ: z - 0.25, maxZ: z + 0.25 });
-}
 
 function addLamp(world, x, z) {
   const g = new THREE.Group();
@@ -82,11 +75,8 @@ export function buildCity(world) {
   // 建物は Blender で作った GLB を読む（tools/blender/build_street.py）
   loadStreetBuildings(world);
 
-  // 街路樹（歩道の車道側）
-  for (let tx = -19; tx <= 19; tx += 7.5) {
-    if (tx < -14) continue;                 // ガソリンスタンドの前は除く
-    addTree(world, tx, 8.4);
-  }
+  // 街路樹・植木鉢・野菜の箱は Blender の GLB
+  loadStreetProps(world);
   // 街灯
   for (let lx = -18; lx <= 18; lx += 12) addLamp(world, lx, 9.2);
   for (let lx = -12; lx <= 12; lx += 24) addLamp(world, lx, -2.8);
