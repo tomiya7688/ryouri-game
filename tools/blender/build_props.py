@@ -27,6 +27,7 @@ def mat(name, color, rough=0.9):
 
 BARK = mat('bark', (0.33, 0.24, 0.17), 1.0)
 POT = mat('pot', (0.6, 0.32, 0.18), 0.9)
+SOIL = mat('soil', (0.22, 0.15, 0.09), 1.0)
 CRATE = [mat('crate_a', (0.9, 0.62, 0.23)), mat('crate_b', (0.44, 0.68, 0.29)), mat('crate_c', (0.95, 0.95, 0.93)), mat('crate_d', (0.85, 0.42, 0.23))]
 LEAVES = [mat(f'leaf{i}', c, 0.95) for i, c in enumerate([(0.31, 0.56, 0.23), (0.36, 0.61, 0.27), (0.25, 0.5, 0.2), (0.42, 0.66, 0.3)])]
 
@@ -71,11 +72,17 @@ def crate_stack(x, z):
 
 
 def planter(x, z):
-    bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.2, depth=0.32, location=bl(x, 0.16, z))
+    """植木鉢：上がすぼまったテラコッタ、縁の帯、土、葉のかたまり（数を増やして密度を出す）。"""
+    bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=0.24, radius2=0.18, depth=0.3, location=bl(x, 0.15, z))
     bpy.context.active_object.data.materials.append(POT)
-    for _ in range(3):
-        lumpy_sphere((x + random.uniform(-0.1, 0.1), 0.6 + random.uniform(0, 0.15), z + random.uniform(-0.1, 0.1)),
-                     random.uniform(0.2, 0.3), random.choice(LEAVES))
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.235, minor_radius=0.022, major_segments=16, minor_segments=6,
+                                     location=bl(x, 0.3, z))
+    bpy.context.active_object.data.materials.append(POT)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.225, depth=0.02, location=bl(x, 0.29, z))
+    bpy.context.active_object.data.materials.append(SOIL)
+    for _ in range(7):
+        ox, oz = random.uniform(-0.13, 0.13), random.uniform(-0.13, 0.13)
+        lumpy_sphere((x + ox, 0.5 + random.uniform(0, 0.2), z + oz), random.uniform(0.13, 0.22), random.choice(LEAVES))
 
 
 TREE_XS = [-11.5, -4.0, 3.5, 11.0, 18.5]
