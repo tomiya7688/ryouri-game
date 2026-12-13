@@ -1,0 +1,273 @@
+import { CONFIG } from './config.js';
+import { World, SHOP_SPAWN, FARM_SPAWN } from './world.js';
+import {
+  createState, advance, minuteOf, acceptOrder, declineOrder, answerPhone, buyOnline,
+  cook, farmAction, listStock, listPlate, withdrawListing, drive, addLog,
+} from './game/state.js';
+import { renderHud, panelFor } from './ui.js';
+import { clamp } from './game/farm.js';
+
+// ---- DOM ----
+const app = document.getElementById('app');
+app.innerHTML = `
+  <div id="hud-left" class="hud"></div>
+  <div id="hud-right" class="hud"></div>
+  <div id="hud-log" class="hud"></div>
+  <div id="prompt"></div>
+  <div id="ringing">📞 電話が鳴っている（Eで出る）</div>
+  <div id="panel">
+    <div id="panel-head"><span id="panel-title"></span><button id="panel-close">閉じる (Esc)</button></div>
+    <div id="panel-body"></div>
+  </div>
+  <div id="start"><h1>料理ゲーム（試作）</h1>
+    <p>クリックして開始</p>
+    <p class="muted">WASD：移動　マウス：視点　E：操作　I：持ち物　T：30分待つ　Esc：メニューを閉じる/マウス解除</p>
+  </div>`;
+const el = {
+  topLeft: document.getElementById('hud-left'),
+  right: document.getElementById('hud-right'),
+  log: document.getElementById('hud-log'),
+  prompt: document.getElementById('prompt'),
+  ringing: document.getElementById('ringing'),
+  panel: document.getElementById('panel'),
+  panelTitle: document.getElementById('panel-title'),
+  panelBody: document.getElementById('panel-body'),
+  start: document.getElementById('start'),
+};
+
+// ---- ゲーム状態 ----
+const state = createState();
+const world = new World(app);
+const ui = { kind: null, plotId: 0, pcTab: 'ingredients', portion: 1, prices: {} };
+const player = { x: SHOP_SPAWN.x, z: SHOP_SPAWN.z, yaw: 0, pitch: 0 };
+const keys = {};
+let started = false;
+let acc = 0;
+
+// 初期の来店客の状態を反映
+world.setTimeOfDay(minuteOf(state.now), state.weather);
+addLog(state, '開店準備。注文は電話か来店で入る。夜ご飯は毎日17時〜21時の来店。');
+
+// ---- イベント ----
+function handleEvents(events) {
+  for (const ev of events) {
+    if (ev.type === 'arrive') world.spawnCustomer(ev.order.id);
+    if (ev.type === 'leave') world.removeCustomer(ev.order.id);
+  }
+}
+
+function step(minutes) {
+  if (minutes <= 0) return;
+  handleEvents(advance(state, minutes));
+}
+
+// ---- パネル ----
+function openPanel(kind, extra = {}) {
+  Object.assign(ui, { kind }, extra);
+  refreshPanel();
+  el.panel.style.display = 'flex';
+  document.exitPointerLock?.();
+}
+
+function closePanel() {
+  ui.kind = null;
+  el.panel.style.display = 'none';
+  canvasClick();
+}
+
+function refreshPanel() {
+  if (!ui.kind) return;
+  const p = panelFor(ui.kind, state, ui);
+  el.panelTitle.textContent = p.title;
+  el.panelBody.innerHTML = p.html;
+  // 価格の表示を保持
+  for (const o of state.incoming) {
+    const span = document.getElementById(`price-${o.id}`);
+    if (span) span.textContent = `${(ui.prices[o.id] ?? o.suggested).toLocaleString()}円`;
+  }
+  // 分量の選択
+  const radio = el.panelBody.querySelector(`input[name="portion"][value="${ui.portion}"]`);
+  if (radio) radio.checked = true;
+}
+
+function message(msg) {
+  addLog(state, msg);
+}
+
+// ---- パネル内のボタン操作 ----
+el.panelBody.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]');
+  if (!t) return;
+  const act = t.dataset.act;
+  if (act === 'price') {
+    const o = state.incoming.find(x => x.id === Number(t.dataset.id));
+    if (!o) return;
+    const cur = ui.prices[o.id] ?? o.suggested;
+    const next = clamp(cur + Number(t.dataset.d) * CONFIG.shop.priceStep, CONFIG.shop.priceMin, CONFIG.shop.priceMax);
+    ui.prices[o.id] = next;
+  } else if (act === 'accept') {
+    const id = Number(t.dataset.id);
+    const o = state.incoming.find(x => x.id === id);
+    const price = ui.prices[id] ?? o?.suggested;
+    const r = acceptOrder(state, id, price);
+    if (!r.ok) message(r.msg);
+  } else if (act === 'decline') {
+    declineOrder(state, Number(t.dataset.id));
+  } else if (act === 'answer') {
+    const r = answerPhone(state);
+    if (!r.ok) message(r.msg);
+    else { refreshPanel(); return; }
+  } else if (act === 'pctab') {
+    ui.pcTab = t.dataset.tab;
+  } else if (act === 'buy') {
+    const r = buyOnline(state, t.dataset.name, Number(t.dataset.qty));
+    if (!r.ok) message(r.msg);
+  } else if (act === 'cook') {
+    const r = cook(state, t.dataset.name, ui.portion);
+    if (!r.ok) message(r.msg);
+    else step(r.minutes);
+  } else if (act === 'list') {
+    let r;
+    if (t.dataset.kind === 'stock') {
+      const input = document.getElementById(`sp-${t.dataset.idx}`);
+      r = listStock(state, t.dataset.name, 1, Number(input?.value) || 0);
+    } else {
+      const input = document.getElementById(`pp-${t.dataset.id}`);
+      r = listPlate(state, Number(t.dataset.id), Number(input?.value) || 0);
+    }
+    if (!r.ok) message(r.msg);
+  } else if (act === 'withdraw') {
+    withdrawListing(state, Number(t.dataset.id));
+  } else if (act === 'drive') {
+    const to = t.dataset.to;
+    const r = drive(state, to);
+    if (r.ok) {
+      handleEvents(r.events);
+      const spawn = to === 'farm' ? FARM_SPAWN : SHOP_SPAWN;
+      player.x = spawn.x; player.z = spawn.z;
+      closePanel();
+      return;
+    }
+    message(r.msg);
+  } else if (['plant', 'water', 'fertilize', 'weed', 'pest', 'harvest'].includes(act)) {
+    const plotId = Number(t.dataset.plot);
+    const arg = act === 'plant' ? document.getElementById('seed')?.value : undefined;
+    if (act === 'plant' && !arg) { message('種を選んでください'); }
+    else {
+      const r = farmAction(state, plotId, act, arg);
+      if (!r.ok) message(r.msg);
+      else { message(r.msg); step(r.minutes ?? 0); }
+    }
+  }
+  refreshPanel();
+});
+
+el.panelBody.addEventListener('change', e => {
+  if (e.target.name === 'portion') ui.portion = Number(e.target.value);
+});
+
+document.getElementById('panel-close').addEventListener('click', closePanel);
+
+// ---- 入力 ----
+function canvasClick() {
+  if (!ui.kind) {
+    world.renderer.domElement.requestPointerLock?.();
+  }
+}
+el.start.addEventListener('click', () => {
+  started = true;
+  el.start.style.display = 'none';
+  canvasClick();
+});
+document.addEventListener('pointerlockchange', () => {
+  if (!document.pointerLockElement && !ui.kind && started) {
+    el.start.style.display = 'flex';
+    el.start.querySelector('p').textContent = 'クリックして再開';
+  }
+});
+
+document.addEventListener('mousemove', e => {
+  if (document.pointerLockElement !== world.renderer.domElement) return;
+  player.yaw -= e.movementX * 0.0022;
+  player.pitch = clamp(player.pitch - e.movementY * 0.002, -1.4, 1.4);
+});
+
+document.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  keys[e.code] = true;
+  if (e.code === 'Escape') {
+    if (ui.kind) closePanel();
+    return;
+  }
+  if (ui.kind || !started) return;
+  if (e.code === 'KeyE') interactNearby();
+  if (e.code === 'KeyI') openPanel('inventory');
+  if (e.code === 'KeyT') { step(30); refreshPanel(); }
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+function interactNearby() {
+  const it = world.nearest(player.x, player.z, state.location);
+  if (!it) return;
+  if (it.id === 'stove') openPanel('stove');
+  else if (it.id === 'phone') openPanel('phone');
+  else if (it.id === 'board') openPanel('board');
+  else if (it.id === 'pc') openPanel('pc');
+  else if (it.id === 'stall') openPanel('stall');
+  else if (it.id === 'car') openPanel('car');
+  else if (it.id.startsWith('plot:')) openPanel('plot', { plotId: Number(it.id.slice(5)) });
+}
+
+// ---- 毎フレーム ----
+let last = performance.now();
+let lastHud = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  if (started && !ui.kind) {
+    // 時間の進行
+    acc += dt * CONFIG.gameMinutesPerRealSecond;
+    const m = Math.floor(acc);
+    acc -= m;
+    if (m > 0) {
+      const before = state.plates.length;
+      step(m);
+      if (state.plates.length !== before) refreshPanel();
+    }
+
+    // 移動
+    const f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+    const r = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    if (f || r) {
+      const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+      const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+      let dx = f * fx + r * rx, dz = f * fz + r * rz;
+      const len = Math.hypot(dx, dz);
+      dx = dx / len * 4.2 * dt; dz = dz / len * 4.2 * dt;
+      if (!world.blocked(player.x + dx, player.z)) player.x += dx;
+      if (!world.blocked(player.x, player.z + dz)) player.z += dz;
+    }
+  }
+
+  // 位置・視点
+  world.camera.rotation.order = 'YXZ';
+  world.camera.position.set(player.x, 1.6, player.z);
+  world.camera.rotation.set(player.pitch, player.yaw, 0);
+
+  world.updateWalkers(dt);
+  world.setTimeOfDay(minuteOf(state.now), state.weather);
+  world.renderPlots(state.plots);
+
+  // 足元の案内
+  const near = started && !ui.kind ? world.nearest(player.x, player.z, state.location) : null;
+  el.prompt.style.display = near ? 'block' : 'none';
+  if (near) el.prompt.textContent = `E：${near.label}`;
+
+  if (now - lastHud > 200) { renderHud(state, el); lastHud = now; }
+  world.render();
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener('resize', () => world.resize());
+requestAnimationFrame(frame);
