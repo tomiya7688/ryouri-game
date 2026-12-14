@@ -209,9 +209,132 @@ def building(b, idx):
     box(x0 - 0.1, x0 + w + 0.1, h + 0.45, h + 0.5, zf + s * 0.0, zf + s * 0.35, MATS['frame'], f'b{idx}_eave')
 
 
+def s2_uv(obj):
+    """平面投影の UV（単位は m）を付ける。box() は UV を作らないので、2 階建ての部品だけに付ける。
+    テクスチャを GLB に書き出すとき（Image Texture を Base Color に直接つないだ材質）に必要。"""
+    me = obj.data
+    uv = me.uv_layers.new(name='UVMap')
+    for poly in me.polygons:
+        n = poly.normal
+        ax = max(range(3), key=lambda i: abs(n[i]))
+        for li in poly.loop_indices:
+            co = me.vertices[me.loops[li].vertex_index].co
+            if ax == 2:
+                u, v = co.x, co.y
+            elif ax == 1:
+                u, v = co.x, co.z
+            else:
+                u, v = co.y, co.z
+            uv.data[li].uv = (u, v)
+
+
+def tex_image(name):
+    """テクスチャ画像は一度だけ読む（同じ名前は使い回す）。"""
+    return bpy.data.images.get(name) or bpy.data.images.load(os.path.join(TEX, name))
+
+
+def s2_mat(name):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    return m
+
+
+def s2_bump(nd, ln, crd, bsdf, image_name, scale, strength):
+    """テクスチャの明暗を凹凸（バンプ）にして、Normal に入れる。座標は UV（s2_uv() で作る平面投影）。"""
+    mp = nd.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (scale, scale, scale)
+    ln.new(crd.outputs['UV'], mp.inputs['Vector'])
+    img = nd.new('ShaderNodeTexImage'); img.image = tex_image(image_name)
+    ln.new(mp.outputs['Vector'], img.inputs['Vector'])
+    bump = nd.new('ShaderNodeBump')
+    bump.inputs['Strength'].default_value = strength
+    bump.inputs['Distance'].default_value = 0.01
+    ln.new(img.outputs['Color'], bump.inputs['Height'])
+    ln.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
+    return img
+
+
+def s2_wall(name, base):
+    """2階建ての外壁。Base Color は基準色のまま、足元と屋上の下に汚れ（Noise と Map Range で混ぜる）、
+    窓から下へ流れる雨だれのような縦すじ、モルタル（plaster.png）の粒の凹凸を重ねる。"""
+    m = s2_mat(name)
+    nt = m.node_tree; nd = nt.nodes; ln = nt.links
+    bsdf = nd['Principled BSDF']
+    bsdf.inputs['Roughness'].default_value = 0.9
+    # 既定値も基準色にする（glTF には Mix ノードが書き出されず、この既定値だけが残るため）
+    bsdf.inputs['Base Color'].default_value = (*base, 1)
+    crd = nd.new('ShaderNodeTexCoord')
+    sep = nd.new('ShaderNodeSeparateXYZ')
+    ln.new(crd.outputs['Object'], sep.inputs['Vector'])   # Z = 高さ（ゲームの y）
+
+    def mrange(src, f0, f1, t0, t1):
+        n = nd.new('ShaderNodeMapRange'); n.clamp = True
+        n.inputs['From Min'].default_value = f0; n.inputs['From Max'].default_value = f1
+        n.inputs['To Min'].default_value = t0; n.inputs['To Max'].default_value = t1
+        ln.new(src, n.inputs['Value'])
+        return n.outputs['Result']
+
+    def math(op, a, b, clamp=False):
+        n = nd.new('ShaderNodeMath'); n.operation = op; n.use_clamp = clamp
+        ln.new(a, n.inputs[0])
+        if isinstance(b, (int, float)):
+            n.inputs[1].default_value = b
+        else:
+            ln.new(b, n.inputs[1])
+        return n.outputs[0]
+
+    bottom = mrange(sep.outputs['Z'], 0.0, 1.3, 1.0, 0.0)     # 足元（0〜1.3 m）
+    under_eave = mrange(sep.outputs['Z'], 4.6, 6.0, 0.0, 0.7)  # 屋上の縁の下（4.6〜6.0 m）
+    dirt = math('ADD', bottom, under_eave, clamp=True)
+    mp = nd.new('ShaderNodeMapping'); mp.inputs['Scale'].default_value = (2.5, 2.5, 0.08)   # X に少し細かく、高さ方向に長く（雨だれの筋）
+    ln.new(crd.outputs['Object'], mp.inputs['Vector'])
+    nz = nd.new('ShaderNodeTexNoise'); nz.inputs['Detail'].default_value = 4.0
+    ln.new(mp.outputs['Vector'], nz.inputs['Vector'])
+    streak = mrange(nz.outputs['Fac'], 0.5, 0.8, 0.0, 1.0)
+    total = math('ADD', dirt, math('MULTIPLY', streak, 0.2), clamp=True)
+    mix = nd.new('ShaderNodeMixRGB'); mix.blend_type = 'MIX'
+    ln.new(total, mix.inputs['Fac'])
+    mix.inputs['Color1'].default_value = (*base, 1)        # 基準色
+    mix.inputs['Color2'].default_value = (0.42, 0.39, 0.34, 1)   # 汚れの色
+    ln.new(mix.outputs['Color'], bsdf.inputs['Base Color'])
+    s2_bump(nd, ln, crd, bsdf, 'plaster.png', 1.5, 0.15)
+    return m
+
+
+def s2_glass():
+    """ガラス：暗い青緑の透過色に、フレネル（斜めから見るほど強くなる）で空の反射を重ねる。"""
+    m = s2_mat('s2_glass')
+    nt = m.node_tree; nd = nt.nodes; ln = nt.links
+    bsdf = nd['Principled BSDF']
+    bsdf.inputs['Base Color'].default_value = (0.03, 0.05, 0.06, 1)
+    bsdf.inputs['Roughness'].default_value = 0.05
+    glos = nd.new('ShaderNodeBsdfGlossy')
+    glos.inputs['Color'].default_value = (0.55, 0.66, 0.72, 1)
+    glos.inputs['Roughness'].default_value = 0.05
+    fr = nd.new('ShaderNodeFresnel'); fr.inputs['IOR'].default_value = 1.5
+    mix = nd.new('ShaderNodeMixShader')
+    ln.new(fr.outputs['Fac'], mix.inputs['Fac'])
+    ln.new(bsdf.outputs['BSDF'], mix.inputs[1])
+    ln.new(glos.outputs['BSDF'], mix.inputs[2])
+    ln.new(mix.outputs['Shader'], nd['Material Output'].inputs['Surface'])
+    return m
+
+
+def s2_canvas(name, base):
+    """帆布（キャンバス）：粗い面に、斜めから光る薄いシーン（Sheen）をつける。"""
+    m = s2_mat(name)
+    bsdf = m.node_tree.nodes['Principled BSDF']
+    bsdf.inputs['Base Color'].default_value = (*base, 1)
+    bsdf.inputs['Roughness'].default_value = 0.8
+    bsdf.inputs['Sheen Weight'].default_value = 0.5
+    bsdf.inputs['Sheen Roughness'].default_value = 0.4
+    bsdf.inputs['Sheen Tint'].default_value = (0.9, 0.9, 0.9, 1)   # 4.0 では色（RGBA）
+    return m
+
+
 def build_shophouse2(b, idx):
     """2階建て店舗兼住宅。仕様は docs/reference/specs/shophouse2.md（乱数を使わない）。
-    b: x0, z0, w（間口）, d（奥行）, front（道に面する壁の向き '+z' か '-z'）。"""
+    b: x0, z0, w（間口）, d（奥行）, front（道に面する壁の向き '+z' か '-z'）。
+    寸法（本体 5.0 x 6.4 x 10.0 m）は仕様のまま。質感は材質（ノード）と小さな部品で足す。"""
     x0, z0, w, d = b['x0'], b['z0'], b['w'], b['d']
     s = 1 if b['front'] == '+z' else -1
     zf = z0 + d if s > 0 else z0          # 道に面する壁
@@ -221,24 +344,56 @@ def build_shophouse2(b, idx):
     pw = 0.3                               # 店先の両側の柱の幅
     ix0, ix1 = x0 + pw, x0 + w - pw        # 店先の開口
     dx0, dx1 = x0 + 0.35, x0 + 1.25        # ガラス戸（扉）の左右
-    wall = cmat('s2_mortar', (0.86, 0.82, 0.72), 0.9)
+    WY0, WY1 = 3.9, 5.0                    # 2階の窓の下端・上端
+    WIN = [(x0 + 0.6, x0 + 1.8), (x0 + 3.2, x0 + 4.4)]   # 2階の窓 2 つの x 範囲
+    wall = s2_wall('s2_mortar', (0.86, 0.82, 0.72))
     conc = cmat('s2_concrete', (0.66, 0.65, 0.62), 0.9)
     wood = cmat('s2_wood', (0.33, 0.24, 0.16), 0.85)
-    glass = MATS['glass']
+    glass = s2_glass()
     alu = cmat('s2_alu', (0.62, 0.64, 0.67), 0.45, 0.5)
     sign = cmat('s2_sign', (0.62, 0.12, 0.10), 0.5)
-    awn = cmat('s2_awning', (0.18, 0.38, 0.24), 0.85)
+    panel = cmat('s2_panel', (0.93, 0.91, 0.85), 0.7)      # 文字を書く場所（明るい板）
+    trim = cmat('s2_trim', (0.12, 0.10, 0.09), 0.6)        # 看板の縁の濃い色
+    awn = s2_canvas('s2_awning', (0.18, 0.38, 0.24))
     shutter = cmat('s2_shutter', (0.55, 0.57, 0.60), 0.5, 0.6)
     ac = cmat('s2_ac', (0.80, 0.82, 0.84), 0.6)
     pole = cmat('s2_pole', (0.55, 0.57, 0.60), 0.5, 0.6)
-    # 本体：2階の壁（全奥行き）、1階（店先だけ奥へ下げる）、両側の柱、屋上の縁
-    box(x0, x0 + w, GF, TOP, z0, z0 + d, wall, 's2_body_upper')
+    pipe = cmat('s2_pipe', (0.50, 0.50, 0.48), 0.6)
+    meter = cmat('s2_meter', (0.80, 0.80, 0.77), 0.5, 0.3)
+    dark = cmat('s2_interior', (0.04, 0.04, 0.05), 0.95)   # 窓の奥の暗い室内
+    ridge = cmat('s2_ridge', (0.50, 0.50, 0.50), 0.6)      # 屋上の縁の灰色の笠木
+    roof = s2_mat('s2_roof')
+    rb = roof.node_tree.nodes['Principled BSDF']
+    rb.inputs['Roughness'].default_value = 0.8
+    rb.inputs['Base Color'].default_value = (0.42, 0.44, 0.46, 1)
+    rimg = roof.node_tree.nodes.new('ShaderNodeTexImage'); rimg.image = tex_image('roof_tile.png')
+    rcrd = roof.node_tree.nodes.new('ShaderNodeTexCoord')
+    rmp = roof.node_tree.nodes.new('ShaderNodeMapping'); rmp.inputs['Scale'].default_value = (1.6, 1.6, 1.6)
+    roof.node_tree.links.new(rcrd.outputs['UV'], rmp.inputs['Vector'])
+    roof.node_tree.links.new(rmp.outputs['Vector'], rimg.inputs['Vector'])
+    roof.node_tree.links.new(rimg.outputs['Color'], rb.inputs['Base Color'])
+    s2_bump(roof.node_tree.nodes, roof.node_tree.links, rcrd, rb, 'roof_tile.png', 1.6, 0.3)
+
+    # 本体：2階の壁。窓の位置だけ穴をあけるため、箱を分けて組む（窓の奥に暗い室内を置く）
+    box(x0, x0 + w, GF, WY0, z0, z0 + d, wall, 's2_body_upper_a')
+    box(x0, x0 + w, WY1, TOP, z0, z0 + d, wall, 's2_body_upper_c')
+    edges = [x0] + [v for pr in WIN for v in pr] + [x0 + w]
+    for i in range(0, len(edges), 2):
+        box(edges[i], edges[i + 1], WY0, WY1, z0, z0 + d, wall, f's2_body_upper_b{i // 2}')
+    # 1階：店先だけ奥へ下げ、両側に柱を残す
     lo, hi = (z0, zb) if s > 0 else (zb, z0 + d)
     box(x0, x0 + w, 0, GF, lo, hi, wall, 's2_body_lower')
     pl = sorted([zb, zf])
     box(x0, x0 + pw, 0, GF, pl[0], pl[1], wall, 's2_body_pillarL')
     box(x0 + w - pw, x0 + w, 0, GF, pl[0], pl[1], wall, 's2_body_pillarR')
-    box(x0, x0 + w, TOP, EDGE, z0, z0 + d, conc, 's2_parapet')
+    # 屋上：陸屋根。上面に瓦の質感（roof_tile.png の凹凸）、前縁に灰色の笠木
+    par = box(x0, x0 + w, TOP, EDGE, z0, z0 + d, conc, 's2_parapet')
+    par.data.materials.append(roof)
+    for p in par.data.polygons:
+        if p.normal.z > 0.5:
+            p.material_index = 1
+    box(x0 - 0.05, x0 + w + 0.05, 6.28, EDGE, zf - s * 0.14, zf + s * 0.02, ridge, 's2_ridge')
+
     # 1階の店先：腰板（木）、ガラス戸と木の枠、右側のショーウィンドウ、扉の上のシャッターボックス
     box(ix0, ix1, 0, 0.45, zb, zb + s * 0.06, wood, 's2_kickband')
     box(dx0, dx1, 0.45, 2.05, zb + s * 0.02, zb + s * 0.04, glass, 's2_doorglass')
@@ -246,23 +401,41 @@ def build_shophouse2(b, idx):
     box(dx1, dx1 + 0.07, 0.45, 2.05, zb, zb + s * 0.08, wood, 's2_doorpostR')
     box(dx1 + 0.07, ix1, 0.45, 2.05, zb + s * 0.02, zb + s * 0.04, glass, 's2_shopglass')
     box(dx0 - 0.07, dx1 + 0.07, 2.05, 2.35, zb, zb + s * 0.2, shutter, 's2_shutterbox')
-    # 店先の天井、平板の横長の看板（全幅）、低い平板の庇（壁面から 0.8 m 突き出す）
+    # 店先の天井、平板の横長の看板（全幅）と、文字を書く明るい板（枠は濃い色）
     box(ix0, ix1, 2.60, GF, zb, zf, wall, 's2_soffit')
     box(xl, xr, 2.60, GF, zf, zf + s * 0.12, sign, 's2_fascia')
+    box(xl + 0.3, xr - 0.3, 2.68, 2.92, zf + s * 0.12, zf + s * 0.14, panel, 's2_sign_panel')
+    box(xl + 0.25, xr - 0.25, 2.92, 2.95, zf + s * 0.12, zf + s * 0.15, trim, 's2_trim_top')
+    box(xl + 0.25, xr - 0.25, 2.65, 2.68, zf + s * 0.12, zf + s * 0.15, trim, 's2_trim_bottom')
+    box(xl + 0.25, xl + 0.28, 2.65, 2.95, zf + s * 0.12, zf + s * 0.15, trim, 's2_trim_left')
+    box(xr - 0.28, xr - 0.25, 2.65, 2.95, zf + s * 0.12, zf + s * 0.15, trim, 's2_trim_right')
+    # 低い平板の庇（canvas、壁面から 0.8 m 出る）と、下端の垂れ（valance）
     box(xl, xr, 2.40, 2.60, zb, zf + s * 0.8, awn, 's2_awning')
-    # 2階の窓 2 つ（アルミ枠。枠は壁面から 0.05 m 出す。ガラスは枠の内側、壁面の 0.02 m 外）
-    fr, y0, y1 = 0.05, 3.9, 5.0
-    for k, (wx0, wx1) in enumerate([(x0 + 0.6, x0 + 1.8), (x0 + 3.2, x0 + 4.4)]):
-        box(wx0 - fr, wx1 + fr, y1, y1 + fr, zf, zf + s * fr, alu, f's2_win{k}_top')
-        box(wx0 - fr, wx1 + fr, y0 - fr, y0, zf, zf + s * fr, alu, f's2_win{k}_bottom')
-        box(wx0 - fr, wx0, y0, y1, zf, zf + s * fr, alu, f's2_win{k}_left')
-        box(wx1, wx1 + fr, y0, y1, zf, zf + s * fr, alu, f's2_win{k}_right')
-        box(wx0, wx1, y0, y1, zf + s * 0.01, zf + s * 0.02, glass, f's2_win{k}_glass')
+    box(xl, xr, 2.28, 2.40, zf + s * 0.7, zf + s * 0.8, awn, 's2_awning_valance')
+
+    # 2階の窓 2 つ：アルミ枠、窓台、奥に 0.3 m 引っ込んだ暗い室内、ガラス（フレネル）
+    fr = 0.05
+    for k, (wx0, wx1) in enumerate(WIN):
+        box(wx0 - fr, wx1 + fr, WY1, WY1 + fr, zf, zf + s * fr, alu, f's2_win{k}_top')
+        box(wx0 - fr, wx1 + fr, WY0 - fr, WY0, zf, zf + s * fr, alu, f's2_win{k}_bottom')
+        box(wx0 - fr, wx0, WY0, WY1, zf, zf + s * fr, alu, f's2_win{k}_left')
+        box(wx1, wx1 + fr, WY0, WY1, zf, zf + s * fr, alu, f's2_win{k}_right')
+        box(wx0 - 0.08, wx1 + 0.08, WY0 - 0.1, WY0 - 0.04, zf, zf + s * 0.12, conc, f's2_win{k}_sill')
+        box(wx0, wx1, WY0, WY1, zf - s * 0.3, zf - s * 0.28, dark, f's2_win{k}_interior')
+        box(wx0, wx1, WY0, WY1, zf + s * 0.01, zf + s * 0.02, glass, f's2_win{k}_glass')
+
     # 室外機（1 台、窓の間）と小さい物干し竿（ブラケット 2 本で壁から出す）
     box(x0 + 2.2, x0 + 2.9, 3.3, 3.85, zf, zf + s * 0.4, ac, 's2_ac')
     box(x0 + 0.5, x0 + 1.5, 3.5, 3.53, zf + s * 0.5, zf + s * 0.53, pole, 's2_pole')
     box(x0 + 0.5, x0 + 0.52, 3.5, 3.53, zf, zf + s * 0.5, pole, 's2_bracketL')
     box(x0 + 1.48, x0 + 1.5, 3.5, 3.53, zf, zf + s * 0.5, pole, 's2_bracketR')
+    # 竪樋（左の柱の前、軒から地面まで）と、右の柱の前のガスメーター（地面に近い）
+    box(x0 + 0.12, x0 + 0.2, 0.0, EDGE, zf, zf + s * 0.1, pipe, 's2_downpipe')
+    box(x0 + w - 0.27, x0 + w - 0.1, 0.5, 0.9, zf, zf + s * 0.15, meter, 's2_gasmeter')
+    for o in list(bpy.data.objects):
+        if o.type == 'MESH' and o.name.startswith('s2_') and not o.data.uv_layers:
+            s2_uv(o)
+
 
 
 def bounds(prefixes):
