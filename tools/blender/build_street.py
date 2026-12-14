@@ -123,10 +123,31 @@ WALL_TEX = {'mortar': 'shophouse_mortar.png', 'white': 'shophouse_mortar.png',
 WALL_MATS = {}
 
 
-def wall_mat(image):
-    if image not in WALL_MATS:
-        WALL_MATS[image] = mat('wall_' + image[:-4], (0.86, 0.82, 0.72), 0.9, image=image, scale=(1, 1))
-    return WALL_MATS[image]
+def tinted_mat(name, image):
+    """テクスチャの壁。色合いは頂点の色（paint_tint で入れる）をテクスチャに掛ける。画像は増やさない。"""
+    m = mat(name, (1, 1, 1), 0.9, image=image, scale=(1, 1))
+    nt = m.node_tree
+    bsdf = nt.nodes['Principled BSDF']
+    tex = next(n for n in nt.nodes if n.type == 'TEX_IMAGE')
+    for lk in list(nt.links):
+        if lk.to_socket == bsdf.inputs['Base Color']:
+            nt.links.remove(lk)
+    vc = nt.nodes.new('ShaderNodeVertexColor')
+    vc.layer_name = 'Tint'
+    mix = nt.nodes.new('ShaderNodeMixRGB')
+    mix.blend_type = 'MULTIPLY'
+    mix.inputs['Fac'].default_value = 1.0
+    nt.links.new(tex.outputs['Color'], mix.inputs['Color1'])
+    nt.links.new(vc.outputs['Color'], mix.inputs['Color2'])
+    nt.links.new(mix.outputs['Color'], bsdf.inputs['Base Color'])
+    return m
+
+
+def paint_tint(obj, tint):
+    """部品の全頂点に、壁の色合い（Tint の頂点色）を入れる。tinted_mat() の材質を使う部品に付ける。"""
+    col = obj.data.color_attributes.new('Tint', 'FLOAT_COLOR', 'CORNER')
+    for dt in col.data:
+        dt.color = (*tint, 1.0)
 
 
 SHUTTER = [(0.27, 0.30, 0.32), (0.38, 0.27, 0.22), (0.25, 0.32, 0.27), (0.55, 0.52, 0.46)]   # 退色した色
@@ -155,10 +176,25 @@ def lighten(c, k):
     return tuple(v + (1 - v) * k for v in c)
 
 
-def window(idx, wx0, wx1, y0, y1, zf, s, R):
-    """2階以上の窓 1 つ。枠は壁面から出し、ガラスは 2 cm ほど奥に引っ込める。R は建物ごとの乱数。"""
+def tone(c, R):
+    """同じ色の系統の中で、建物ごとに明るさと色味（赤み、青み）をずらす。遠くから見て店の区別が付くように。"""
+    k = R.uniform(0.80, 1.10)
+    d = [R.uniform(-0.05, 0.05) for _ in range(3)]
+    return tuple(min(1.0, max(0.0, v * k + dv)) for v, dv in zip(c, d))
+
+
+def window(idx, wx0, wx1, y0, y1, zf, s, R, style='mixed'):
+    """2階以上の窓 1 つ。枠は壁面から出し、ガラスは 2 cm ほど奥に引っ込める。R は建物ごとの乱数。
+    style は建物ごとの窓の形（sash: 上下の 2 段、sliding: 引き違い、shutter: 雨戸が多い、mixed: 混ぜる）。"""
     r = R.random()
-    kind = 'alu' if r < 0.6 else ('closed' if r < 0.75 else ('open' if r < 0.85 else 'alu_curtain'))
+    if style == 'sash':
+        kind = 'sash'
+    elif style == 'sliding':
+        kind = 'alu' if r < 0.8 else 'alu_curtain'
+    elif style == 'shutter':
+        kind = 'closed' if r < 0.6 else 'open'
+    else:
+        kind = 'alu' if r < 0.6 else ('closed' if r < 0.75 else ('open' if r < 0.85 else 'alu_curtain'))
     frame = cmat('alu', (0.50, 0.52, 0.54), 0.5, 0.5)
     # 枠（四辺）
     box(wx0 - 0.05, wx1 + 0.05, y1, y1 + 0.06, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
@@ -167,7 +203,15 @@ def window(idx, wx0, wx1, y0, y1, zf, s, R):
     box(wx1, wx1 + 0.05, y0, y1, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
     # 壁は中まで詰まった箱なので、ガラスは壁面の前（+0.012 m）に置き、その裏に暗い室内の板を置く
     dark = cmat('win_dark', (0.05, 0.05, 0.06), 0.95)
-    if kind in ('alu', 'alu_curtain'):
+    if kind == 'sash':
+        # 上げ下げ窓：横の桟（中央）で上下 2 段のガラス。白い枠
+        sash_f = MATS['frame']
+        mid = (y0 + y1) / 2
+        box(wx0, wx1, y0, y1, zf + s * 0.002, zf + s * 0.01, dark, f'b{idx}_interior')
+        box(wx0, wx1, mid + 0.02, y1, zf + s * 0.012, zf + s * 0.024, MATS['glass'], f'b{idx}_glassU')
+        box(wx0, wx1, y0, mid - 0.02, zf + s * 0.012, zf + s * 0.024, MATS['glass'], f'b{idx}_glassD')
+        box(wx0, wx1, mid - 0.02, mid + 0.02, zf - s * 0.01, zf + s * 0.03, sash_f, f'b{idx}_transom')
+    elif kind in ('alu', 'alu_curtain'):
         # 引き違いのガラス 2 枚（中央にレール）、裏は暗い室内
         mid = (wx0 + wx1) / 2
         box(wx0, wx1, y0, y1, zf + s * 0.002, zf + s * 0.01, dark, f'b{idx}_interior')
@@ -206,6 +250,40 @@ def lattice(idx, wx0, wx1, y0, y1, zf, s):
     for f in (1 / 3, 2 / 3):
         xx = wx0 + (wx1 - wx0) * f
         box(xx, xx + 0.05, y0 - 0.03, y1 + 0.03, zf, zf + s * 0.08, wood, f'b{idx}_lattice')
+
+
+def mini_rail(idx, wx0, wx1, y0, zf, s):
+    """窓の前の小さいバルコニー：薄い床と、細い金属の手すり（前の 1 本）。"""
+    slab = cmat('concrete', (0.60, 0.59, 0.56), 0.9)
+    box(wx0 - 0.08, wx1 + 0.08, y0 - 0.14, y0 - 0.08, zf, zf + s * 0.45, slab, f'b{idx}_minislab')
+    box(wx0 - 0.08, wx1 + 0.08, y0 - 0.08, y0 + 0.36, zf + s * 0.44, zf + s * 0.47, MATS['metal'], f'b{idx}_minirail')
+
+
+UPPER = {}   # 建物の番号 -> 2 階以上の割り付け（隣の店と同じ割り付けにしないために使う）
+WSTYLES = ['sash', 'sliding', 'shutter', 'mixed']
+FASCIA = [(0.20, 0.30, 0.24), (0.45, 0.16, 0.14), (0.16, 0.22, 0.36), (0.55, 0.50, 0.40),
+          (0.30, 0.28, 0.26), (0.62, 0.58, 0.50), (0.25, 0.36, 0.30)]   # 屋上の縁（帯）の色
+
+
+def upper_pattern(R, w):
+    """2 階以上の割り付けを店ごとに決める：窓の列数、窓の幅、窓の形、窓の高さ、小さい手すり、帯の高さ、帯の色、文字の板。"""
+    lo = 2 if w > 5 else 1
+    return {
+        'cols': min(4, max(lo, round(w / R.choice([1.2, 1.5, 1.9, 2.4, 2.9])))),
+        'frac': R.choice([0.5, 0.6, 0.7]),        # 窓の幅（列の幅に対する割合）
+        'wstyle': R.choice(WSTYLES),
+        'base': R.choice([0.85, 0.95, 1.05]),     # 窓の下端（階の床からの高さ）
+        'hgt': R.choice([1.2, 1.4, 1.6]),         # 窓の高さ
+        'rail': R.random() < 0.35,                # 小さい手すり（列の片方に付く）
+        'fh': R.choice([0.5, 0.7, 0.95]),         # 帯の高さ
+        'fcol': R.randrange(len(FASCIA)),         # 帯の色
+        'letter': R.random() < 0.6,               # 文字の板を付けるか
+        'lw': R.choice([0.35, 0.5, 0.7]),         # 文字の板の長さ（帯の幅に対する割合）
+    }
+
+
+def upper_sig(p):
+    return (p['cols'], p['frac'], p['wstyle'], p['base'], p['hgt'], p['rail'], p['fh'], p['fcol'], p['letter'], p['lw'])
 
 
 def pavement_stand(idx, bx, zf, s, R):
@@ -381,9 +459,7 @@ def side_wall(idx, tag, xf, nx, z0, d, floors, h, zf, s, W):
     sw = (d - 1.0) / 3                       # 窓の並ぶ幅（奥行き方向に 3 列）
     for k in range(1, floors):
         y0 = k * GROUND + 0.95; y1 = y0 + 1.25
-        for c in range(3):
-            if W.random() < 0.25:
-                continue
+        for c in range(3):   # 通りに見える壁には、空の階を作らない（窓を必ず 3 つ付ける）
             za = z0 + 0.5 + c * sw + sw * 0.2
             zq = za + sw * 0.6
             if W.random() < 0.4:
@@ -405,7 +481,7 @@ def side_wall(idx, tag, xf, nx, z0, d, floors, h, zf, s, W):
     # 室外機：通りから遠い端に、2 階以上の壁へ（約半分の階）
     zac = z0 + 0.2 if s > 0 else z0 + d - 0.95
     for k in range(1, floors):
-        if W.random() < 0.5:
+        if W.random() < 0.5 or k == floors - 1:   # 最上階には必ず 1 台
             y0a = k * GROUND + 0.3
             box(xf, xf + nx * 0.45, y0a, y0a + 0.42, zac, zac + 0.75, MATS['ac'], f'{tag}_sideac')
     # 1 階の壁にメーターの箱（約 6 割）
@@ -442,23 +518,28 @@ def building(b, idx, rows):
     tile = cmat('tilebase', (0.36, 0.33, 0.30), 0.5)
     concrete = cmat('concrete', (0.60, 0.59, 0.56), 0.9)
     # 外壁の材質（種類ごと）
+    # 壁の色合いは建物ごとに変える（同じ系統の中で明暗と色味をずらす）。遠くの店を色で区別するため
+    wtint = None                                 # 壁の色合い（テクスチャの壁だけ）
     if arch == 'mortar':
-        upper = wall_mat(R.choice(['shophouse_mortar.png', 'shophouse_mortar_warm.png', 'shophouse_mortar_grey.png']))
+        upper = tinted_mat(f'{tag}_wall', R.choice(['shophouse_mortar.png', 'shophouse_mortar_warm.png', 'shophouse_mortar_grey.png']))
+        wtint = tone((0.9, 0.9, 0.9), R)
         lower, pillar = upper, tile
     elif arch == 'lattice':
-        upper = mat(f'{tag}_paint', R.choice(PAINT), 0.85)
+        upper = mat(f'{tag}_paint', tone(R.choice(PAINT), R), 0.85)
         lower, pillar = upper, tile
     elif arch == 'tile':
-        upper = mat(f'{tag}_tile', R.choice(TILE_FACE), 0.55)
+        upper = mat(f'{tag}_tile', tone(R.choice(TILE_FACE), R), 0.55)
         lower = mat(f'{tag}_stone', R.choice(STONE), 0.95)   # 石の基礎
         pillar = lower
     else:
-        upper = mat(f'{tag}_metal', R.choice(METAL), 0.45, 0.45)
+        upper = mat(f'{tag}_metal', tone(R.choice(METAL), R), 0.45, 0.45)
         lower, pillar = upper, tile
     # 2階以上の壁（全奥行き）。1階は店先だけ奥へ下げ、両脇に柱を残す
-    s2_uv(box(x0, x0 + w, GROUND, h, z0, z0 + d, upper, f'{tag}_body_{arch}'))
+    body = s2_uv(box(x0, x0 + w, GROUND, h, z0, z0 + d, upper, f'{tag}_body_{arch}'))
     lo, hi = (z0, zb) if s > 0 else (zb, z0 + d)
-    s2_uv(box(x0, x0 + w, 0, GROUND, lo, hi, lower, f'{tag}_lower'))
+    lowerobj = s2_uv(box(x0, x0 + w, 0, GROUND, lo, hi, lower, f'{tag}_lower'))
+    if wtint:
+        paint_tint(body, wtint); paint_tint(lowerobj, wtint)
     pw = 0.3
     pl = sorted([zb, zf])
     box(x0, x0 + pw, 0, GROUND, pl[0], pl[1], pillar, f'{tag}_pillarL')
@@ -469,17 +550,40 @@ def building(b, idx, rows):
         sc = cmat('string', (0.62, 0.60, 0.56), 0.8)
         for k in range(1, floors):
             box(x0 - 0.02, x0 + w + 0.02, k * GROUND, k * GROUND + 0.1, zf, zf + s * 0.05, sc, f'{tag}_string')
-    # 屋上：パラペットの形は店ごとに違う（縁のまま、笠木の出っ張り、中央の一段高い箱）
-    s2_uv(box(x0 - 0.04, x0 + w + 0.04, h, h + 0.5, z0 - 0.04, z0 + d + 0.04, MATS['roof'], f'{tag}_parapet'))
+    # 2 階以上の割り付け（窓の列、窓の形、帯）。隣の店と同じ割り付けにならないように決める
+    prev = UPPER.get(idx - 1) if idx > 0 and rows[idx - 1]['front'] == front else None
+    up = upper_pattern(R, w)
+    for _ in range(20):
+        if prev is None or upper_sig(up) != upper_sig(prev):
+            break
+        up = upper_pattern(R, w)
+    UPPER[idx] = up
+    # 屋上の縁（帯）：高さ、色、文字の板は店ごとに違う。帯の上に、笠木・一段高い箱・タンクを載せる
+    fh = up['fh']
+    fas = mat(f'{tag}_fascia', tone(FASCIA[up['fcol']], R), 0.75)
+    box(x0 - 0.04, x0 + w + 0.04, h, h + fh, z0 - 0.04, z0 + d + 0.04, fas, f'{tag}_fascia')
+    if up['letter']:
+        lw = w * up['lw']
+        lx = x0 + (w - lw) * R.uniform(0.2, 0.8)
+        lp = cmat('fascia_panel', (0.16, 0.16, 0.15), 0.7)
+        cream_f = cmat('blade_cream', (0.82, 0.79, 0.70), 0.7)
+        box(lx, lx + lw, h + fh * 0.2, h + fh * 0.8, zf, zf + s * 0.03, lp, f'{tag}_fasciapanel')
+        cx = lx + 0.12
+        while cx < lx + lw - 0.16:
+            sw = R.uniform(0.08, 0.14)
+            box(cx, cx + sw, h + fh * 0.35, h + fh * 0.65, zf + s * 0.03, zf + s * 0.04, cream_f, f'{tag}_fasciastroke')
+            cx += sw + R.uniform(0.05, 0.1)
     par_style = R.choice(['plain', 'cornice', 'stepped'])
     if par_style == 'cornice':
         box(x0 - 0.1, x0 + w + 0.1, h - 0.22, h + 0.02, z0 - 0.06, z0 + d + 0.06,
             cmat('cornice', (0.60, 0.58, 0.54), 0.8), f'{tag}_cornice')
     elif par_style == 'stepped':
-        s2_uv(box(x0 + w * 0.3, x0 + w * 0.7, h + 0.5, h + 1.0, z0 + d * 0.3, z0 + d * 0.7, upper, f'{tag}_stepblock'))
+        stepobj = s2_uv(box(x0 + w * 0.3, x0 + w * 0.7, h + fh, h + fh + 0.5, z0 + d * 0.3, z0 + d * 0.7, upper, f'{tag}_stepblock'))
+        if wtint:
+            paint_tint(stepobj, wtint)
     if R.random() < 0.35:
         tx = x0 + R.uniform(0.8, w - 1.6)
-        box(tx, tx + 1.1, h + 0.5, h + 1.6, z0 + 2, z0 + 3.2, cmat('tank', (0.50, 0.50, 0.48), 0.6, 0.3), f'{tag}_tank')
+        box(tx, tx + 1.1, h + fh, h + fh + 1.1, z0 + 2, z0 + 3.2, cmat('tank', (0.50, 0.50, 0.48), 0.6, 0.3), f'{tag}_tank')
     colour = b['signColor']
     sm = mat(f'{tag}_sign', faded(colour, 0.5), 0.6)       # 看板の色も退色させる
     awn_c = R.choice(AWNING_FADED)
@@ -526,15 +630,17 @@ def building(b, idx, rows):
             box(cx, cx + sw, 5.80, 6.00, zf + s * 0.04, zf + s * 0.05, cream, f'{tag}_handstroke')
             cx += sw + R.uniform(0.05, 0.1)
     # 2階以上：窓（枠を壁から出し、ガラスは 2 cm 奥へ）。下から 2 階の窓台の高さに合わせる
-    cols = max(1, round(w / R.choice([1.6, 1.9, 2.3])))   # 窓の割り付けは店ごとに違う
+    cols = up['cols']
     cw = w / cols
     for k in range(1, floors):
-        y0 = k * 3.1 + 0.95; y1 = y0 + 1.4
+        y0 = k * 3.1 + up['base']; y1 = y0 + up['hgt']
         for c in range(cols):
-            wx0 = x0 + c * cw + cw * 0.18; wx1 = wx0 + cw * 0.64
-            window(idx, wx0, wx1, y0, y1, zf, s, R)
+            wx0 = x0 + c * cw + cw * (1 - up['frac']) / 2; wx1 = wx0 + cw * up['frac']
+            window(idx, wx0, wx1, y0, y1, zf, s, R, up['wstyle'])
             if arch == 'lattice':
                 lattice(idx, wx0, wx1, y0, y1, zf, s)
+            if up['rail'] and c % 2 == 0:
+                mini_rail(idx, wx0, wx1, y0, zf, s)
             if R.random() < 0.3 and not (k == 1 and balcony):
                 box(wx1 - 0.6, wx1 - 0.05, y0 - 0.7, y0 - 0.2, zf + s * 0.09, zf + s * 0.55, MATS['ac'], f'{tag}_ac')
     # トタンの店：横のリブ（波の筋）を正面の上の壁に
@@ -563,7 +669,7 @@ def building(b, idx, rows):
     if idx in (3, 17):
         pavement_stand(idx, x0 + w * 0.5 - 0.3, zf, s, R)
     # 屋根の縁
-    box(x0 - 0.1, x0 + w + 0.1, h + 0.45, h + 0.5, zf + s * 0.0, zf + s * 0.35, MATS['frame'], f'{tag}_eave')
+    box(x0 - 0.1, x0 + w + 0.1, h + fh - 0.05, h + fh, zf + s * 0.0, zf + s * 0.35, MATS['frame'], f'{tag}_eave')
     # 通りに見える側面（隣と接していない面）に窓や室外機を付ける
     left_open, right_open = exposed_sides(b, rows)
     if left_open:
@@ -618,6 +724,7 @@ def s2_uv(obj):
             else:
                 u, v = co.y, co.z
             uv.data[li].uv = (u, v)
+    return obj
 
 
 def tex_image(name):
