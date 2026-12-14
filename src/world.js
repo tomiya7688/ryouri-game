@@ -7,6 +7,7 @@ import { buildDistricts } from './districts.js';
 import { buildRural } from './rural.js';
 import { dressStreet } from './streetdress.js';
 import { buildShopExterior } from './shopfront.js';
+import { applyLook } from './look.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export const BOARD_CENTER = { x: -4.3, z: -12.2 };
@@ -60,7 +61,7 @@ export class World {
   constructor(container) {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x9fd3ff);
-    this.scene.fog = new THREE.Fog(0x9fd3ff, 60, 220);
+    this.scene.fog = new THREE.Fog(0x9fd3ff, 30, 150);   // 遠くの道を薄く霞ませる（色は時刻ごとに空と揃える）
 
     this.camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 600);
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -71,20 +72,21 @@ export class World {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(this.renderer.domElement);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.35;
 
-    this.hemi = new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 1.0);
-    this.sun = new THREE.DirectionalLight(0xfff4e0, 1.6);
+    this.hemi = new THREE.HemisphereLight(0xbfd9ff, 0x5a5040, 0.8);
+    this.sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
     this.sun.position.set(40, 60, 30);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     // 影の範囲はプレイヤーの周りだけ（followSun で追いかける）
-    this.sun.shadow.camera.left = -35; this.sun.shadow.camera.right = 35;
-    this.sun.shadow.camera.top = 35; this.sun.shadow.camera.bottom = -35;
-    this.sun.shadow.camera.near = 1; this.sun.shadow.camera.far = 160;
+    this.sun.shadow.camera.left = -24; this.sun.shadow.camera.right = 24;
+    this.sun.shadow.camera.top = 24; this.sun.shadow.camera.bottom = -24;
+    this.sun.shadow.camera.near = 1; this.sun.shadow.camera.far = 150;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 3;     // 影の縁をぼかす
@@ -105,6 +107,7 @@ export class World {
     this.buildShop();
     this.buildFarm();
     this.buildWalkers(10);
+    applyLook(this);   // 接地の影・壁の汚れ・庇の退色（src/look.js）
   }
 
   // 直方体を作る（x0..x1, y0..y1, z0..z1）。collide=true なら歩けない場所に登録する
@@ -318,8 +321,8 @@ export class World {
     else daylight = 1 - (h - 18) / 2.5 * 0.85;
     const cloud = weather === 'rain' ? 0.6 : weather === 'cloudy' ? 0.85 : 1;
     const k = Math.max(0.12, daylight) * cloud;
-    this.sun.intensity = 1.6 * k;
-    this.hemi.intensity = 0.4 + 0.8 * k;
+    this.sun.intensity = 2.2 * k;
+    this.hemi.intensity = 0.8 * (0.5 + 0.5 * k);
     const sky = new THREE.Color(0x9fd3ff).multiplyScalar(0.12 + 0.88 * k);
     if (weather === 'rain') sky.lerp(new THREE.Color(0x6b7680), 0.5);
     if (h >= 17 && h < 20) sky.lerp(new THREE.Color(0xf39a5b), (1 - Math.abs(h - 18.5) / 1.5) * 0.4);
