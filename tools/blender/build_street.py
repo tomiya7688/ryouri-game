@@ -259,10 +259,179 @@ SIGN_PANEL = [(0.22, 0.25, 0.23), (0.40, 0.20, 0.17), (0.20, 0.25, 0.33), (0.60,
 GOODS = [(0.66, 0.44, 0.30), (0.55, 0.50, 0.34), (0.60, 0.62, 0.56), (0.48, 0.40, 0.30), (0.70, 0.64, 0.50), (0.42, 0.50, 0.40)]
 
 
-def building(b, idx):
+SHOP_COMPS = [
+    # 店先の型（隣と必ず違う。comp_index() が並びを決める）
+    # 1 全面ガラスの店：縞の庇（布）、アルミの枠、大きめのローラーシャッター
+    {'name': 'display', 'door': (0.62, 0.82), 'awning': 'stripe', 'glass': 'display', 'frame': 'alu', 'roller': 'full', 'noren': 0.4},
+    # 2 小さい引き戸に格子：金属のひさし（布なし）、濃い鉄の枠、シャッターなし
+    {'name': 'sliding', 'door': (0.34, 0.48), 'awning': 'metal', 'glass': 'sliding', 'frame': 'dark', 'roller': None, 'noren': 0.25},
+    # 3 木枠の入口：庇なし、桟のあるガラス、低く小さいシャッター
+    {'name': 'wood', 'door': (0.46, 0.66), 'awning': None, 'glass': 'wood', 'frame': 'wood', 'roller': 'small', 'noren': 0.9},
+    # 4 狭い縞の庇（戸の上だけ）、高く細いシャッター
+    {'name': 'narrow', 'door': (0.36, 0.52), 'awning': 'stripe_narrow', 'glass': 'display', 'frame': 'alu', 'roller': 'tall', 'noren': 0.6},
+]
+
+
+def comp_index(idx):
+    """店の型の番号。前の店と同じ型にならないように、順に決める（同じ番号なら同じ型）。"""
+    rng = random.Random(555)
+    prev, c = -1, 0
+    for _ in range(idx + 1):
+        c = rng.choice([k for k in range(len(SHOP_COMPS)) if k != prev])
+        prev = c
+    return c
+
+
+def shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S):
+    """1階の店先。型（SHOP_COMPS）で、庇の形、戸の位置と幅、ガラスの種類、ローラーシャッターの大きさを変える。
+    S は店ごとの乱数（建物の番号から決まる）。"""
+    comp = SHOP_COMPS[comp_index(idx)]
+    pw, fw = 0.3, 0.07
+    ax0, ax1 = x0 + 0.05, x0 + w - 0.05
+    wood = MATS['wood']
+    steel_dark = cmat('steel_dark', (0.26, 0.27, 0.28), 0.5, 0.6)
+    fm = {'alu': MATS['frame'], 'dark': steel_dark, 'wood': wood}[comp['frame']]
+    inner = w - 2 * pw
+    door_w = inner * S.uniform(*comp['door'])
+    dx0 = x0 + pw + (inner - door_w) * S.uniform(0.0, 1.0)
+    gz = zb + s * 0.36
+    # 看板帯（壁面に付く）と、上の鉄の横棒
+    box(x0 + 0.15, x0 + w - 0.15, GROUND + 0.1, GROUND + 0.7, zf + s * 0.05, zf + s * 0.30, sm, f'{tag}_fascia')
+    box(ax0, ax1, 3.04, 3.12, zf, zf + s * 0.07, steel_dark, f'{tag}_awntop')
+    # 庇（布は縞、金属のひさし、なし）
+    kind = comp['awning']
+    if kind is not None:
+        profile = [(zf, 3.04), (zf + s * 0.85, 2.62), (zf + s * 0.85, 2.59), (zf, 3.01)]
+        if kind == 'metal':
+            hood = cmat('hood_metal', (0.42, 0.44, 0.45), 0.5, 0.5)
+            prism_x(ax0, ax1, profile, hood, f'{tag}_hood')
+            box(ax0, ax1, 2.47, 2.62, zf + s * 0.84, zf + s * 0.87, steel_dark, f'{tag}_hoodedge')
+        else:
+            am = mat(f'{tag}_awn', awn_c, 0.9)
+            awl = mat(f'{tag}_awnL', lighten(awn_c, 0.6), 0.9)       # 縞の明るい方
+            awv = mat(f'{tag}_awv', lighten(awn_c, 0.3), 0.9)        # 垂れは日に焼けて淡い
+            val = [(zf + s * 0.85, 2.62), (zf + s * 0.87, 2.62), (zf + s * 0.87, 2.45), (zf + s * 0.85, 2.45)]
+            if kind == 'stripe':
+                xa, xb, n = ax0, ax1, 8
+            else:
+                xa, xb, n = max(ax0, dx0 - 0.25), min(ax1, dx0 + door_w + 0.25), 4
+            step = (xb - xa) / n
+            for i in range(n):
+                prism_x(xa + i * step, xa + (i + 1) * step, profile, am if i % 2 == 0 else awl, f'{tag}_awning')
+            prism_x(xa, xb, val, awv, f'{tag}_valance')
+    # 店先の奥まり：室内（暗い箱、棚、商品）
+    dark = cmat('shop_dark', (0.05, 0.05, 0.06), 0.95)
+    box(dx0 + 0.3, dx0 + door_w - 0.3, 1.28, 2.30, zb + s * 0.02, zb + s * 0.30, dark, f'{tag}_interior')
+    for yb in (1.50, 1.86, 2.20):
+        box(dx0 + 0.3, dx0 + door_w - 0.3, yb, yb + 0.025, zb + s * 0.05, zb + s * 0.22,
+            cmat(f'shelf{S.randrange(5)}', S.choice(GOODS), 0.7), f'{tag}_shelf')
+        cx = dx0 + 0.36
+        while True:
+            pw2 = S.uniform(0.14, 0.26); ph = S.uniform(0.12, 0.26)
+            if cx + pw2 > dx0 + door_w - 0.36:
+                break
+            box(cx, cx + pw2, yb + 0.025, yb + 0.025 + ph, zb + s * 0.07, zb + s * 0.16,
+                cmat(f'prod{S.randrange(6)}', S.choice(GOODS), 0.6), f'{tag}_product')
+            cx += pw2 + S.uniform(0.06, 0.2)
+    # ガラスと枠（型ごとに違う）
+    box(dx0, dx0 + door_w, 0.98, GROUND - 0.5, gz, gz + s * 0.02, MATS['glass'], f'{tag}_shopglass')
+    box(dx0 - fw, dx0 + door_w + fw, 0.9, 0.98, gz - s * 0.03, zf, fm, f'{tag}_sillwood')
+    box(dx0 - fw, dx0 + door_w + fw, GROUND - 0.57, GROUND - 0.5, gz - s * 0.03, zf, fm, f'{tag}_headwood')
+    box(dx0 - fw, dx0, 0.98, GROUND - 0.5, gz - s * 0.03, zf, fm, f'{tag}_postL')
+    box(dx0 + door_w, dx0 + door_w + fw, 0.98, GROUND - 0.5, gz - s * 0.03, zf, fm, f'{tag}_postR')
+    if comp['glass'] == 'wood':
+        for f in (1 / 3, 2 / 3):
+            xm = dx0 + door_w * f
+            box(xm, xm + 0.05, 0.98, GROUND - 0.5, gz, gz + s * 0.04, wood, f'{tag}_mullion')
+        box(dx0, dx0 + door_w, 2.0, 2.06, gz, gz + s * 0.04, wood, f'{tag}_transom')
+    if comp['glass'] == 'sliding':
+        lattice(idx, dx0 + 0.04, dx0 + door_w - 0.04, 0.98, GROUND - 0.5, gz, s)
+    if S.random() < comp['noren']:
+        # 暖簾（店の入口の布）：2 枚に分けて、ガラスの前に垂れる。色は店ごと
+        nm = mat(f'{tag}_noren', S.choice(NOREN), 0.95)
+        mid = dx0 + door_w / 2
+        box(dx0 + 0.08, mid - 0.03, GROUND - 1.0, GROUND - 0.6, gz + s * 0.03, zf, nm, f'{tag}_noren')
+        box(mid + 0.03, dx0 + door_w - 0.08, GROUND - 1.0, GROUND - 0.6, gz + s * 0.03, zf, nm, f'{tag}_noren')
+    # 店先の脇（奥まりの左右のどちらか広い方）に、ガラスのショーケース
+    lw = (dx0 - fw) - (x0 + pw)
+    rw = (x0 + w - pw) - (dx0 + door_w + fw)
+    if max(lw, rw) > 0.8 and comp['name'] != 'sliding':
+        if rw >= lw:
+            vitrine(idx, dx0 + door_w + fw + 0.12, x0 + w - pw - 0.08, zb, s, S)
+        else:
+            vitrine(idx, x0 + pw + 0.08, dx0 - fw - 0.12, zb, s, S)
+    # ローラーシャッター（型ごとに高さと幅が違う。なしの型もある）
+    roll = comp['roller']
+    if roll is not None:
+        shutter_m = cmat('shop_shutter', (0.46, 0.48, 0.50), 0.5, 0.5)
+        slat_m = cmat('shop_slat', (0.36, 0.38, 0.40), 0.5, 0.5)
+        ry0 = {'full': 2.62, 'small': 2.78, 'tall': 2.40}[roll]
+        sx0, sx1 = dx0 - fw, dx0 + door_w + fw
+        box(sx0, sx1, ry0, 2.94, zb + s * 0.10, zf, shutter_m, f'{tag}_rollerbox')
+        slats(sx0 + 0.02, sx1 - 0.02, ry0, 2.94, zf, s, 0.07, slat_m, f'{tag}_rollerslat')
+
+
+def side_wall(idx, tag, xf, nx, z0, d, floors, h, zf, s, W):
+    """通りから見える側面の壁に、窓（開いたのと閉じた雨戸）、室外機、雨樋（縦の管）、メーターを付ける。
+    xf は壁の面の x、nx は外向き（-1 か +1）。W は側面の乱数（建物の番号から決まる）。"""
+    frame = MATS['frame']
+    fr = cmat('alu', (0.50, 0.52, 0.54), 0.5, 0.5)
+    dark = cmat('win_dark', (0.05, 0.05, 0.06), 0.95)
+    sh = cmat(f'sshut{idx}', W.choice(SHUTTER), 0.7)
+    sw = (d - 1.0) / 3                       # 窓の並ぶ幅（奥行き方向に 3 列）
+    for k in range(1, floors):
+        y0 = k * GROUND + 0.95; y1 = y0 + 1.25
+        for c in range(3):
+            if W.random() < 0.25:
+                continue
+            za = z0 + 0.5 + c * sw + sw * 0.2
+            zq = za + sw * 0.6
+            if W.random() < 0.4:
+                # 雨戸を閉めた窓
+                box(xf, xf + nx * 0.04, y0, y1, za - 0.03, zq + 0.03, sh, f'{tag}_sidesh')
+                yy = y0 + 0.1
+                while yy < y1 - 0.05:
+                    box(xf, xf + nx * 0.07, yy, yy + 0.02, za - 0.03, zq + 0.03, sh, f'{tag}_sideshslat')
+                    yy += 0.14
+            else:
+                za_, zq2 = za - 0.05, zq + 0.05
+                box(xf, xf + nx * 0.05, y1, y1 + 0.05, za_, zq2, fr, f'{tag}_sidewf')
+                box(xf, xf + nx * 0.05, y0 - 0.05, y0, za_, zq2, fr, f'{tag}_sidewf')
+                box(xf, xf + nx * 0.05, y0, y1, za_, za, fr, f'{tag}_sidewf')
+                box(xf, xf + nx * 0.05, y0, y1, zq, zq2, fr, f'{tag}_sidewf')
+                box(xf, xf + nx * 0.01, y0, y1, za, zq, dark, f'{tag}_sideint')
+                box(xf + nx * 0.015, xf + nx * 0.025, y0, y1, za, zq, MATS['glass'], f'{tag}_sideglass')
+            box(xf, xf + nx * 0.1, y0 - 0.1, y0 - 0.02, za - 0.1, zq + 0.1, frame, f'{tag}_sidesill')
+    # 室外機：通りから遠い端に、2 階以上の壁へ（約半分の階）
+    zac = z0 + 0.2 if s > 0 else z0 + d - 0.95
+    for k in range(1, floors):
+        if W.random() < 0.5:
+            y0a = k * GROUND + 0.3
+            box(xf, xf + nx * 0.45, y0a, y0a + 0.42, zac, zac + 0.75, MATS['ac'], f'{tag}_sideac')
+    # 1 階の壁にメーターの箱（約 6 割）
+    if W.random() < 0.6:
+        zm = zf - s * 1.6
+        box(xf, xf + nx * 0.14, 1.0, 1.45, zm, zm + 0.5, MATS['metal'], f'{tag}_sidemeter')
+    # 雨樋：通りの側の角に、縦の管（地面から屋根の下まで）
+    zp = zf - s * 0.3
+    box(xf, xf + nx * 0.07, 0.25, h - 0.3, zp - 0.05, zp + 0.05,
+        cmat('pipe', (0.52, 0.52, 0.50), 0.5, 0.3), f'{tag}_sidepipe')
+
+
+def exposed_sides(b, rows):
+    """左右の側面が、隣の建物と接しておらず通りから見えるかどうか（接している面は見えないので作らない）。"""
+    x0, x1 = b['x0'], b['x0'] + b['w']
+    left = not any(r['front'] == b['front'] and abs(r['x0'] + r['w'] - x0) < 1e-6 for r in rows)
+    right = not any(r['front'] == b['front'] and abs(r['x0'] - x1) < 1e-6 for r in rows)
+    return left, right
+
+
+def building(b, idx, rows):
     """店ごとに違う建物を作る。乱数は建物の番号から決まる（同じ番号なら同じ建物）。
     外形（x0, z0, w, d, 階数）と当たり判定は layout のまま。"""
     R = random.Random(7919 * (idx + 1) + 17)
+    S = random.Random(4001 * (idx + 1) + 29)     # 店先の型（店先だけが使う）
+    W = random.Random(6007 * (idx + 1) + 41)     # 側面の壁（側面だけが使う）
     tag = f'b{idx}'
     x0, z0, w, d, floors, front = b['x0'], b['z0'], b['w'], b['d'], b['floors'], b['front']
     h = floors * 3.1 + 0.5
@@ -314,59 +483,11 @@ def building(b, idx):
     colour = b['signColor']
     sm = mat(f'{tag}_sign', faded(colour, 0.5), 0.6)       # 看板の色も退色させる
     awn_c = R.choice(AWNING_FADED)
-    am = mat(f'{tag}_awn', awn_c, 0.9)
-    awv = mat(f'{tag}_awv', lighten(awn_c, 0.3), 0.9)      # 垂れは日に焼けて淡い
     balcony = R.random() < 0.3
     metal_m = MATS['metal']
     cream = cmat('blade_cream', (0.82, 0.79, 0.70), 0.7)   # 文字を書く白い板（突き出し看板と手書き看板で共用）
-    # 1階：看板帯（壁面に付く）、庇、奥の店先（木の枠・ガラス戸・暖簾）
-    box(x0 + 0.15, x0 + w - 0.15, GROUND + 0.1, GROUND + 0.7, zf + s * 0.05, zf + s * 0.30, sm, f'{tag}_fascia')
-    # 庇：上の鉄の横棒（濃い灰色）、壁から斜めに出る布（傾き）、前の端の垂れ（valance）
-    steel_dark = cmat('steel_dark', (0.26, 0.27, 0.28), 0.5, 0.6)
-    ax0, ax1 = x0 + 0.05, x0 + w - 0.05
-    box(ax0, ax1, 3.04, 3.12, zf, zf + s * 0.07, steel_dark, f'{tag}_awntop')
-    prism_x(ax0, ax1, [(zf, 3.04), (zf + s * 0.85, 2.62), (zf + s * 0.85, 2.59), (zf, 3.01)], am, f'{tag}_awning')
-    prism_x(ax0, ax1, [(zf + s * 0.85, 2.62), (zf + s * 0.87, 2.62), (zf + s * 0.87, 2.45), (zf + s * 0.85, 2.45)],
-            awv, f'{tag}_valance')
-    inner = w - 2 * pw
-    door_w = inner * R.uniform(0.5, 0.8)
-    dx0 = x0 + pw + (inner - door_w) * R.uniform(0.0, 1.0)
-    fw = 0.07
-    wood = MATS['wood']
-    # 店先：ガラスは奥まりの前寄り（zb から 0.36 m）。裏の室内は暗い箱と棚（薄い箱）と商品（小さい箱）
-    gz = zb + s * 0.36
-    dark = cmat('shop_dark', (0.05, 0.05, 0.06), 0.95)
-    box(dx0 + 0.3, dx0 + door_w - 0.3, 1.28, 2.30, zb + s * 0.02, zb + s * 0.30, dark, f'{tag}_interior')
-    for yb in (1.50, 1.86, 2.20):
-        box(dx0 + 0.3, dx0 + door_w - 0.3, yb, yb + 0.025, zb + s * 0.05, zb + s * 0.22,
-            cmat(f'shelf{R.randrange(5)}', R.choice(GOODS), 0.7), f'{tag}_shelf')
-        cx = dx0 + 0.36
-        while True:
-            pw2 = R.uniform(0.14, 0.26); ph = R.uniform(0.12, 0.26)
-            if cx + pw2 > dx0 + door_w - 0.36:
-                break
-            box(cx, cx + pw2, yb + 0.025, yb + 0.025 + ph, zb + s * 0.07, zb + s * 0.16,
-                cmat(f'prod{R.randrange(6)}', R.choice(GOODS), 0.6), f'{tag}_product')
-            cx += pw2 + R.uniform(0.06, 0.2)
-    box(dx0, dx0 + door_w, 0.98, GROUND - 0.5, gz, gz + s * 0.02, MATS['glass'], f'{tag}_shopglass')
-    box(dx0 - fw, dx0 + door_w + fw, 0.9, 0.98, gz - s * 0.03, zf, wood, f'{tag}_sillwood')
-    box(dx0 - fw, dx0 + door_w + fw, GROUND - 0.57, GROUND - 0.5, gz - s * 0.03, zf, wood, f'{tag}_headwood')
-    box(dx0 - fw, dx0, 0.98, GROUND - 0.5, gz - s * 0.03, zf, wood, f'{tag}_postL')
-    box(dx0 + door_w, dx0 + door_w + fw, 0.98, GROUND - 0.5, gz - s * 0.03, zf, wood, f'{tag}_postR')
-    if R.random() < 0.7:
-        # 暖簾（店の入口の布）：2 枚に分けて、ガラスの前に垂れる。色は店ごと
-        nm = mat(f'{tag}_noren', R.choice(NOREN), 0.95)
-        mid = dx0 + door_w / 2
-        box(dx0 + 0.08, mid - 0.03, GROUND - 1.0, GROUND - 0.6, gz + s * 0.03, zf, nm, f'{tag}_noren')
-        box(mid + 0.03, dx0 + door_w - 0.08, GROUND - 1.0, GROUND - 0.6, gz + s * 0.03, zf, nm, f'{tag}_noren')
-    # 店先の脇（奥まりの左右のどちらか広い方）に、ガラスのショーケース
-    lw = (dx0 - fw) - (x0 + pw)
-    rw = (x0 + w - pw) - (dx0 + door_w + fw)
-    if max(lw, rw) > 0.8:
-        if rw >= lw:
-            vitrine(idx, dx0 + door_w + fw + 0.12, x0 + w - pw - 0.08, zb, s, R)
-        else:
-            vitrine(idx, x0 + pw + 0.08, dx0 - fw - 0.12, zb, s, R)
+    # 1階の店先（型ごとに作り分ける。看板帯、庇、戸、ガラス、ローラーシャッター）
+    shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S)
     # 柱の前の値札（白い札に赤い字の線）
     card = cmat('card', (0.86, 0.83, 0.72), 0.7)
     red = cmat('card_red', (0.55, 0.22, 0.17), 0.7)
@@ -374,11 +495,6 @@ def building(b, idx):
     box(px, px + 0.22, 1.25, 1.62, zf, zf + s * 0.03, card, f'{tag}_pricecard')
     box(px + 0.03, px + 0.19, 1.49, 1.52, zf + s * 0.03, zf + s * 0.04, red, f'{tag}_pricestroke')
     box(px + 0.03, px + 0.14, 1.34, 1.37, zf + s * 0.03, zf + s * 0.04, red, f'{tag}_pricestroke')
-    # ローラーシャッターの戸袋：扉の上（枠の上から庇の下まで）。前面に横すじ（薄い箱）を並べる
-    shutter_m = cmat('shop_shutter', (0.46, 0.48, 0.50), 0.5, 0.5)
-    sx0, sx1 = dx0 - fw, dx0 + door_w + fw
-    box(sx0, sx1, 2.62, 2.94, zb + s * 0.10, zf, shutter_m, f'{tag}_rollerbox')
-    slats(sx0 + 0.02, sx1 - 0.02, 2.62, 2.94, zf, s, 0.07, cmat('shop_slat', (0.36, 0.38, 0.40), 0.5, 0.5), f'{tag}_rollerslat')
     # 突き出し看板：枠（濃い色）、看板の面、文字を書く白い板、壁の取り付け板と腕（上と下）
     if not balcony and R.random() < 0.6:
         bx = x0 + R.uniform(0.2, w - 0.7)
@@ -448,6 +564,12 @@ def building(b, idx):
         pavement_stand(idx, x0 + w * 0.5 - 0.3, zf, s, R)
     # 屋根の縁
     box(x0 - 0.1, x0 + w + 0.1, h + 0.45, h + 0.5, zf + s * 0.0, zf + s * 0.35, MATS['frame'], f'{tag}_eave')
+    # 通りに見える側面（隣と接していない面）に窓や室外機を付ける
+    left_open, right_open = exposed_sides(b, rows)
+    if left_open:
+        side_wall(idx, tag, x0, -1, z0, d, floors, h, zf, s, W)
+    if right_open:
+        side_wall(idx, tag, x0 + w, 1, z0, d, floors, h, zf, s, W)
     merge_building(idx)
 
 
@@ -750,7 +872,7 @@ if ONLY_SHOPHOUSE2:
 else:
     rows = layout()
     for i, b in enumerate(rows):
-        building(b, i)
+        building(b, i, rows)
 
     bpy.ops.object.select_all(action='SELECT')
     os.makedirs(OUT, exist_ok=True)
