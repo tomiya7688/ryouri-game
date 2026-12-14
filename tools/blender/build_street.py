@@ -346,7 +346,8 @@ def build_shophouse2(b, idx):
     dx0, dx1 = x0 + 0.35, x0 + 1.25        # ガラス戸（扉）の左右
     WY0, WY1 = 3.9, 5.0                    # 2階の窓の下端・上端
     WIN = [(x0 + 0.6, x0 + 1.8), (x0 + 3.2, x0 + 4.4)]   # 2階の窓 2 つの x 範囲
-    wall = s2_wall('s2_mortar', (0.86, 0.82, 0.72))
+    # 壁：クリーム色のモルタル画像を Base Color に直接つなぐ（GLB に書き出される）。1 m = 1 枚（UV は m 単位）
+    wall = mat('s2_mortar', (0.86, 0.82, 0.72), 0.9, image='shophouse_mortar.png', scale=(1, 1))
     conc = cmat('s2_concrete', (0.66, 0.65, 0.62), 0.9)
     wood = cmat('s2_wood', (0.33, 0.24, 0.16), 0.85)
     glass = s2_glass()
@@ -366,13 +367,13 @@ def build_shophouse2(b, idx):
     rb = roof.node_tree.nodes['Principled BSDF']
     rb.inputs['Roughness'].default_value = 0.8
     rb.inputs['Base Color'].default_value = (0.42, 0.44, 0.46, 1)
-    rimg = roof.node_tree.nodes.new('ShaderNodeTexImage'); rimg.image = tex_image('roof_tile.png')
+    rimg = roof.node_tree.nodes.new('ShaderNodeTexImage'); rimg.image = tex_image('shophouse_roof.png')
     rcrd = roof.node_tree.nodes.new('ShaderNodeTexCoord')
-    rmp = roof.node_tree.nodes.new('ShaderNodeMapping'); rmp.inputs['Scale'].default_value = (1.6, 1.6, 1.6)
+    rmp = roof.node_tree.nodes.new('ShaderNodeMapping'); rmp.inputs['Scale'].default_value = (1.0, 1.0, 1.0)
     roof.node_tree.links.new(rcrd.outputs['UV'], rmp.inputs['Vector'])
     roof.node_tree.links.new(rmp.outputs['Vector'], rimg.inputs['Vector'])
     roof.node_tree.links.new(rimg.outputs['Color'], rb.inputs['Base Color'])
-    s2_bump(roof.node_tree.nodes, roof.node_tree.links, rcrd, rb, 'roof_tile.png', 1.6, 0.3)
+    s2_bump(roof.node_tree.nodes, roof.node_tree.links, rcrd, rb, 'shophouse_roof.png', 1.0, 0.3)
 
     # 本体：2階の壁。窓の位置だけ穴をあけるため、箱を分けて組む（窓の奥に暗い室内を置く）
     box(x0, x0 + w, GF, WY0, z0, z0 + d, wall, 's2_body_upper_a')

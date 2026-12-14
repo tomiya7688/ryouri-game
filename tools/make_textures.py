@@ -122,10 +122,100 @@ def plaster():
     return to_image(arr)
 
 
+def reseed(seed):
+    """新しい texture ごとに乱数を組み直す。順番を変えても他の絵が変わらないようにする。"""
+    global rng
+    rng = np.random.default_rng(seed)
+
+
+# --- 2階建て店舗兼住宅と商店街の地面（GLB に書き出すための Base Color 画像）---
+# 1024px = 1 m。Blender 側は UV が m 単位なので、scale 1 で 1 m に 1 枚。
+# 色は docs/reference/specs/shophouse2.md の基準色を sRGB に直した値（Blender の 8bit PNG は sRGB として読む）。
+
+def shophouse_mortar():
+    """クリーム色のモルタル壁。細かい粒、0.25 m ごとの薄い目地、上から流れる汚れ、下 1/3 の黒ずみ。"""
+    reseed(20260201)
+    base = np.array([220, 210, 186], float)                  # 仕様の (0.86, 0.82, 0.72) 相当
+    m = fractal_noise(N, octaves=(6, 24, 96))
+    arr = base[None, None, :] * (0.94 + 0.09 * m[..., None])
+    arr += grain(N, 5)[..., None]
+    # 目地：0.25 m（256px）ごとに、横の薄い線（少し暗く）
+    rows = np.arange(N)
+    joint = (rows % 256 < 3) | (rows % 256 > 252)
+    arr[joint, :, :] *= 0.9
+    # 流れ汚れ：サッシの下の線（高さ約 0.25 m）から下へ。下に行くほど薄くなる
+    sill = int(N * 0.25)
+    streak = np.zeros((N, N))
+    for _ in range(34):
+        x = int(rng.integers(0, N)); w = int(rng.integers(4, 16))
+        L = int(rng.integers(N // 5, int(N * 0.7)))
+        fade = np.linspace(0.2, 0.0, L)[:, None] * rng.uniform(0.6, 1.0)
+        streak[sill:sill + L, x:x + w] = np.maximum(streak[sill:sill + L, x:x + w], fade)
+    streak = np.asarray(Image.fromarray((streak * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2))).astype(float) / 255
+    arr *= (1 - streak)[..., None]
+    # 下 1/3 の黒ずみ（足元の汚れ）。0.67 から 1.0 へ、最大 22% 暗く
+    dirt = np.clip((np.arange(N) / N - 0.67) / 0.33, 0, 1)[:, None] * 0.22
+    arr *= (1 - dirt)[..., None]
+    return to_image(arr)
+
+
+def shophouse_roof():
+    """グレーの瓦（重なり）。行の高さ 12.5 cm、瓦の幅 25 cm。瓦ごとに色のばらつき、下の縁に影。"""
+    reseed(20260202)
+    im = Image.new('RGB', (N, N), (100, 102, 106))
+    d = ImageDraw.Draw(im)
+    row_h, tile_w = 128, 256
+    for r in range(N // row_h + 2):
+        y = r * row_h - row_h
+        off = (r % 2) * tile_w // 2
+        for x in range(-tile_w, N + tile_w, tile_w):
+            t = float(rng.uniform(0.9, 1.1))                  # 瓦ごとの明るさ
+            c = np.array([112, 114, 118], float) * t
+            c = tuple(int(v) for v in np.clip(c, 0, 255))
+            x0 = x + off
+            d.rounded_rectangle([x0 + 3, y, x0 + tile_w - 3, y + row_h + 14], radius=18, fill=c)
+            d.line([(x0 + 10, y + 6), (x0 + tile_w - 10, y + 6)], fill=tuple(min(255, v + 18) for v in c), width=3)
+            d.line([(x0 + 6, y + row_h + 8), (x0 + tile_w - 6, y + row_h + 8)], fill=tuple(int(v * 0.55) for v in c), width=5)
+    arr = np.asarray(im).astype(float)
+    m = fractal_noise(N, octaves=(8, 32, 96))
+    arr *= (0.86 + 0.26 * m)[..., None]
+    arr += grain(N, 6)[..., None]
+    return to_image(arr)
+
+
+def street_gravel():
+    """商店街の地面：暗い灰色のアスファルトに砂利。風化したむら、油のしみ（黒い大きな円）。1024px = 1 m。"""
+    reseed(20260203)
+    base = np.array([60, 63, 68], float)
+    m = fractal_noise(N, octaves=(4, 16, 64, 128))
+    arr = base[None, None, :] * (0.8 + 0.4 * m[..., None])
+    arr += grain(N, 10)[..., None]
+    im = to_image(arr)
+    d = ImageDraw.Draw(im)
+    for _ in range(1400):                                    # 砂利：明るい粒と暗い粒
+        x, y = rng.integers(0, N, 2)
+        r = int(rng.integers(2, 6))
+        g = int(rng.choice([34, 44, 56, 70, 90]))
+        d.ellipse([x - r, y - r, x + r, y + int(r * 0.7)], fill=(g, g - 2, g - 5))
+    im = im.filter(ImageFilter.GaussianBlur(0.5))
+    arr = np.asarray(im).astype(float)
+    yy, xx = np.mgrid[0:N, 0:N]
+    stain = np.zeros((N, N))
+    for _ in range(6):                                       # 油のしみ（中心が濃く、縁がぼける）
+        cx, cy = rng.integers(0, N, 2); rr = float(rng.uniform(25, 70))
+        dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2) / rr
+        stain = np.maximum(stain, np.clip(1.0 - dist, 0, 1) ** 0.6 * float(rng.uniform(0.5, 0.8)))
+    arr = arr * (1 - 0.7 * stain)[..., None]
+    arr[..., 2] += 4 * stain                                  # 油のしみは少し青みを帯びた黒
+    return to_image(arr)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for name, make in [('asphalt', asphalt), ('paving', paving), ('tactile', tactile),
-                       ('roof_tile', roof_tile), ('plaster', plaster)]:
+                       ('roof_tile', roof_tile), ('plaster', plaster),
+                       ('shophouse_mortar', shophouse_mortar), ('shophouse_roof', shophouse_roof),
+                       ('street_gravel', street_gravel)]:
         path = os.path.join(OUT, name + '.png')
         make().save(path, optimize=True)
         print('wrote', path)
