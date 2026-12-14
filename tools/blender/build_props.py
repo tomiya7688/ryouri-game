@@ -72,22 +72,96 @@ def lumpy_sphere(center, radius, material):
     return obj
 
 
-def tree(x, z):
-    trunk_h = 2.6
-    bpy.ops.mesh.primitive_cone_add(vertices=8, radius1=0.17, radius2=0.1, depth=trunk_h, location=bl(x, trunk_h / 2, z))
+TREE_LEAF_DARK = [mat(f'tl_dark_{i}', c, 0.85) for i, c in enumerate(
+    [(0.14, 0.33, 0.16), (0.18, 0.40, 0.18), (0.22, 0.42, 0.20), (0.11, 0.27, 0.14)])]
+TREE_LEAF_YG = [mat(f'tl_yg_{i}', c, 0.85) for i, c in enumerate(
+    [(0.55, 0.70, 0.25), (0.62, 0.72, 0.30), (0.48, 0.64, 0.22)])]
+BARK_DARK = mat('bark_dark', (0.18, 0.13, 0.09), 1.0)
+GRATE_IRON = mat('tree_grate', (0.22, 0.23, 0.25), 0.5)
+
+
+def stick(p0, p1, r0, r1, material):
+    """ゲーム座標の2点を結ぶ細い円錐（枝、根）。p0 側が太い（r0）。"""
+    a = Vector(bl(*p0)); b = Vector(bl(*p1))
+    d = b - a
+    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=r0, radius2=r1, depth=d.length, location=(a + b) / 2)
+    o = bpy.context.active_object
+    o.rotation_mode = 'QUATERNION'
+    o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d.normalized())
+    o.data.materials.append(material)
+    return o
+
+
+def leaf_cluster(center, radius, material):
+    """ふぞろいな葉の塊：縦横の比を変え、頂点を大きくゆがめる（球そのものに見えないように）。"""
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=radius, location=bl(*center))
+    obj = bpy.context.active_object
+    sx, sy, sz = random.uniform(0.8, 1.25), random.uniform(0.7, 1.0), random.uniform(0.8, 1.25)
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    for v in bm.verts:
+        jitter = Vector((random.uniform(-0.28, 0.28), random.uniform(-0.28, 0.28), random.uniform(-0.28, 0.28)))
+        v.co = Vector((v.co.x * sx, v.co.y * sy, v.co.z * sz)) + jitter * radius
+    bm.to_mesh(obj.data); bm.free()
+    obj.data.materials.append(material)
+    shade_smooth(obj)
+    return obj
+
+
+def trunk(x, z):
+    """幹：8 角の円錐を少しゆがめて樹皮の凸凹を出し、根元を広げ、暗い樹皮の筋を入れる。"""
+    bpy.ops.mesh.primitive_cone_add(vertices=9, radius1=0.2, radius2=0.11, depth=2.6, location=bl(x, 1.3, z))
     t = bpy.context.active_object
+    bm = bmesh.new(); bm.from_mesh(t.data)
+    for v in bm.verts:
+        v.co += Vector((random.uniform(-0.02, 0.02), random.uniform(-0.02, 0.02), random.uniform(-0.02, 0.02)))
+    bm.to_mesh(t.data); bm.free()
     t.data.materials.append(BARK)
-    pal = random.sample(LEAF_PAL, random.choice([3, 4]))   # この木の葉の色（3〜4 色）
-    for _ in range(8):                      # 大小の葉の塊を重ねる
-        r = random.uniform(0.5, 0.95)
-        dx, dz = random.uniform(-0.7, 0.7), random.uniform(-0.7, 0.7)
-        if random.random() < 0.3:           # 一部は外へずらして、すき間を作る
-            dx, dz = dx * 1.5, dz * 1.5
-        c = (x + dx, 3.3 + random.uniform(-0.2, 0.8), z + dz)
-        lumpy_sphere(c, r, random.choice(pal))
+    shade_smooth(t)
+    # 根元の広がり（根張り）と、地面をつかむ 3 本の根
+    bpy.ops.mesh.primitive_cone_add(vertices=9, radius1=0.32, radius2=0.2, depth=0.42, location=bl(x, 0.21, z))
+    bpy.context.active_object.data.materials.append(BARK)
+    for k in range(3):
+        a = random.uniform(0, 2 * math.pi) + k * 2.1
+        stick((x + 0.18 * math.cos(a), 0.12, z + 0.18 * math.sin(a)),
+              (x + 0.5 * math.cos(a), 0.02, z + 0.5 * math.sin(a)), 0.075, 0.02, BARK)
+    # 樹皮の暗い筋（幹の表面に少し出っ張る細い板）
+    for k in range(4):
+        a = random.uniform(0, 2 * math.pi)
+        box((x + 0.17 * math.cos(a), 1.0 + k * 0.35, z + 0.17 * math.sin(a)), (0.035, 0.5, 0.035), BARK_DARK)
+
+
+def tree_grate(x, z):
+    """植え込みの鉄の蓋（歩道の木の根元）。外寸 0.9 m 四方、真ん中の穴に幹が通る。"""
+    s, t, h, cy = 0.9, 0.07, 0.07, 0.055
+    box((x, cy, z - (s - t) / 2), (s, h, t), GRATE_IRON)
+    box((x, cy, z + (s - t) / 2), (s, h, t), GRATE_IRON)
+    box((x - (s - t) / 2, cy, z), (t, h, s), GRATE_IRON)
+    box((x + (s - t) / 2, cy, z), (t, h, s), GRATE_IRON)
+    for off in (-0.3, 0.3):                 # すのこの桟
+        box((x + off, cy, z), (0.04, h, s - t), GRATE_IRON)
+        box((x, cy, z + off), (s - t, h, 0.04), GRATE_IRON)
+
+
+def tree(x, z):
+    """街路樹：幹（根張り・樹皮）、幹から出る枝、ふぞろいな葉の塊 3〜5 個（大きさと色がそれぞれ違う）、
+    葉の下の影、根元の鉄の蓋。位置と乱数の順番は、幹を作る所から変わらない。"""
+    trunk(x, z)
+    stick((x, 2.2, z), (x + 0.05, 3.0, z - 0.04), 0.06, 0.03, BARK)        # 幹の先の分かれ
+    for _ in range(random.choice([3, 4, 5])):
+        r = random.uniform(0.38, 0.95)
+        ang = random.uniform(0, 2 * math.pi)
+        dist = random.uniform(0.0, 0.7)
+        c = (x + math.cos(ang) * dist, random.uniform(3.0, 3.9), z + math.sin(ang) * dist)
+        # 黄緑が多い木と、濃い緑だけの木がある（1 本の中でも塊ごとに色を変える）
+        pool = TREE_LEAF_YG if random.random() < 0.35 else TREE_LEAF_DARK
+        if random.random() < 0.25:
+            pool = TREE_LEAF_DARK + TREE_LEAF_YG
+        stick((x + random.uniform(-0.05, 0.05), 2.3, z), (c[0], c[1] - 0.2, c[2]), 0.035, 0.02, BARK)   # 枝
+        leaf_cluster(c, r, random.choice(pool))
     for _ in range(3):                      # 葉のすき間から見える暗い影
         lumpy_sphere((x + random.uniform(-0.4, 0.4), 3.2 + random.uniform(0, 0.2), z + random.uniform(-0.4, 0.4)),
                      0.4, LEAF_SHADOW)
+    tree_grate(x, z)
 
 
 def crate_frame(cx, cy, cz, body):
