@@ -210,6 +210,14 @@ def street_gravel():
     return to_image(arr)
 
 
+def shophouse_mortar_tints(base_im):
+    """モルタルの色違い 2 種（商店街の壁の色のばらつき）。元の絵に色を掛けるだけ。
+    warm は黄土寄り、grey は青みのグレー。建物ごとに 3 種のどれかを使う（GLB の画像は 3 枚まで）。"""
+    arr = np.asarray(base_im).astype(float)
+    tints = {'warm': (1.04, 0.96, 0.84), 'grey': (0.86, 0.90, 0.96)}
+    return {k: to_image(arr * np.array(v)[None, None, :]) for k, v in tints.items()}
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for name, make in [('asphalt', asphalt), ('paving', paving), ('tactile', tactile),
@@ -218,6 +226,10 @@ def main():
                        ('street_gravel', street_gravel)]:
         path = os.path.join(OUT, name + '.png')
         make().save(path, optimize=True)
+        print('wrote', path)
+    for key, im in shophouse_mortar_tints(shophouse_mortar()).items():
+        path = os.path.join(OUT, 'shophouse_mortar_%s.png' % key)
+        im.save(path, optimize=True)
         print('wrote', path)
 
 

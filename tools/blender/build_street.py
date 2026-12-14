@@ -15,6 +15,16 @@ random.seed(20260101)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
+_IMAGES = {}
+
+
+def load_image(name):
+    """画像は一度だけ読む。同じ画像を何度も読むと GLB に同じ絵が重複して入るため。"""
+    if name not in _IMAGES:
+        _IMAGES[name] = bpy.data.images.load(os.path.join(TEX, name))
+    return _IMAGES[name]
+
+
 def mat(name, color, rough=0.8, metal=0.0, image=None, scale=(1, 1)):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -23,7 +33,7 @@ def mat(name, color, rough=0.8, metal=0.0, image=None, scale=(1, 1)):
     bsdf.inputs['Metallic'].default_value = metal
     if image:
         tex = m.node_tree.nodes.new('ShaderNodeTexImage')
-        tex.image = bpy.data.images.load(os.path.join(TEX, image))
+        tex.image = load_image(image)
         mapping = m.node_tree.nodes.new('ShaderNodeMapping')
         mapping.inputs['Scale'].default_value = (scale[0], scale[1], 1)
         coord = m.node_tree.nodes.new('ShaderNodeTexCoord')
@@ -36,11 +46,10 @@ def mat(name, color, rough=0.8, metal=0.0, image=None, scale=(1, 1)):
 
 
 MATS = {
-    'plaster': mat('plaster', (0.9, 0.87, 0.8), 0.9, image='plaster.png', scale=(0.25, 0.25)),
     'glass': mat('glass', (0.12, 0.17, 0.22), 0.08, 0.4),
     'frame': mat('frame', (0.88, 0.86, 0.82), 0.6),
     'wood': mat('wood', (0.33, 0.24, 0.16), 0.85),
-    'roof': mat('roof', (0.42, 0.44, 0.46), 0.8, image='roof_tile.png', scale=(0.4, 0.4)),
+    'roof': mat('roof', (0.42, 0.44, 0.46), 0.8, image='shophouse_roof.png', scale=(1, 1)),   # 1 m = 1 枚（UV は m 単位）
     'metal': mat('metal', (0.55, 0.57, 0.6), 0.5, 0.6),
     'ac': mat('ac', (0.8, 0.82, 0.84), 0.6),
 }
@@ -76,6 +85,19 @@ WALLS = [
     ('white', (0.88, 0.87, 0.84)),
     ('ochre', (0.70, 0.55, 0.36)),
 ]
+# 壁の画像：モルタル 1 枚と、その色違い 2 枚（GLB に画像は 3 枚まで）。壁の種類ごとに選ぶ。
+WALL_TEX = {'mortar': 'shophouse_mortar.png', 'white': 'shophouse_mortar.png',
+            'wood': 'shophouse_mortar_warm.png', 'ochre': 'shophouse_mortar_warm.png',
+            'tile': 'shophouse_mortar_grey.png', 'steel': 'shophouse_mortar_grey.png'}
+WALL_MATS = {}
+
+
+def wall_mat(image):
+    if image not in WALL_MATS:
+        WALL_MATS[image] = mat('wall_' + image[:-4], (0.86, 0.82, 0.72), 0.9, image=image, scale=(1, 1))
+    return WALL_MATS[image]
+
+
 SHUTTER = [(0.25, 0.30, 0.33), (0.45, 0.20, 0.15), (0.20, 0.36, 0.25), (0.62, 0.58, 0.50)]
 
 
@@ -133,20 +155,20 @@ def building(b, idx):
     zf = z0 + d if front == '+z' else z0          # 道に面する壁の位置
     zb = zf - s * 0.4                              # 1階の店先（0.4 m 引っ込む）
     kind, col = random.choice(WALLS)
-    wall = MATS['plaster'] if kind == 'mortar' and random.random() < 0.5 else mat(f'wall{idx}', col, 0.9)
+    wall = wall_mat(WALL_TEX[kind])
     tile = cmat('tilebase', (0.36, 0.33, 0.30), 0.5)
     concrete = cmat('concrete', (0.66, 0.65, 0.62), 0.9)
     # 2階以上の壁（全奥行き）。1階は店先だけ奥へ下げ、両脇に柱（タイル張り）を残す
-    box(x0, x0 + w, GROUND, h, z0, z0 + d, wall, f'b{idx}_body')
+    s2_uv(box(x0, x0 + w, GROUND, h, z0, z0 + d, wall, f'b{idx}_body'))
     lo, hi = (z0, zb) if s > 0 else (zb, z0 + d)
     pw = 0.3
-    box(x0, x0 + w, 0, GROUND, lo, hi, wall, f'b{idx}_lower')
+    s2_uv(box(x0, x0 + w, 0, GROUND, lo, hi, wall, f'b{idx}_lower'))
     pl = sorted([zb, zf])
     box(x0, x0 + pw, 0, GROUND, pl[0], pl[1], tile, f'b{idx}_pillarL')
     box(x0 + w - pw, x0 + w, 0, GROUND, pl[0], pl[1], tile, f'b{idx}_pillarR')
     box(x0 + pw, x0 + w - pw, 0, 0.9, zb, zb + s * 0.02, tile, f'b{idx}_tileband')
     # 屋上：パラペット（縁）と、たまに給水タンク
-    box(x0 - 0.04, x0 + w + 0.04, h, h + 0.5, z0 - 0.04, z0 + d + 0.04, MATS['roof'], f'b{idx}_parapet')
+    s2_uv(box(x0 - 0.04, x0 + w + 0.04, h, h + 0.5, z0 - 0.04, z0 + d + 0.04, MATS['roof'], f'b{idx}_parapet'))
     if random.random() < 0.35:
         tx = x0 + random.uniform(0.8, w - 1.6)
         box(tx, tx + 1.1, h + 0.5, h + 1.6, z0 + 2, z0 + 3.2, cmat('tank', (0.55, 0.55, 0.52), 0.6, 0.3), f'b{idx}_tank')

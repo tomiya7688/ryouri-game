@@ -3,6 +3,7 @@
 // 店先に自転車・野菜の箱・植木鉢・ゴミ箱・店の看板・のぼり、街路樹は葉の塊を重ねる。
 import * as THREE from 'three';
 import { asphalt, paving, tactile, roofTile, plaster } from './textures.js';
+import gravelUrl from './assets/tex/street_gravel.png';
 
 export { plaster };
 
@@ -70,7 +71,13 @@ function flatPlane(world, x0, x1, z0, z1, y, mat) {
 // 街の地面（都会の範囲）と、道・歩道・点字ブロック・マンホール・小物
 export function dressStreet(world) {
   // 商店街の外は土と草（舗装は道と歩道だけ。広場にしない）
-  const ground = new THREE.MeshStandardMaterial({ color: 0x4d5a3a, roughness: 1 });
+  // 地面は砂利（street_gravel.png は 1 m 分の絵。4 m ごとに繰り返す）
+  const gravel = new THREE.TextureLoader().load(gravelUrl);
+  gravel.wrapS = gravel.wrapT = THREE.RepeatWrapping;
+  gravel.repeat.set(100, 100);
+  gravel.colorSpace = THREE.SRGBColorSpace;
+  gravel.anisotropy = 8;
+  const ground = new THREE.MeshStandardMaterial({ map: gravel, roughness: 1 });
   flatPlane(world, -200, 200, -200, 200, -0.05, ground);
   const road = new THREE.MeshStandardMaterial({ map: asphaltTex([22, 2.5]), roughness: 0.97 });
   flatPlane(world, -62, 62, -2.2, 7.0, 0.03, road);                    // 車道（約9m）
