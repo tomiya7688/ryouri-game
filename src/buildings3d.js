@@ -48,7 +48,10 @@ export function loadStreetBuildings(world) {
   }
   new GLTFLoader().load(glbUrl, gltf => {
     gltf.scene.traverse(o => {
-      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+      if (!o.isMesh) return;
+      o.castShadow = true; o.receiveShadow = true;
+      // 頂点色（Blender の 'Col' が COLOR_0 になっている）に、足元・軒下・雨だれの汚れが入っている。基準色に掛ける
+      if (o.geometry.attributes.color) o.material.vertexColors = true;
     });
     world.scene.add(gltf.scene);
     for (const b of layout) world.scene.add(signPlane(b));

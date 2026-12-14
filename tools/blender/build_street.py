@@ -4,7 +4,7 @@
 座標はゲームと同じ（x 横、y 高さ、z 奥行き）。Blender 内では Blender の Y = -z、Z = y に置く。
 書き出し後、glTF で y 上・z 奥行きに戻る。
 """
-import bpy, bmesh, json, math, os, random, sys
+import bpy, bmesh, json, math, os, random, re, sys
 
 ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 ONLY_SHOPHOUSE2 = '--only-shophouse2' in ARGS   # テスト用：2階建て店舗兼住宅 1 棟だけを書き出す
@@ -126,11 +126,15 @@ def window(idx, wx0, wx1, y0, y1, zf, s):
     box(wx0 - 0.12, wx1 + 0.12, y0 - 0.1, y0 - 0.02, zf + s * 0.04, zf + s * 0.2, MATS['frame'], f'b{idx}_sill')
 
 
+META = {}   # 建物ごとの寸法（屋上の高さ h、道に面する壁 zf、窓台の範囲）。風化（頂点色）に使う
+
+
 def building(b, idx):
     x0, z0, w, d, floors, front = b['x0'], b['z0'], b['w'], b['d'], b['floors'], b['front']
     h = floors * 3.1 + 0.5
     s = 1 if front == '+z' else -1
     zf = z0 + d if front == '+z' else z0          # 道に面する壁の位置
+    META[idx] = {'h': h, 'zf': zf, 'sills': []}
     zb = zf - s * 0.4                              # 1階の店先（0.4 m 引っ込む）
     kind, col = random.choice(WALLS)
     wall = MATS['plaster'] if kind == 'mortar' and random.random() < 0.5 else mat(f'wall{idx}', col, 0.9)
@@ -184,6 +188,7 @@ def building(b, idx):
         for c in range(cols):
             wx0 = x0 + c * cw + cw * 0.18; wx1 = wx0 + cw * 0.64
             window(idx, wx0, wx1, y0, y1, zf, s)
+            META[idx]['sills'].append((wx0, wx1, y0))
             if random.random() < 0.3 and not (k == 1 and balcony):
                 box(wx1 - 0.6, wx1 - 0.05, y0 - 0.7, y0 - 0.2, zf + s * 0.09, zf + s * 0.55, MATS['ac'], f'b{idx}_ac')
     # 2 階のベランダ（約 3 割）：床、手すり、干し物
@@ -477,6 +482,77 @@ def layout():
     return rows
 
 
+WEATHER_RNG = random.Random(20260101)   # 雨だれの位置は別の乱数にする（建物の配置 random の列を変えない）
+
+
+def subdivide_to(me, step=0.5):
+    """箱の長い辺を割って、頂点を step（m）以下の間隔にする。形は変わらない。
+    頂点色は頂点ごとに決まるため、足元や軒の下の濃淡を置く頂点が要る。辺が割れるまで繰り返す。"""
+    for _ in range(64):
+        bm = bmesh.new(); bm.from_mesh(me)
+        todo = {}
+        for e in bm.edges:
+            L = e.calc_length()
+            if L > step:
+                todo.setdefault(math.ceil(L / step) - 1, []).append(e)
+        if not todo:
+            bm.free()
+            return
+        c = min(todo)
+        bmesh.ops.subdivide_edges(bm, edges=todo[c], cuts=c, use_grid_fill=True)
+        bm.to_mesh(me); bm.free()
+
+
+def base_factor(y):
+    """足元の汚れ：1 m 以下は 0.78、4 m で 1.0 まで戻る（間は直線）。"""
+    if y <= 1.0:
+        return 0.78
+    if y >= 4.0:
+        return 1.0
+    return 0.78 + (y - 1.0) / 3.0 * 0.22
+
+
+def weather_street():
+    """建物の部品（名前が b<番号>_ で始まるもの）に頂点色 'Col' を付ける。glTF の COLOR_0 になり、
+    three.js では材質の vertexColors で基準色に掛かる。基準色（材質）は変えない。
+    - 足元：base_factor()
+    - 軒の下：屋上の縁（h）から 0.4 m 下まで、縁で 0.85 へ向けて暗くする
+    - 窓台の下の雨だれ：窓台ごとに 0〜2 本、下へ 1.2〜2.6 m の縦すじ（前の壁だけ）"""
+    streaks = {}
+    for idx in sorted(META):
+        m = META[idx]
+        lst = []
+        for (wx0, wx1, y0) in m['sills']:
+            for _ in range(WEATHER_RNG.choice([0, 1, 1, 2])):
+                cx = WEATHER_RNG.uniform(wx0 + 0.1, wx1 - 0.1)
+                lst.append((cx, y0 - 0.1, WEATHER_RNG.uniform(1.2, 2.6), WEATHER_RNG.uniform(0.10, 0.18)))
+        streaks[idx] = lst
+    for o in list(bpy.data.objects):
+        if o.type != 'MESH':
+            continue
+        mt = re.match(r'^b(\d+)_', o.name)
+        if not mt:
+            continue
+        idx = int(mt.group(1))
+        me = o.data
+        info = META[idx]
+        h, zf = info['h'], info['zf']
+        wall = '_body' in o.name or '_lower' in o.name     # 窓台の雨だれは壁の面だけ
+        if wall or '_pillar' in o.name or '_parapet' in o.name:
+            subdivide_to(me)   # 壁と柱だけ割る（小さい部品は角の頂点で足りる。書き出しが重くなるため）
+        col = me.color_attributes.new(name='Col', type='FLOAT_COLOR', domain='POINT')
+        for i, v in enumerate(me.vertices):
+            x, y, z = v.co.x, v.co.z, -v.co.y          # Blender の座標からゲームの座標へ
+            f = base_factor(y)
+            if y <= h and h - y < 0.4:
+                f *= 1.0 - 0.15 * (1.0 - (h - y) / 0.4)   # 軒の下
+            if wall and abs(z - zf) < 0.01:
+                for cx, ytop, L, strength in streaks[idx]:
+                    if ytop - L <= y <= ytop:
+                        f *= 1.0 - strength * max(0.0, 1.0 - abs(x - cx) / 0.5)
+            col.data[i].color = (f, f, f, 1.0)
+
+
 if ONLY_SHOPHOUSE2:
     # テスト用：2階建て店舗兼住宅 1 棟だけ（商店街の配置 layout() は使わない）
     rows = [{'x0': -2.5, 'z0': -10.0, 'w': 5.0, 'd': 10.0, 'floors': 2, 'front': '+z'}]
@@ -494,10 +570,12 @@ else:
     rows = layout()
     for i, b in enumerate(rows):
         building(b, i)
+    weather_street()
 
     bpy.ops.object.select_all(action='SELECT')
     os.makedirs(OUT, exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'street_buildings.glb'), export_format='GLB', use_selection=False)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'street_buildings.glb'), export_format='GLB',
+                              use_selection=False, export_colors=True)
     with open(os.path.join(OUT, 'street_layout.json'), 'w', encoding='utf-8') as f:
         json.dump(rows, f, ensure_ascii=False, indent=1)
     print('exported', len(rows), 'buildings to', OUT)
