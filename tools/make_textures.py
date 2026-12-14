@@ -223,6 +223,164 @@ def shophouse_mortar_tints(base_im):
     return {k: to_image(soft * np.array(v)[None, None, :]) for k, v in tints.items()}
 
 
+# --- 道路・歩道の絵（規則的な斑点と目地を崩す）---
+# 周期のあるノイズ（FFT）を使い、絵の端がつながるようにする。
+# 既存の絵とは乱数を分けている（global rng を使わない）ので、既存の PNG の中身は変わらない。
+
+def periodic_noise(r, h, w, power=1.6):
+    """0..1 のノイズ。端がつながるので、タイルとして貼っても継ぎ目が出ない。"""
+    fy = np.fft.fftfreq(h)[:, None]
+    fx = np.fft.fftfreq(w)[None, :]
+    f = np.sqrt(fx ** 2 + fy ** 2)
+    f[0, 0] = 1.0
+    spec = (r.standard_normal((h, w)) + 1j * r.standard_normal((h, w))) / f ** power
+    spec[0, 0] = 0
+    n = np.real(np.fft.ifft2(spec))
+    n -= n.min()
+    return n / (n.max() + 1e-9)
+
+
+def blend(arr, mask, colour):
+    """mask（0..1）の所に colour を混ぜる。"""
+    arr[:] = arr * (1 - mask[..., None]) + np.asarray(colour, float)[None, None, :] * mask[..., None]
+
+
+def wander(r, x, y, length, step, bounds):
+    """曲がりながら進むひびの点列。bounds = (x0, x1, y0, y1) の中に収める。"""
+    x0, x1, y0, y1 = bounds
+    pts = [(x, y)]
+    ang = r.uniform(0, 2 * np.pi)
+    for _ in range(int(length / step)):
+        ang += r.normal(0, 0.35)
+        x = min(max(x + step * np.cos(ang), x0 + 20), x1 - 20)
+        y = min(max(y + step * np.sin(ang), y0 + 20), y1 - 20)
+        pts.append((x, y))
+    return pts
+
+
+def line_mask(size, polylines, width):
+    """点列を結んだ線の 0..1 の mask（size は (幅, 高さ)）。"""
+    img = Image.new('L', size, 0)
+    d = ImageDraw.Draw(img)
+    for pts in polylines:
+        d.line(pts, fill=255, width=width)
+    m = np.asarray(img.filter(ImageFilter.GaussianBlur(0.7))).astype(float) / 255
+    return np.clip(m * 1.6, 0, 1)
+
+
+def asphalt_road():
+    """車道の基本の絵（1024px）。暗い灰色に細かい骨材。斑点も継ぎ目も入れない。
+    貼るときは 16 × 1.8 回に繰り返す（1 枚は約 7.8 m × 5 m）。"""
+    r = np.random.default_rng(20260301)
+    S = 1024
+    m = periodic_noise(r, S, S, power=1.8)
+    arr = np.array([56, 59, 64], float)[None, None, :] * (0.88 + 0.22 * m[..., None])
+    arr += ((r.random((S, S)) - 0.5) * 26)[..., None]          # 細かい骨材のざらつき
+    n = int(S * S * 0.006)                                       # 明るい骨材の粒
+    ys, xs = r.integers(0, S, n), r.integers(0, S, n)
+    arr[ys, xs] += r.uniform(30, 70, n)[:, None]
+    n = int(S * S * 0.004)                                       # 暗い骨材の粒
+    ys, xs = r.integers(0, S, n), r.integers(0, S, n)
+    arr[ys, xs] -= r.uniform(20, 40, n)[:, None]
+    return to_image(arr)
+
+
+def road_patch():
+    """車道の上に重ねる透明な絵（2048 × 608 px = 31 m × 9.2 m、1 m = 66 px）。
+    補修の継ぎはぎ（形は不規則）、タイヤの通る筋（縦方向の帯）、細いひび。
+    基本の絵とは別の周期（31 m）で貼るので、同じ模様の繰り返しに見えにくい。"""
+    r = np.random.default_rng(20260302)
+    W, H = 2048, 608
+    PX = W / 31.0
+    yy, xx = np.mgrid[0:H, 0:W]
+    shape = periodic_noise(r, H, W, power=1.2)
+    rgb = np.empty((H, W, 3))
+    rgb[:] = (60, 62, 66)                  # 透明な所の色（縁の黒ずみを防ぐため、道の色）
+    a = np.zeros((H, W))
+
+    def put(alpha, colour):
+        better = alpha > a
+        rgb[better] = colour
+        a[better] = alpha[better]
+
+    for zf, sig, amt in ((0.3, 0.35, 0.2), (0.7, 0.4, 0.18)):   # タイヤの通る筋（車線の中）
+        dy = (yy - zf * H) / (sig * PX)
+        put(amt * np.exp(-dy ** 2 / 2) * np.clip(0.4 + 1.2 * shape, 0, 1), (38, 40, 44))
+    for _ in range(14):                                          # 補修の継ぎはぎ（縁をゆがめる）
+        rx = r.uniform(0.35, 1.4) * PX
+        ry = rx * r.uniform(0.45, 0.9)
+        cx = r.uniform(rx * 1.3, W - rx * 1.3)
+        cy = r.uniform(ry * 1.3, H - ry * 1.3)
+        dist = np.sqrt(((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2) + 0.4 * (shape - 0.5)
+        edge = np.clip((1 - dist) * 10, 0, 1)
+        if r.random() < 0.7:
+            put(edge * r.uniform(0.45, 0.6), (34, 36, 40))       # 黒いタールの継ぎ
+        else:
+            put(edge * r.uniform(0.3, 0.4), (98, 100, 104))      # 新しい舗装の継ぎ
+    cracks = [wander(r, r.uniform(30, W - 30), r.uniform(30, H - 30), r.uniform(0.3, 0.9) * PX, 6,
+                     (0, W, 0, H)) for _ in range(12)]
+    put(line_mask((W, H), cracks, 2) * 0.45, (40, 42, 46))
+    rgba = np.dstack([rgb, a * 255])
+    return Image.fromarray(np.clip(rgba, 0, 255).astype(np.uint8), 'RGBA')
+
+
+def paving_walk():
+    """歩道の舗装（1024 px = 4 m、50 cm 角 8 × 8 枚）。格子は残し、タイルごとの色のむら、
+    目地の蛇行と途切れ、ひび、磨耗の白っぽい所、ガムの黒いしみを入れる。"""
+    r = np.random.default_rng(20260303)
+    S = 1024
+    T = S // 8
+    yy, xx = np.mgrid[0:S, 0:S]
+    arr = np.zeros((S, S, 3))
+    for j in range(8):
+        for i in range(8):                                       # タイルごとに色を少しずらす
+            t = r.uniform(-14, 12)
+            warm = r.uniform(-5, 6)
+            arr[j * T:(j + 1) * T, i * T:(i + 1) * T] = (196 + t + warm, 192 + t, 182 + t - warm)
+    m = periodic_noise(r, S, S, power=1.6)
+    arr *= (0.9 + 0.18 * m)[..., None]
+    arr += ((r.random((S, S)) - 0.5) * 16)[..., None]
+    # 目地：波打つ線（周期 S で端がつながる）。区間ごとに途切れることがある
+    grout = (140, 135, 124)
+    t_ = np.arange(S) / S * 2 * np.pi
+    seg = np.arange(S) // T
+    for i in range(8):                                           # 縦目地
+        ph = r.uniform(0, 2 * np.pi)
+        off = np.round(2.0 * np.sin(3 * t_ + ph) + np.sin(7 * t_ + 2 * ph)).astype(int)
+        keep = np.array([r.random() > 0.12 for _ in range(8)])[seg]
+        rows = np.arange(S)[keep]
+        for k in (-1, 0, 1):
+            cols = (i * T + off[keep] + k) % S
+            arr[rows, cols] = grout
+    for j in range(8):                                           # 横目地
+        ph = r.uniform(0, 2 * np.pi)
+        off = np.round(2.0 * np.sin(3 * t_ + ph) + np.sin(7 * t_ + 2 * ph)).astype(int)
+        keep = np.array([r.random() > 0.12 for _ in range(8)])[seg]
+        cols = np.arange(S)[keep]
+        for k in (-1, 0, 1):
+            rows = (j * T + off[keep] + k) % S
+            arr[rows, cols] = grout
+    for _ in range(9):                                           # 磨耗の白っぽい所
+        cx, cy = r.uniform(60, S - 60, 2)
+        rad = r.uniform(18, 50)
+        d = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2) / rad
+        blend(arr, np.clip(1 - d, 0, 1) ** 1.5 * 0.22, (226, 222, 212))
+    cracks = [wander(r, r.uniform(40, S - 40), r.uniform(40, S - 40), r.uniform(60, 260), 5,
+                     (0, S, 0, S)) for _ in range(7)]
+    blend(arr, line_mask((S, S), cracks, 2) * 0.75, (112, 106, 98))
+    for _ in range(8):                                           # ガムのしみ（黒く、縁がふぞろい）
+        cx, cy = r.uniform(60, S - 60, 2)
+        rad = r.uniform(12, 30)
+        ang = np.linspace(0, 2 * np.pi, 11)[:-1]
+        rr = rad * r.uniform(0.7, 1.2, 10)
+        poly = [(cx + rr[k] * np.cos(ang[k]), cy + rr[k] * np.sin(ang[k])) for k in range(10)]
+        img = Image.new('L', (S, S), 0)
+        ImageDraw.Draw(img).polygon(poly, fill=255)
+        mk = np.asarray(img.filter(ImageFilter.GaussianBlur(1.5))).astype(float) / 255
+        blend(arr, mk * r.uniform(0.7, 0.9), (52, 52, 56))
+    return to_image(arr)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for name, make in [('asphalt', asphalt), ('paving', paving), ('tactile', tactile),
@@ -235,6 +393,10 @@ def main():
     for key, im in shophouse_mortar_tints(shophouse_mortar()).items():
         path = os.path.join(OUT, 'shophouse_mortar_%s.png' % key)
         im.save(path, optimize=True)
+        print('wrote', path)
+    for name, make in [('asphalt_road', asphalt_road), ('road_patch', road_patch), ('paving_walk', paving_walk)]:
+        path = os.path.join(OUT, name + '.png')
+        make().save(path, optimize=True)
         print('wrote', path)
 
 
