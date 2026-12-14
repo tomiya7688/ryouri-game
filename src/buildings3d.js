@@ -15,20 +15,59 @@ const hex = rgb => `#${rgb.map(v => Math.round(v * 255).toString(16).padStart(2,
 // 1 階の高さ（build_street.py の GROUND と同じ）
 const GROUND = 3.1;
 
+// 看板に書く店名の候補。重複しない固定の一覧（店ごとに、この中から1つを決める）
+const SHOP_NAMES = [
+  '山田商店', '松永屋', '花月', '大黒屋', '吉野堂', '福田屋', '三河屋', '中村商店',
+  '丸山堂', '桜井屋', '文化堂', '竹内屋', '小松屋', '佐藤商店', '田中屋', '岡田堂',
+  '森本屋', '石井商店', '村上屋', '高橋堂', '藤原屋', '清水商店', '大和屋', '原田堂',
+  '池田屋', '橋本商店', '西村屋', '山口堂', '青木屋', '阿部商店', '木下屋', '近藤堂',
+  '斉藤屋', '井上商店', '小川屋', '林堂', '大野屋', '遠藤商店', '永井堂',
+];
+
+// 決まった種（seed）から並びを作る（mulberry32）。同じ入力なら毎回同じ並びになる
+function seededOrder(n, seed) {
+  let s = seed >>> 0;
+  const rnd = () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const a = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const NAME_ORDER = seededOrder(SHOP_NAMES.length, 20240611);
+
+// 店 i の看板の文字。並びの先頭から順に取るので、街の中で同じ名前は出ない（店が候補数以下の間）
+function shopName(i) {
+  return SHOP_NAMES[NAME_ORDER[i % SHOP_NAMES.length]];
+}
+
+// layout の看板色を、くすんだ灰褐色へ 25% 寄せる（色相は残す。彩度だけ落とす）
+const WEATHER = [0.40, 0.36, 0.32];
+function weathered(rgb) {
+  return rgb.map((v, k) => v * 0.75 + WEATHER[k] * 0.25);
+}
+
 // 看板の文字（白抜き）の板。fascia は x0+0.15..x0+w-0.15、高さ GROUND+0.1..GROUND+0.7
-function signPlane(b) {
+function signPlane(b, i) {
   const ground = GROUND;
   const c = document.createElement('canvas');
   c.width = 512; c.height = 96;
   const g = c.getContext('2d');
-  g.fillStyle = hex(b.signColor);
+  g.fillStyle = hex(weathered(b.signColor));
   g.fillRect(0, 0, c.width, c.height);
   g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 4;
   g.strokeRect(6, 6, c.width - 12, c.height - 12);
   g.fillStyle = '#ffffff';
   g.font = 'bold 60px "Noto Sans JP", "Hiragino Sans", sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(b.sign, c.width / 2, c.height / 2 + 4);
+  g.fillText(shopName(i), c.width / 2, c.height / 2 + 4);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -51,7 +90,7 @@ export function loadStreetBuildings(world) {
       if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
     });
     world.scene.add(gltf.scene);
-    for (const b of layout) world.scene.add(signPlane(b));
+    layout.forEach((b, i) => world.scene.add(signPlane(b, i)));
   }, undefined, err => console.error('建物の読み込みに失敗', err));
 }
 
