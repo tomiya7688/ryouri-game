@@ -45,8 +45,49 @@ def mat(name, color, rough=0.8, metal=0.0, image=None, scale=(1, 1)):
     return m
 
 
+def glass_mat():
+    """ガラス：平らな薄い青緑の色（Base Color は GLB に書き出される）、Alpha 0.3 で奥が透ける、粗さ 0.05 で反射が見える。"""
+    m = bpy.data.materials.new('glass')
+    m.use_nodes = True
+    b = m.node_tree.nodes['Principled BSDF']
+    b.inputs['Base Color'].default_value = (0.55, 0.66, 0.70, 1)
+    b.inputs['Roughness'].default_value = 0.05
+    b.inputs['Metallic'].default_value = 0.0
+    b.inputs['IOR'].default_value = 1.45
+    b.inputs['Alpha'].default_value = 0.3
+    m.blend_method = 'BLEND'
+    return m
+
+
+def prism_x(x0, x1, profile, material, name='part'):
+    """(z, y) の凸多角形を x 方向に押し出した板。傾いた庇の布、垂れ（valance）に使う。"""
+    n = len(profile)
+    verts = [(x, -z, y) for x in (x0, x1) for (z, y) in profile]
+    faces = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, n + j, n + i))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(me); bm.free()
+    me.materials.append(material)
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
+def slats(x0, x1, y0, y1, z, s, pitch, material, name):
+    """面（z の位置、s は向き）に横すじ（薄い箱）を並べて、ローラーシャッターの板を表す。"""
+    y = y0 + pitch
+    while y < y1 - 0.02:
+        box(x0, x1, y, y + 0.02, z, z + s * 0.015, material, name)
+        y += pitch
+
+
 MATS = {
-    'glass': mat('glass', (0.12, 0.17, 0.22), 0.08, 0.4),
+    'glass': glass_mat(),
     'frame': mat('frame', (0.88, 0.86, 0.82), 0.6),
     'wood': mat('wood', (0.33, 0.24, 0.16), 0.85),
     'roof': mat('roof', (0.42, 0.44, 0.46), 0.8, image='shophouse_roof.png', scale=(1, 1)),   # 1 m = 1 枚（UV は m 単位）
@@ -123,27 +164,35 @@ def window(idx, wx0, wx1, y0, y1, zf, s):
     box(wx0 - 0.05, wx1 + 0.05, y0 - 0.06, y0, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
     box(wx0 - 0.05, wx0, y0, y1, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
     box(wx1, wx1 + 0.05, y0, y1, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
+    # 壁は中まで詰まった箱なので、ガラスは壁面の前（+0.012 m）に置き、その裏に暗い室内の板を置く
+    dark = cmat('win_dark', (0.05, 0.05, 0.06), 0.95)
     if kind in ('alu', 'alu_curtain'):
-        # 引き違いのガラス 2 枚（中央にレール）
+        # 引き違いのガラス 2 枚（中央にレール）、裏は暗い室内
         mid = (wx0 + wx1) / 2
-        box(wx0, mid - 0.02, y0, y1, zf - s * 0.02, zf - s * 0.035, MATS['glass'], f'b{idx}_glassL')
-        box(mid + 0.02, wx1, y0, y1, zf - s * 0.02, zf - s * 0.035, MATS['glass'], f'b{idx}_glassR')
+        box(wx0, wx1, y0, y1, zf + s * 0.002, zf + s * 0.01, dark, f'b{idx}_interior')
+        box(wx0, mid - 0.02, y0, y1, zf + s * 0.012, zf + s * 0.024, MATS['glass'], f'b{idx}_glassL')
+        box(mid + 0.02, wx1, y0, y1, zf + s * 0.012, zf + s * 0.024, MATS['glass'], f'b{idx}_glassR')
         box(mid - 0.02, mid + 0.02, y0, y1, zf - s * 0.01, zf + s * 0.03, frame, f'b{idx}_rail')
         if kind == 'alu_curtain':
             # 片側に寄せたカーテン（窓の外側、ガラスの手前）
             cc = cmat(f'curt{random.randrange(4)}', random.choice(CURTAIN), 0.95)
             box(wx0 - 0.02, wx0 + 0.2, y0 - 0.1, y1 + 0.05, zf + s * 0.0, zf + s * 0.05, cc, f'b{idx}_curtain')
     elif kind == 'closed':
-        # 雨戸を閉めた状態：窓いっぱいの板と、上の戸袋
+        # 雨戸を閉めた状態：窓いっぱいの横すじの板（スラット）と、上の戸袋（同じ横すじ）
         sh = cmat(f'shut{idx}', random.choice(SHUTTER), 0.7)
         box(wx0, wx1, y0, y1, zf + s * 0.0, zf + s * 0.05, sh, f'b{idx}_shutter')
+        slats(wx0, wx1, y0, y1, zf + s * 0.05, s, 0.14, sh, f'b{idx}_shutterslat')
         box(wx0 - 0.05, wx1 + 0.05, y1 + 0.06, y1 + 0.2, zf, zf + s * 0.12, sh, f'b{idx}_shutterbox')
+        slats(wx0 - 0.05, wx1 + 0.05, y1 + 0.06, y1 + 0.2, zf + s * 0.12, s, 0.07, sh, f'b{idx}_boxslat')
     else:
-        # 雨戸を開けた状態：ガラスが見え、戸が両脇に畳まれている
-        box(wx0, wx1, y0, y1, zf - s * 0.02, zf - s * 0.035, MATS['glass'], f'b{idx}_glass')
+        # 雨戸を開けた状態：ガラスが見え、戸が両脇に畳まれている（横すじ付き）
+        box(wx0, wx1, y0, y1, zf + s * 0.002, zf + s * 0.01, dark, f'b{idx}_interior')
+        box(wx0, wx1, y0, y1, zf + s * 0.012, zf + s * 0.024, MATS['glass'], f'b{idx}_glass')
         sh = cmat(f'shut{idx}', random.choice(SHUTTER), 0.7)
         box(wx0 - 0.34, wx0 - 0.06, y0, y1, zf + s * 0.0, zf + s * 0.05, sh, f'b{idx}_shutterL')
         box(wx1 + 0.06, wx1 + 0.34, y0, y1, zf + s * 0.0, zf + s * 0.05, sh, f'b{idx}_shutterR')
+        slats(wx0 - 0.34, wx0 - 0.06, y0, y1, zf + s * 0.05, s, 0.14, sh, f'b{idx}_slatL')
+        slats(wx1 + 0.06, wx1 + 0.34, y0, y1, zf + s * 0.05, s, 0.14, sh, f'b{idx}_slatR')
     # 窓台（壁から出る）
     box(wx0 - 0.12, wx1 + 0.12, y0 - 0.1, y0 - 0.02, zf + s * 0.04, zf + s * 0.2, MATS['frame'], f'b{idx}_sill')
 
@@ -180,25 +229,65 @@ def building(b, idx):
     metal_m = MATS['metal']
     # 1階：看板帯（壁面に付く）、庇、奥の店先（木の枠・ガラス戸・暖簾）
     box(x0 + 0.15, x0 + w - 0.15, GROUND + 0.1, GROUND + 0.7, zf + s * 0.05, zf + s * 0.30, sm, f'b{idx}_fascia')
-    box(x0 + 0.05, x0 + w - 0.05, GROUND - 0.12, GROUND + 0.02, zf + s * 0.0, zf + s * 0.85, am, f'b{idx}_awning')
+    # 庇：上の鉄の横棒（濃い灰色）、壁から斜めに出る布（傾き）、前の端の垂れ（valance）
+    steel_dark = cmat('steel_dark', (0.24, 0.26, 0.28), 0.5, 0.6)
+    ax0, ax1 = x0 + 0.05, x0 + w - 0.05
+    box(ax0, ax1, 3.04, 3.12, zf, zf + s * 0.07, steel_dark, f'b{idx}_awntop')
+    prism_x(ax0, ax1, [(zf, 3.04), (zf + s * 0.85, 2.62), (zf + s * 0.85, 2.59), (zf, 3.01)], am, f'b{idx}_awning')
+    prism_x(ax0, ax1, [(zf + s * 0.85, 2.62), (zf + s * 0.87, 2.62), (zf + s * 0.87, 2.45), (zf + s * 0.85, 2.45)],
+            am, f'b{idx}_valance')
     inner = w - 2 * pw
     door_w = inner * random.uniform(0.5, 0.8)
     dx0 = x0 + pw + (inner - door_w) * random.uniform(0.0, 1.0)
     fw = 0.07
     wood = MATS['wood']
-    box(dx0, dx0 + door_w, 0.98, GROUND - 0.5, zb + s * 0.02, zb + s * 0.04, MATS['glass'], f'b{idx}_shopglass')
-    box(dx0 - fw, dx0 + door_w + fw, 0.9, 0.98, zb, zb + s * 0.08, wood, f'b{idx}_sillwood')
-    box(dx0 - fw, dx0 + door_w + fw, GROUND - 0.57, GROUND - 0.5, zb, zb + s * 0.08, wood, f'b{idx}_headwood')
-    box(dx0 - fw, dx0, 0.98, GROUND - 0.5, zb, zb + s * 0.08, wood, f'b{idx}_postL')
-    box(dx0 + door_w, dx0 + door_w + fw, 0.98, GROUND - 0.5, zb, zb + s * 0.08, wood, f'b{idx}_postR')
+    # 店先：ガラスは奥まりの前寄り（zb から 0.36 m）。裏の室内は暗い箱（枠から 0.3 m 内側）と棚（薄い箱、暖色）と商品（小さい箱）
+    gz = zb + s * 0.36
+    dark = cmat('shop_dark', (0.05, 0.05, 0.06), 0.95)
+    box(dx0 + 0.3, dx0 + door_w - 0.3, 1.28, 2.30, zb + s * 0.02, zb + s * 0.30, dark, f'b{idx}_interior')
+    warm = [(0.78, 0.46, 0.24), (0.62, 0.36, 0.22), (0.82, 0.70, 0.46), (0.55, 0.30, 0.18), (0.74, 0.58, 0.34)]
+    for yb in (1.50, 1.86, 2.20):
+        box(dx0 + 0.3, dx0 + door_w - 0.3, yb, yb + 0.025, zb + s * 0.05, zb + s * 0.22,
+            cmat(f'shelf{random.randrange(5)}', random.choice(warm), 0.7), f'b{idx}_shelf')
+        cx = dx0 + 0.36
+        while True:
+            pw2 = random.uniform(0.14, 0.26); ph = random.uniform(0.12, 0.26)
+            if cx + pw2 > dx0 + door_w - 0.36:
+                break
+            box(cx, cx + pw2, yb + 0.025, yb + 0.025 + ph, zb + s * 0.07, zb + s * 0.16,
+                cmat(f'prod{random.randrange(5)}', random.choice(warm), 0.6), f'b{idx}_product')
+            cx += pw2 + random.uniform(0.06, 0.2)
+    box(dx0, dx0 + door_w, 0.98, GROUND - 0.5, gz, gz + s * 0.02, MATS['glass'], f'b{idx}_shopglass')
+    box(dx0 - fw, dx0 + door_w + fw, 0.9, 0.98, gz - s * 0.03, zf, wood, f'b{idx}_sillwood')
+    box(dx0 - fw, dx0 + door_w + fw, GROUND - 0.57, GROUND - 0.5, gz - s * 0.03, zf, wood, f'b{idx}_headwood')
+    box(dx0 - fw, dx0, 0.98, GROUND - 0.5, gz - s * 0.03, zf, wood, f'b{idx}_postL')
+    box(dx0 + door_w, dx0 + door_w + fw, 0.98, GROUND - 0.5, gz - s * 0.03, zf, wood, f'b{idx}_postR')
     if random.random() < 0.5:
-        # 暖簾（店の入口の布）
-        box(dx0 + 0.08, dx0 + door_w - 0.08, GROUND - 1.0, GROUND - 0.6, zb + s * 0.1, zb + s * 0.13, am, f'b{idx}_noren')
-    # 突き出し看板（壁から道に向かって出る板）：バルコニーの無い店に付ける
+        # 暖簾（店の入口の布）：ガラスの前に垂れる
+        box(dx0 + 0.08, dx0 + door_w - 0.08, GROUND - 1.0, GROUND - 0.6, gz + s * 0.03, zf, am, f'b{idx}_noren')
+    # ローラーシャッターの戸袋：扉の上（枠の上から庇の下まで）。前面に横すじ（薄い箱）を並べる
+    shutter_m = cmat('shop_shutter', (0.50, 0.52, 0.54), 0.5, 0.5)
+    sx0, sx1 = dx0 - fw, dx0 + door_w + fw
+    box(sx0, sx1, 2.62, 2.94, zb + s * 0.10, zf, shutter_m, f'b{idx}_rollerbox')
+    slats(sx0 + 0.02, sx1 - 0.02, 2.62, 2.94, zf, s, 0.07, cmat('shop_slat', (0.40, 0.42, 0.44), 0.5, 0.5), f'b{idx}_rollerslat')
+    # 突き出し看板：枠（濃い色）、看板の面、文字を書く白い板、壁の取り付け板と腕（上と下）
     if not balcony and random.random() < 0.6:
         bx = x0 + random.uniform(0.2, w - 0.7)
-        box(bx, bx + 0.55, GROUND + 1.0, GROUND + 1.75, zf + s * 0.05, zf + s * 0.85, sm, f'b{idx}_blade')
-        box(bx + 0.27, bx + 0.31, GROUND + 0.6, GROUND + 1.0, zf + s * 0.05, zf + s * 0.08, MATS['frame'], f'b{idx}_bracket')
+        bt, bb = GROUND + 1.75, GROUND + 1.0          # 看板の上端と下端
+        zs0, zs1 = zf + s * 0.04, zf + s * 0.66       # 壁から道へ出る幅
+        tr = cmat('blade_trim', (0.12, 0.10, 0.09), 0.6)
+        cream = cmat('blade_cream', (0.85, 0.82, 0.74), 0.7)
+        bt_w = 0.08                                   # 看板の厚み
+        box(bx, bx + bt_w, bt - 0.06, bt, zs0, zs1, tr, f'b{idx}_bladeTop')
+        box(bx, bx + bt_w, bb, bb + 0.06, zs0, zs1, tr, f'b{idx}_bladeBottom')
+        box(bx, bx + bt_w, bb + 0.06, bt - 0.06, zs0, zs0 + 0.06, tr, f'b{idx}_bladeFront')
+        box(bx, bx + bt_w, bb + 0.06, bt - 0.06, zs1 - 0.06, zs1, tr, f'b{idx}_bladeBack')
+        box(bx + 0.02, bx + 0.06, bb + 0.06, bt - 0.06, zs0 + 0.06, zs1 - 0.06, sm, f'b{idx}_bladeFace')
+        box(bx + 0.058, bx + 0.068, bb + 0.18, bt - 0.18, zs0 + 0.14, zs1 - 0.14, cream, f'b{idx}_bladeTextA')
+        box(bx + 0.012, bx + 0.022, bb + 0.18, bt - 0.18, zs0 + 0.14, zs1 - 0.14, cream, f'b{idx}_bladeTextB')
+        box(bx + 0.03, bx + 0.05, bt + 0.02, bt + 0.05, zf, zs1 - 0.1, tr, f'b{idx}_bladeArmTop')
+        box(bx + 0.03, bx + 0.05, bb - 0.05, bb - 0.02, zf, zs1 - 0.1, tr, f'b{idx}_bladeArmBottom')
+        box(bx, bx + bt_w, bb + 0.1, bt - 0.1, zf, zf + s * 0.04, tr, f'b{idx}_bladePlate')
     # 2階以上：窓（枠を壁から出し、ガラスは 2 cm 奥へ）。下から 2 階の窓台の高さに合わせる
     cols = max(1, round(w / 1.9)); cw = w / cols
     for k in range(1, floors):
@@ -323,22 +412,8 @@ def s2_wall(name, base):
 
 
 def s2_glass():
-    """ガラス：暗い青緑の透過色に、フレネル（斜めから見るほど強くなる）で空の反射を重ねる。"""
-    m = s2_mat('s2_glass')
-    nt = m.node_tree; nd = nt.nodes; ln = nt.links
-    bsdf = nd['Principled BSDF']
-    bsdf.inputs['Base Color'].default_value = (0.03, 0.05, 0.06, 1)
-    bsdf.inputs['Roughness'].default_value = 0.05
-    glos = nd.new('ShaderNodeBsdfGlossy')
-    glos.inputs['Color'].default_value = (0.55, 0.66, 0.72, 1)
-    glos.inputs['Roughness'].default_value = 0.05
-    fr = nd.new('ShaderNodeFresnel'); fr.inputs['IOR'].default_value = 1.5
-    mix = nd.new('ShaderNodeMixShader')
-    ln.new(fr.outputs['Fac'], mix.inputs['Fac'])
-    ln.new(bsdf.outputs['BSDF'], mix.inputs[1])
-    ln.new(glos.outputs['BSDF'], mix.inputs[2])
-    ln.new(mix.outputs['Shader'], nd['Material Output'].inputs['Surface'])
-    return m
+    """ガラス：商店街と同じ glass 材質（Base Color と Alpha が GLB に出る）。以前の黒いノード式は書き出されず、暗い箱になっていた。"""
+    return MATS['glass']
 
 
 def s2_canvas(name, base):

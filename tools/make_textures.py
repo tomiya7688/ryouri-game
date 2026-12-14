@@ -211,11 +211,16 @@ def street_gravel():
 
 
 def shophouse_mortar_tints(base_im):
-    """モルタルの色違い 2 種（商店街の壁の色のばらつき）。元の絵に色を掛けるだけ。
-    warm は黄土寄り、grey は青みのグレー。建物ごとに 3 種のどれかを使う（GLB の画像は 3 枚まで）。"""
-    arr = np.asarray(base_im).astype(float)
-    tints = {'warm': (1.04, 0.96, 0.84), 'grey': (0.86, 0.90, 0.96)}
-    return {k: to_image(arr * np.array(v)[None, None, :]) for k, v in tints.items()}
+    """モルタルの色違い 2 種（商店街の壁の色のばらつき）。建物ごとに 3 種のどれかを使う（GLB の画像は 3 枚まで）。
+    元の絵の縦すじ（流れ汚れ）は、ぼかした明るさからの差を 0.3 倍にして弱める。
+    これで「板や段ボール」に見える縦の筋が消え、塗装したモルタルの一様な面に近づく。
+    warm は薄いクリーム寄り、grey は青みのグレー。"""
+    base = base_im.convert('RGB')
+    arr = np.asarray(base).astype(float)
+    low = np.asarray(base.filter(ImageFilter.GaussianBlur(24))).astype(float)
+    soft = low + (arr - low) * 0.3                           # 細かいすじとむらを 3 割に
+    tints = {'warm': (1.02, 0.98, 0.92), 'grey': (0.86, 0.90, 0.96)}
+    return {k: to_image(soft * np.array(v)[None, None, :]) for k, v in tints.items()}
 
 
 def main():
