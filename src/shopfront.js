@@ -1,8 +1,8 @@
 // player's restaurant (一膳食堂) exterior: a 2-storey 食堂兼住宅 with its own character.
 // Ground floor: wood posts and a wood band, a lattice display window on the left, a small
 // lattice window on the right, a noren-hung entrance, a dark-wood hanging sign, a lantern and
-// a pavement A-board with today's menu. Upper floor: plaster with two shuttered windows and a
-// small balcony rail. Roof: tiled eave with a dark wood fascia. Awning: muted fabric with a steel bar.
+// a pavement A-board with today's menu. Upper floor: plaster with a tall shuttered sash window (left),
+// a wide low window with a short rail (right), and a small balcony in the middle. Roof: tiled eave with a dark wood fascia. Awning: muted fabric with a steel bar.
 // Visual only: nothing here adds to world.colliders, so the entrance stays walkable.
 // Front face of the shop is z = -4 (street side is +z). The menu board position is kept as before.
 import * as THREE from 'three';
@@ -130,6 +130,17 @@ function awningTex() {
   });
 }
 
+// 額の中の札（生成りの地に、濃い茶の文字「家庭の味」）
+function plaqueTex() {
+  return canvasTex(512, 122, (g, w, h) => {
+    g.fillStyle = '#e9dfc4'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#8f7a55'; g.lineWidth = 5; g.strokeRect(8, 8, w - 16, h - 16);
+    g.fillStyle = '#3a2a1c'; g.font = 'bold 84px "Noto Sans JP", "Hiragino Sans", serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('家庭の味', w / 2, h / 2 + 4);
+  });
+}
+
 export function buildShopExterior(world) {
   const s = world.scene;
   const plasterMat = new THREE.MeshStandardMaterial({ map: plaster([2, 2]), color: 0xefe6d2, roughness: 0.9 });
@@ -159,15 +170,28 @@ export function buildShopExterior(world) {
   box(s, -6.6, 6.6, 6.05, 6.22, -3.25, -3.0, woodMat);
   box(s, -6.6, 6.6, 6.22, 6.3, -3.32, -2.95, roofMat);
 
-  // 2階の窓（枠・ガラス・窓台）
-  for (const cx of [-3.4, 3.4]) {
-    const w = 1.5, y0 = 3.9, y1 = 5.1;
+  // 2階の窓（左右で形を変える）
+  // 左：背の高い縦長の上げ下げ窓。横桟で上下二段。雨戸は左の一枚だけ開け、右は壁のまま
+  {
+    const cx = -3.4, w = 1.2, y0 = 3.72, y1 = 5.45;
     box(s, cx - w / 2 - 0.08, cx + w / 2 + 0.08, y0 - 0.08, y1 + 0.08, -4.0, -3.92, frameMat);
     box(s, cx - w / 2, cx + w / 2, y0, y1, -3.92, -3.88, winGlassMat);
+    box(s, cx - w / 2, cx + w / 2, 4.55, 4.6, -3.9, -3.86, frameMat);          // 上下の桟
     box(s, cx - w / 2 - 0.15, cx + w / 2 + 0.15, y0 - 0.14, y0 - 0.06, -4.0, -3.7, frameMat);
-    // 雨戸（窓の両側に開けた状態）。幅 0.55、壁から 0.07
-    box(s, cx - w / 2 - 0.08 - 0.55, cx - w / 2 - 0.08, 3.85, 5.15, -4.0, -3.93, shutterMat);
-    box(s, cx + w / 2 + 0.08, cx + w / 2 + 0.08 + 0.55, 3.85, 5.15, -4.0, -3.93, shutterMat);
+    box(s, cx - w / 2 - 0.08 - 0.55, cx - w / 2 - 0.08, 3.68, 5.5, -4.0, -3.93, shutterMat);
+  }
+  // 右：幅の広い低い窓（縦の桟で二枚）。前に短い手すりの小さなバルコニー（中央のより短い）
+  {
+    const cx = 3.4, w = 2.2, y0 = 4.2, y1 = 4.95;
+    box(s, cx - w / 2 - 0.08, cx + w / 2 + 0.08, y0 - 0.08, y1 + 0.08, -4.0, -3.92, frameMat);
+    box(s, cx - w / 2, cx + w / 2, y0, y1, -3.92, -3.88, winGlassMat);
+    box(s, cx - 0.025, cx + 0.025, y0, y1, -3.9, -3.86, frameMat);             // 縦桟
+    box(s, cx - w / 2 - 0.15, cx + w / 2 + 0.15, y0 - 0.14, y0 - 0.06, -4.0, -3.7, frameMat);
+    // 短い手すり：床板、端と中央の支柱、上の横木（幅 2.0、中央のバルコニーは幅 3.0）
+    const rx0 = cx - 1.0, rx1 = cx + 1.0;
+    box(s, rx0, rx1, 3.95, 4.02, -4.0, -3.45, woodLightMat);
+    for (const x of [rx0, cx, rx1 - 0.03]) box(s, x, x + 0.03, 4.02, 4.3, -3.5, -3.45, woodMat, false);
+    box(s, rx0, rx1, 4.26, 4.29, -3.5, -3.45, woodMat, false);
   }
 
   // 2階の中央の小さなバルコニー（床・手すり）。手すりは店の前に出る
@@ -216,7 +240,10 @@ export function buildShopExterior(world) {
   // 格子の上の漆喰の帯（左の窓の上は濃い赤茶の塗り帯、右の窓の上は額縁の札）。文字はなし
   box(s, -5.4, -1.6, 2.36, 2.5, -4.0, -3.95, new THREE.MeshStandardMaterial({ color: 0x5a2c20, roughness: 0.8 }), false);
   box(s, 3.66, 5.34, 2.34, 2.78, -3.99, -3.94, frameMat, false);           // 額縁
-  box(s, 3.74, 5.26, 2.38, 2.74, -3.94, -3.92, new THREE.MeshStandardMaterial({ color: 0xe9dfc4, roughness: 0.9 }), false);
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.36),           // 額の中の札（文字つき）
+    new THREE.MeshStandardMaterial({ map: plaqueTex(), roughness: 0.9 }));
+  plaque.position.set(4.5, 2.56, -3.915);
+  s.add(plaque);
 
   // 庇（布。くすんだ緑の灰色）。壁の上端から道側へ下がる。鉄の上の棒と前の棒
   const awningLen = Math.hypot(0.33, 0.9);
