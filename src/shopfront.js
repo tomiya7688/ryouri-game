@@ -282,3 +282,58 @@ export function buildShopExterior(world) {
   front.castShadow = back.castShadow = true;
   s.add(front, back);
 }
+
+// 店の横の面（道の奥から見える側）の1階。dir = -1 は左（x = -6.3）、+1 は右（x = 6.3）。
+// buildShop の block（当たり判定と内側の壁）は残し、その外側に重ねて見た目を作る。
+// 漆喰の下地、木の腰板と帯と角の板、雨戸（縦の板）、小さな格子窓、ガスメーター、2本目の雨樋。
+// 当たり判定には入れない（footprint と collider は変えない）。
+export function buildShopSide(world, dir) {
+  const s = world.scene;
+  const xFace = 6.3 * dir;
+  const X = off => xFace + dir * off;                         // 壁の外側へ off だけ出た x
+  const slab = (a, b, y0, y1, z0, z1, mat, shadow = true) =>
+    box(s, Math.min(X(a), X(b)), Math.max(X(a), X(b)), y0, y1, z0, z1, mat, shadow);
+
+  const plasterMat = new THREE.MeshStandardMaterial({ map: plaster([3, 1]), color: 0xefe6d2, roughness: 0.9 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: WOOD, roughness: 0.85 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: FRAME, roughness: 0.7 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: STEEL, roughness: 0.45, metalness: 0.7 });
+  const winGlassMat = new THREE.MeshStandardMaterial({ color: 0x2a3a48, roughness: 0.1, metalness: 0.4 });
+  const shutterMat = new THREE.MeshStandardMaterial({ map: shutterTex(), roughness: 0.85 });
+  const slatMat = new THREE.MeshStandardMaterial({ color: 0x3d2a1a, roughness: 0.9 });
+
+  // 下地（漆喰）と、角の木の板
+  slab(0, 0.03, 0, 3.0, -14, -4, plasterMat);
+  slab(0, 0.07, 0, 3.2, -4.12, -3.9, woodMat);
+  slab(0, 0.07, 0, 3.2, -14.1, -13.9, woodMat);
+  // 腰板と、2階との境の木の帯
+  slab(0.03, 0.07, 0, 0.45, -14, -4, woodMat);
+  slab(0.03, 0.07, 2.9, 3.2, -14, -4, woodMat);
+
+  // 雨戸（縦の板を並べた大きな一枚。枠は木）
+  const sz0 = -12.8, sz1 = -10.0, sy0 = 0.45, sy1 = 2.85;
+  slab(0.07, 0.09, sy0, sy1, sz0, sz1, shutterMat);
+  for (let z = sz0 + 0.2; z < sz1 - 0.1; z += 0.22) slab(0.09, 0.1, sy0 + 0.05, sy1 - 0.05, z - 0.01, z + 0.01, slatMat, false);
+  slab(0.07, 0.12, sy1, sy1 + 0.06, sz0 - 0.06, sz1 + 0.06, woodMat);
+  slab(0.07, 0.12, sy0 - 0.06, sy0, sz0 - 0.06, sz1 + 0.06, woodMat);
+  slab(0.07, 0.12, sy0, sy1, sz0 - 0.06, sz0, woodMat);
+  slab(0.07, 0.12, sy0, sy1, sz1, sz1 + 0.06, woodMat);
+  slab(0.07, 0.12, sy0, sy1, sz0 + 1.35, sz0 + 1.4, woodMat, false); // 戸の合わせ目
+
+  // 小さな格子窓（1階。上の窓の真下）
+  const wz0 = -8.4, wz1 = -7.0, wy0 = 1.1, wy1 = 2.2;
+  slab(0.07, 0.09, wy0, wy1, wz0, wz1, winGlassMat, false);
+  slab(0.07, 0.13, wy1, wy1 + 0.06, wz0 - 0.06, wz1 + 0.06, frameMat);
+  slab(0.07, 0.13, wy0 - 0.06, wy0, wz0 - 0.06, wz1 + 0.06, frameMat);
+  slab(0.07, 0.13, wy0, wy1, wz0 - 0.06, wz0, frameMat);
+  slab(0.07, 0.13, wy0, wy1, wz1, wz1 + 0.06, frameMat);
+  for (let z = wz0 + 0.45; z < wz1 - 0.1; z += 0.45) slab(0.09, 0.13, wy0, wy1, z - 0.02, z + 0.02, frameMat, false);
+  slab(0.09, 0.13, (wy0 + wy1) / 2 - 0.02, (wy0 + wy1) / 2 + 0.02, wz0, wz1, frameMat, false);
+
+  // ガスメーター（灰色の箱）と、下へ出るガス管
+  slab(0.07, 0.22, 0.75, 1.3, -6.2, -5.1, steelMat);
+  slab(0.07, 0.1, 0.25, 0.75, -5.7, -5.62, steelMat, false);
+
+  // 2本目の雨樋（奥の角。上の雨樋と同じ作り）
+  slab(0, 0.1, 0.45, 6.1, -13.55, -13.45, steelMat);
+}

@@ -6,7 +6,7 @@ import { buildCity } from './city.js';
 import { buildDistricts } from './districts.js';
 import { buildRural } from './rural.js';
 import { dressStreet } from './streetdress.js';
-import { buildShopExterior } from './shopfront.js';
+import { buildShopExterior, buildShopSide } from './shopfront.js';
 import { applyLook } from './look.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -181,6 +181,9 @@ export class World {
     this.block(-1, 1, 2.4, 3, -4.3, -4, wall, { collide: false }); // ドアの上
     // 店の外観（看板・暖簾・ガラス戸・屋根など）。店名は shopfront.js の signTex で変える
     buildShopExterior(this);
+    // 横の面の1階の見た目（当たり判定は上の block のまま。外側に重ねるだけ）
+    buildShopSide(this, -1);
+    buildShopSide(this, 1);
 
     // 厨房のカウンター
     this.block(-5.8, -3.0, 0, 1.0, -13.5, -7.5, 0x8c8c8c);
