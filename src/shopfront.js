@@ -199,18 +199,24 @@ export function buildShopExterior(world) {
   box(s, 1.0, 6.3, 0, 0.45, -4.0, -3.96, woodMat);
 
   // 格子窓（ガラス・枠・格子）。z は壁の前
-  const lattice = (x0, x1, y0, y1, z) => {
+  // sx, sy は格子の間隔（窓ごとに変える）
+  const lattice = (x0, x1, y0, y1, z, sx, sy) => {
     box(s, x0, x1, y0, y1, z - 0.02, z + 0.02, glassMat, false);
     const bw = 0.05, zb = 0.035;
     box(s, x0 - bw, x0, y0 - bw, y1 + bw, z - zb, z + zb, frameMat);
     box(s, x1, x1 + bw, y0 - bw, y1 + bw, z - zb, z + zb, frameMat);
     box(s, x0 - bw, x1 + bw, y0 - bw, y0, z - zb, z + zb, frameMat);
     box(s, x0 - bw, x1 + bw, y1, y1 + bw, z - zb, z + zb, frameMat);
-    for (let x = x0 + 0.35; x < x1 - 0.2; x += 0.35) box(s, x - 0.025, x + 0.025, y0, y1, z - zb, z + zb, frameMat, false);
-    for (let y = y0 + 0.45; y < y1 - 0.2; y += 0.45) box(s, x0, x1, y - 0.025, y + 0.025, z - zb, z + zb, frameMat, false);
+    for (let x = x0 + sx; x < x1 - 0.2; x += sx) box(s, x - 0.025, x + 0.025, y0, y1, z - zb, z + zb, frameMat, false);
+    for (let y = y0 + sy; y < y1 - 0.2; y += sy) box(s, x0, x1, y - 0.025, y + 0.025, z - zb, z + zb, frameMat, false);
   };
-  lattice(-5.6, -1.4, 0.45, 2.2, -3.955);   // 左：大きなショーウィンドウ
-  lattice(3.3, 5.7, 0.45, 2.2, -3.955);     // 右：小さめの格子窓
+  lattice(-5.6, -1.4, 0.45, 2.2, -3.955, 0.42, 0.5);    // 左：幅が広く背の高いショーウィンドウ
+  lattice(3.6, 5.4, 0.45, 1.8, -3.955, 0.3, 0.45);      // 右：幅の狭い、背の低い格子窓
+
+  // 格子の上の漆喰の帯（左の窓の上は濃い赤茶の塗り帯、右の窓の上は額縁の札）。文字はなし
+  box(s, -5.4, -1.6, 2.36, 2.5, -4.0, -3.95, new THREE.MeshStandardMaterial({ color: 0x5a2c20, roughness: 0.8 }), false);
+  box(s, 3.66, 5.34, 2.34, 2.78, -3.99, -3.94, frameMat, false);           // 額縁
+  box(s, 3.74, 5.26, 2.38, 2.74, -3.94, -3.92, new THREE.MeshStandardMaterial({ color: 0xe9dfc4, roughness: 0.9 }), false);
 
   // 庇（布。くすんだ緑の灰色）。壁の上端から道側へ下がる。鉄の上の棒と前の棒
   const awningLen = Math.hypot(0.33, 0.9);
@@ -285,7 +291,8 @@ export function buildShopExterior(world) {
 
 // 店の横の面（道の奥から見える側）の1階。dir = -1 は左（x = -6.3）、+1 は右（x = 6.3）。
 // buildShop の block（当たり判定と内側の壁）は残し、その外側に重ねて見た目を作る。
-// 漆喰の下地、木の腰板と帯と角の板、雨戸（縦の板）、小さな格子窓、ガスメーター、2本目の雨樋。
+// 漆喰の下地、木の腰板と帯と角の板、雨戸（縦の板）、小さな格子窓、低い灰色のガスメーター、2本目の雨樋。
+// 2階の面には、引き違いの格子窓・雨戸付きの小窓・雨樋の線・物干し竿を足す（面そのものは変えない）。
 // 当たり判定には入れない（footprint と collider は変えない）。
 export function buildShopSide(world, dir) {
   const s = world.scene;
@@ -330,9 +337,42 @@ export function buildShopSide(world, dir) {
   for (let z = wz0 + 0.45; z < wz1 - 0.1; z += 0.45) slab(0.09, 0.13, wy0, wy1, z - 0.02, z + 0.02, frameMat, false);
   slab(0.09, 0.13, (wy0 + wy1) / 2 - 0.02, (wy0 + wy1) / 2 + 0.02, wz0, wz1, frameMat, false);
 
-  // ガスメーター（灰色の箱）と、下へ出るガス管
-  slab(0.07, 0.22, 0.75, 1.3, -6.2, -5.1, steelMat);
-  slab(0.07, 0.1, 0.25, 0.75, -5.7, -5.62, steelMat, false);
+  // ガスメーター：低い位置の短い濃い灰色の箱。上は丸く、壁へ細い管が入る（看板に見えない大きさ）
+  const meterMat = new THREE.MeshStandardMaterial({ color: 0x4a4e52, roughness: 0.5, metalness: 0.6 });
+  slab(0.07, 0.17, 0.3, 0.6, -6.0, -5.6, meterMat);                 // 箱の本体
+  // 丸い天：壁と直角の円柱（軸は x 方向）。下半分は箱の中に隠れる
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.1, 16), meterMat);
+  top.rotation.z = Math.PI / 2;
+  top.position.set(xFace + dir * 0.12, 0.6, -5.8);
+  s.add(top);
+  slab(-0.03, 0.08, 0.44, 0.48, -5.84, -5.76, steelMat, false);      // 壁へ入る管（壁の中から箱まで）
+
+  // 2階の側面（漆喰の面の上に、大きさの違う窓を3つ、雨樋、小さな物干し）
+  // 窓A：引き違いの格子窓（大きい）。窓B：雨戸付きの小窓。既存の窓（z = -8）はそのまま
+  const az0 = -12.9, az1 = -11.0, ay0 = 3.95, ay1 = 5.25;
+  slab(0, 0.07, ay0 - 0.07, ay1 + 0.07, az0 - 0.07, az1 + 0.07, frameMat);
+  slab(0.07, 0.08, ay0, ay1, az0, az1, winGlassMat, false);
+  slab(0.08, 0.12, ay0, ay1, (az0 + az1) / 2 - 0.03, (az0 + az1) / 2 + 0.03, frameMat, false); // 引き違いの合わせ目
+  slab(0.08, 0.12, ay1 + 0.04, ay1 + 0.08, az0 - 0.1, az1 + 0.1, woodMat);                      // 上の敷居（レール）
+  for (let z = az0 + 0.45; z < az1 - 0.1; z += 0.45) slab(0.08, 0.11, ay0, ay1, z - 0.02, z + 0.02, frameMat, false);
+  for (let y = ay0 + 0.45; y < ay1 - 0.1; y += 0.45) slab(0.08, 0.11, y - 0.02, y + 0.02, az0, az1, frameMat, false);
+
+  const bz0 = -6.7, bz1 = -5.8, by0 = 4.25, by1 = 4.85;
+  slab(0, 0.06, by0 - 0.06, by1 + 0.06, bz0 - 0.06, bz1 + 0.06, frameMat);
+  slab(0.06, 0.07, by0, by1, bz0, bz1, winGlassMat, false);
+  slab(0.07, 0.1, by0 - 0.03, by1 + 0.03, bz0 - 0.02, bz0 + 0.42, shutterMat); // 雨戸（半分だけ閉じている）
+  for (let z = bz0 + 0.14; z < bz0 + 0.4; z += 0.14) slab(0.1, 0.11, by0, by1, z - 0.01, z + 0.01, slatMat, false);
+
+  // 雨樋の線（軒の下。上の角の縦の樋と繋がる）
+  slab(0, 0.1, 5.92, 6.02, -13.9, -4.1, steelMat);
+
+  // 物干し竿：壁から腕木で出した横棒と、そこに掛かる布二枚
+  const poleZ0 = -10.6, poleZ1 = -9.2;
+  slab(0.48, 0.52, 4.6, 4.64, poleZ0, poleZ1, woodMat);
+  slab(0, 0.5, 4.6, 4.64, poleZ0 - 0.02, poleZ0 + 0.02, steelMat, false);
+  slab(0, 0.5, 4.6, 4.64, poleZ1 - 0.02, poleZ1 + 0.02, steelMat, false);
+  slab(0.48, 0.49, 3.95, 4.56, -10.5, -10.1, new THREE.MeshStandardMaterial({ color: 0x5d6f86, roughness: 0.9 }), false);
+  slab(0.48, 0.49, 3.95, 4.56, -9.9, -9.5, new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.9 }), false);
 
   // 2本目の雨樋（奥の角。上の雨樋と同じ作り）
   slab(0, 0.1, 0.45, 6.1, -13.55, -13.45, steelMat);
