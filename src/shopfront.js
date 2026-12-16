@@ -1,13 +1,17 @@
-// player's restaurant (一膳食堂) exterior. Matches the shotengai style in tools/blender/build_street.py:
-// plaster upper floor with framed windows, tiled roof with eave, illuminated fascia sign,
-// striped awning, wooden kick band, noren at the entrance, glass shop front, and a menu board.
+// player's restaurant (一膳食堂) exterior: a 2-storey 食堂兼住宅 with its own character.
+// Ground floor: wood posts and a wood band, a lattice display window on the left, a small
+// lattice window on the right, a noren-hung entrance, a dark-wood hanging sign, a lantern and
+// a pavement A-board with today's menu. Upper floor: plaster with two shuttered windows and a
+// small balcony rail. Roof: tiled eave with a dark wood fascia. Awning: muted fabric with a steel bar.
 // Visual only: nothing here adds to world.colliders, so the entrance stays walkable.
-// Front face of the shop is z = -4 (street side is +z).
+// Front face of the shop is z = -4 (street side is +z). The menu board position is kept as before.
 import * as THREE from 'three';
 import { plaster, roofTile } from './textures.js';
 
 const WOOD = 0x553b29;
-const FRAME = 0xf0ece2;
+const WOOD_LIGHT = 0x8a6444;
+const FRAME = 0x2f2620;     // 格子や枠は濃い木（白い枠の店とずらす）
+const STEEL = 0x7d848b;
 
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas');
@@ -17,6 +21,12 @@ function canvasTex(w, h, draw) {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
+}
+
+// 決まった乱数（同じ入力で同じ模様になる）
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
 // 直方体（x0..x1, y0..y1, z0..z1）。当たり判定には入れない
@@ -32,15 +42,15 @@ function box(scene, x0, x1, y0, y1, z0, z1, mat, shadow = true) {
 // 暖簾（食 と 堂 を左右に分けて染める）
 function norenTex(char) {
   return canvasTex(256, 224, (g, w, h) => {
-    g.fillStyle = '#8e1b16'; g.fillRect(0, 0, w, h);
-    g.fillStyle = '#5e110d'; g.fillRect(0, h - 16, w, 16);   // 裾の濃い縁
-    g.fillStyle = '#fff8ec'; g.font = 'bold 150px "Noto Sans JP", "Hiragino Sans", serif';
+    g.fillStyle = '#7d2a22'; g.fillRect(0, 0, w, h);          // 少しくすんだ藍のような赤
+    g.fillStyle = '#4d1915'; g.fillRect(0, h - 16, w, 16);   // 裾の濃い縁
+    g.fillStyle = '#efe4cc'; g.font = 'bold 150px "Noto Sans JP", "Hiragino Sans", serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(char, w / 2, h / 2 - 8);
   });
 }
 
-// おしながき（黒板風の木の札）
+// おしながき（壁に掛かる黒板風の札。位置は変えない）
 function menuTex() {
   return canvasTex(340, 290, (g, w, h) => {
     g.fillStyle = '#2a2019'; g.fillRect(0, 0, w, h);
@@ -56,31 +66,82 @@ function menuTex() {
   });
 }
 
-// 一膳食堂の看板（光る帯。emissive で夜道でも明るく見える）
-function signTex() {
-  return canvasTex(768, 120, (g, w, h) => {
-    g.fillStyle = '#3a2212'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#d4aa5c'; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16);
-    g.fillStyle = '#f6e3a4'; g.font = 'bold 84px "Noto Sans JP", "Hiragino Sans", serif';
+// 置き看板（A 型の黒板）。本日の定食を書く
+function boardTex() {
+  return canvasTex(300, 456, (g, w, h) => {
+    g.fillStyle = '#1f2623'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#8f7a55'; g.lineWidth = 8; g.strokeRect(12, 12, w - 24, h - 24);
+    g.fillStyle = '#e9dfc4'; g.font = 'bold 44px "Noto Sans JP", "Hiragino Sans", sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('本日の定食', w / 2, 62);
+    g.fillStyle = '#d7cdb2'; g.font = 'bold 34px "Noto Sans JP", "Hiragino Sans", sans-serif';
+    g.textAlign = 'left';
+    ['日替り定食', '焼魚定食', '味噌汁・小鉢'].forEach((s, i) => {
+      g.fillText('・' + s, 40, 170 + i * 74);
+    });
+    g.fillStyle = '#8f7a55'; g.font = '26px "Noto Sans JP", "Hiragino Sans", sans-serif';
+    g.textAlign = 'center';
+    g.fillText('— 売切れ次第終了 —', w / 2, 410);
+  });
+}
+
+// 木の看板（横長の板に木目。文字は店名 一膳食堂）
+function hangingSignTex() {
+  return canvasTex(768, 132, (g, w, h) => {
+    const r = rng(7);
+    g.fillStyle = '#5b3c22'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 46; i++) {               // 木目の筋
+      const y = r() * h;
+      g.strokeStyle = r() < 0.5 ? 'rgba(40,24,12,0.35)' : 'rgba(150,110,70,0.25)';
+      g.lineWidth = 1 + r() * 2.5;
+      g.beginPath();
+      g.moveTo(0, y);
+      g.bezierCurveTo(w * 0.3, y + (r() - 0.5) * 10, w * 0.6, y + (r() - 0.5) * 10, w, y + (r() - 0.5) * 6);
+      g.stroke();
+    }
+    g.strokeStyle = '#2b1a0c'; g.lineWidth = 10; g.strokeRect(6, 6, w - 12, h - 12);
+    g.fillStyle = '#f0dca0'; g.font = 'bold 82px "Noto Sans JP", "Hiragino Sans", serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 4; g.shadowOffsetY = 3;
     g.fillText('一膳食堂', w / 2, h / 2 + 4);
+  });
+}
+
+// 雨戸（縦の板を横に並べた木）
+function shutterTex() {
+  return canvasTex(128, 256, (g, w, h) => {
+    g.fillStyle = '#6b4b30'; g.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 26) {
+      g.fillStyle = '#3d2a1a'; g.fillRect(0, y, w, 4);
+      g.fillStyle = 'rgba(200,160,110,0.18)'; g.fillRect(0, y + 5, w, 5);
+    }
+  });
+}
+
+// 布の庇（くすんだ緑の灰色。かすかに布目）
+function awningTex() {
+  return canvasTex(256, 128, (g, w, h) => {
+    const r = rng(3);
+    g.fillStyle = '#56604f'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 2) {
+      g.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.04)';
+      g.fillRect(x, 0, 1, h);
+    }
   });
 }
 
 export function buildShopExterior(world) {
   const s = world.scene;
-  const plasterMat = new THREE.MeshStandardMaterial({ map: plaster([2, 2]), color: 0xf6f1e4, roughness: 0.9 });
+  const plasterMat = new THREE.MeshStandardMaterial({ map: plaster([2, 2]), color: 0xefe6d2, roughness: 0.9 });
   const woodMat = new THREE.MeshStandardMaterial({ color: WOOD, roughness: 0.85 });
-  const frameMat = new THREE.MeshStandardMaterial({ color: FRAME, roughness: 0.6 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0xaed3e6, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1, depthWrite: false });
+  const woodLightMat = new THREE.MeshStandardMaterial({ color: WOOD_LIGHT, roughness: 0.8 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: FRAME, roughness: 0.7 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: STEEL, roughness: 0.45, metalness: 0.7 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0xaed3e6, transparent: true, opacity: 0.25, roughness: 0.05, metalness: 0.1, depthWrite: false });
   const winGlassMat = new THREE.MeshStandardMaterial({ color: 0x2a3a48, roughness: 0.1, metalness: 0.4 });
-  const roofMat = new THREE.MeshStandardMaterial({ map: roofTile([4, 4]), color: 0x8a8f94, roughness: 0.8, side: THREE.DoubleSide });
-  const awningMat = new THREE.MeshStandardMaterial({
-    map: canvasTex(256, 64, (g, w, h) => {
-      const n = 16, sw = w / n;
-      for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? '#f3ead8' : '#b32419'; g.fillRect(i * sw, 0, sw, h); }
-    }), roughness: 0.85,
-  });
+  const roofMat = new THREE.MeshStandardMaterial({ map: roofTile([4, 4]), color: 0x6f7478, roughness: 0.8, side: THREE.DoubleSide });
+  const shutterMat = new THREE.MeshStandardMaterial({ map: shutterTex(), roughness: 0.85 });
+  const awningMat = new THREE.MeshStandardMaterial({ map: awningTex(), roughness: 0.95, side: THREE.DoubleSide });
 
   // 2階：漆喰の壁（床の上の高さ 3.2〜6.2、店の前面と同じ面）
   box(s, -6.3, 6.3, 3.2, 6.2, -14, -4, plasterMat);
@@ -94,8 +155,9 @@ export function buildShopExterior(world) {
   roof.position.x = 6.4;
   roof.castShadow = true; roof.receiveShadow = true;
   s.add(roof);
-  // 軒先の板（目立つ軒）
-  box(s, -6.6, 6.6, 6.1, 6.25, -3.25, -3.0, roofMat);
+  // 軒先：濃い木の鼻隠し（こけら板）と、その上の瓦の一段
+  box(s, -6.6, 6.6, 6.05, 6.22, -3.25, -3.0, woodMat);
+  box(s, -6.6, 6.6, 6.22, 6.3, -3.32, -2.95, roofMat);
 
   // 2階の窓（枠・ガラス・窓台）
   for (const cx of [-3.4, 3.4]) {
@@ -103,30 +165,84 @@ export function buildShopExterior(world) {
     box(s, cx - w / 2 - 0.08, cx + w / 2 + 0.08, y0 - 0.08, y1 + 0.08, -4.0, -3.92, frameMat);
     box(s, cx - w / 2, cx + w / 2, y0, y1, -3.92, -3.88, winGlassMat);
     box(s, cx - w / 2 - 0.15, cx + w / 2 + 0.15, y0 - 0.14, y0 - 0.06, -4.0, -3.7, frameMat);
+    // 雨戸（窓の両側に開けた状態）。幅 0.55、壁から 0.07
+    box(s, cx - w / 2 - 0.08 - 0.55, cx - w / 2 - 0.08, 3.85, 5.15, -4.0, -3.93, shutterMat);
+    box(s, cx + w / 2 + 0.08, cx + w / 2 + 0.08 + 0.55, 3.85, 5.15, -4.0, -3.93, shutterMat);
   }
+
+  // 2階の中央の小さなバルコニー（床・手すり）。手すりは店の前に出る
+  box(s, -1.5, 1.5, 3.2, 3.3, -4.0, -3.35, woodLightMat);
+  box(s, -1.5, 1.5, 3.85, 3.92, -3.4, -3.33, woodMat);
+  box(s, -1.5, 1.5, 3.3, 3.34, -3.4, -3.33, woodMat);
+  for (let x = -1.5; x <= 1.5001; x += 0.5) box(s, x - 0.03, x + 0.03, 3.3, 3.92, -3.4, -3.33, woodMat, false);
+  box(s, -1.53, -1.47, 3.85, 3.92, -4.0, -3.33, woodMat);
+  box(s, 1.47, 1.53, 3.85, 3.92, -4.0, -3.33, woodMat);
+
+  // 両側の面（道の奥から見える面）：2階に小窓と、雨樋（縦の管）
+  const sideWin = (xFace, dir, zc) => {
+    const xo = xFace + dir * 0.06;
+    box(s, Math.min(xFace, xo), Math.max(xFace, xo), 3.82, 5.18, zc - 0.8, zc + 0.8, frameMat);
+    box(s, Math.min(xo, xo + dir * 0.01), Math.max(xo, xo + dir * 0.01), 3.92, 5.08, zc - 0.7, zc + 0.7, winGlassMat);
+    // 雨樋：道側の角（z = -4.5）に沿って下ろす
+    box(s, Math.min(xFace, xFace + dir * 0.1), Math.max(xFace, xFace + dir * 0.1), 0.45, 6.1, -4.55, -4.45, steelMat);
+  };
+  sideWin(-6.3, -1, -8.0);
+  sideWin(6.3, 1, -8.0);
+
+  // 1階の柱（木）と、2階との境の木の帯（天井の白い帯を隠す）
+  box(s, -6.25, -6.05, 0, 2.9, -4.1, -3.9, woodMat);
+  box(s, 6.05, 6.25, 0, 2.9, -4.1, -3.9, woodMat);
+  box(s, -6.3, 6.3, 2.9, 3.2, -4.06, -3.9, woodMat);
 
   // 1階の腰板（木）
   box(s, -6.3, -1.0, 0, 0.45, -4.0, -3.96, woodMat);
   box(s, 1.0, 6.3, 0, 0.45, -4.0, -3.96, woodMat);
 
-  // 日よけ（縞の庇）
-  box(s, -6.4, 6.4, 2.2, 2.4, -4.0, -3.15, awningMat);
+  // 格子窓（ガラス・枠・格子）。z は壁の前
+  const lattice = (x0, x1, y0, y1, z) => {
+    box(s, x0, x1, y0, y1, z - 0.02, z + 0.02, glassMat, false);
+    const bw = 0.05, zb = 0.035;
+    box(s, x0 - bw, x0, y0 - bw, y1 + bw, z - zb, z + zb, frameMat);
+    box(s, x1, x1 + bw, y0 - bw, y1 + bw, z - zb, z + zb, frameMat);
+    box(s, x0 - bw, x1 + bw, y0 - bw, y0, z - zb, z + zb, frameMat);
+    box(s, x0 - bw, x1 + bw, y1, y1 + bw, z - zb, z + zb, frameMat);
+    for (let x = x0 + 0.35; x < x1 - 0.2; x += 0.35) box(s, x - 0.025, x + 0.025, y0, y1, z - zb, z + zb, frameMat, false);
+    for (let y = y0 + 0.45; y < y1 - 0.2; y += 0.45) box(s, x0, x1, y - 0.025, y + 0.025, z - zb, z + zb, frameMat, false);
+  };
+  lattice(-5.6, -1.4, 0.45, 2.2, -3.955);   // 左：大きなショーウィンドウ
+  lattice(3.3, 5.7, 0.45, 2.2, -3.955);     // 右：小さめの格子窓
 
-  // 看板（光る帯）
-  const signMap = signTex();
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 0.7), new THREE.MeshStandardMaterial({
-    map: signMap, emissiveMap: signMap, emissive: 0xffcf70, emissiveIntensity: 0.55, roughness: 0.5,
+  // 庇（布。くすんだ緑の灰色）。壁の上端から道側へ下がる。鉄の上の棒と前の棒
+  const awningLen = Math.hypot(0.33, 0.9);
+  const awning = new THREE.Mesh(new THREE.PlaneGeometry(12.8, awningLen), awningMat);
+  awning.rotation.x = -1.22; // 上端（局所 +y）が壁側、下端が道側へ下がる向き
+  awning.position.set(0, 2.115, -3.55);
+  awning.castShadow = true; awning.receiveShadow = true;
+  s.add(awning);
+  box(s, -6.4, 6.4, 2.25, 2.31, -4.06, -3.97, steelMat);   // 壁側の鉄の棒
+  box(s, -6.4, 6.4, 1.92, 1.98, -3.13, -3.07, steelMat);   // 前の鉄の棒
+
+  // 木の看板（一膳食堂）。梁から鉤で吊る。板の厚みは薄く
+  const signMap = hangingSignTex();
+  const hangSign = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.48), new THREE.MeshStandardMaterial({
+    map: signMap, emissiveMap: signMap, emissive: 0xffcf70, emissiveIntensity: 0.12, roughness: 0.6,
   }));
-  sign.position.set(0, 2.8, -3.9);
-  s.add(sign);
+  hangSign.position.set(0, 2.62, -3.885);
+  s.add(hangSign);
+  box(s, -1.4, 1.4, 2.38, 2.86, -3.95, -3.9, woodMat);
+  for (const x of [-1.1, 1.1]) box(s, x - 0.015, x + 0.015, 2.86, 2.92, -3.94, -3.91, steelMat, false);
 
-  // 入口のガラス戸（2枚）と戸の枠。ガラスは見た目だけで、入口は歩ける
-  const glassL = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.1, 0.03), glassMat);
-  glassL.position.set(-0.52, 1.05, -3.97);
-  const glassR = glassL.clone();
-  glassR.position.set(0.52, 1.05, -3.97);
-  s.add(glassL, glassR);
-  for (const x of [-1.0, 0.0, 1.0]) box(s, x - 0.03, x + 0.03, 0, 2.12, -4.0, -3.9, frameMat, false);
+  // 提灯（入口の左、庇の下。腕木で壁から出す）
+  box(s, -1.55, -1.35, 2.0, 2.04, -4.0, -3.6, steelMat, false);
+  const lanternMat = new THREE.MeshStandardMaterial({ color: 0xf0d9a4, emissive: 0xffa640, emissiveIntensity: 0.45, roughness: 0.9 });
+  const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.34, 16), lanternMat);
+  lantern.position.set(-1.45, 1.8, -3.55);
+  s.add(lantern);
+  for (const y of [1.97, 1.63]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.03, 16), woodMat);
+    cap.position.set(-1.45, y, -3.55);
+    s.add(cap);
+  }
 
   // 暖簾（入口の上から下がる。二つに割れた赤い布）
   const norenW = 0.9, norenH = 0.79, norenY = 1.725;
@@ -138,10 +254,31 @@ export function buildShopExterior(world) {
   }
   box(s, -1.0, 1.0, 2.1, 2.14, -3.88, -3.84, woodMat, false);   // 暖簾の竿
 
-  // おしながき（入口の右の壁）
+  // ガラス戸（2枚）と戸の枠。ガラスは見た目だけで、入口は歩ける
+  const glassL = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.1, 0.03), glassMat);
+  glassL.position.set(-0.52, 1.05, -3.97);
+  const glassR = glassL.clone();
+  glassR.position.set(0.52, 1.05, -3.97);
+  s.add(glassL, glassR);
+  for (const x of [-1.0, 0.0, 1.0]) box(s, x - 0.03, x + 0.03, 0, 2.12, -4.0, -3.9, frameMat, false);
+
+  // おしながき（入口の右の壁。位置は以前のまま）
   box(s, 1.46, 2.94, 0.85, 2.05, -3.97, -3.92, woodMat);
   const menu = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 1.16),
     new THREE.MeshStandardMaterial({ map: menuTex(), roughness: 0.7 }));
   menu.position.set(2.2, 1.45, -3.9);
   s.add(menu);
+
+  // 置き看板（本日の定食）。A 型。歩道の入口の右寄り。頂点（蝶番）は z = -3.1、高さ 0.92
+  const boardMat = new THREE.MeshStandardMaterial({ map: boardTex(), roughness: 0.8, side: THREE.DoubleSide });
+  const boardBack = new THREE.MeshStandardMaterial({ color: WOOD, roughness: 0.85, side: THREE.DoubleSide });
+  const bx = -2.3, zh = -3.1, hy = 0.92, half = 0.475, tilt = 0.2;
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(0.62, half * 2), boardMat);
+  front.rotation.x = -tilt;
+  front.position.set(bx, hy - half * Math.cos(tilt), zh + half * Math.sin(tilt));
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(0.62, half * 2), boardBack);
+  back.rotation.x = tilt;
+  back.position.set(bx, hy - half * Math.cos(tilt), zh - half * Math.sin(tilt));
+  front.castShadow = back.castShadow = true;
+  s.add(front, back);
 }
