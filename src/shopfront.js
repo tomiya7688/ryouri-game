@@ -153,6 +153,10 @@ export function buildShopExterior(world) {
   const roofMat = new THREE.MeshStandardMaterial({ map: roofTile([4, 4]), color: 0x6f7478, roughness: 0.8, side: THREE.DoubleSide });
   const shutterMat = new THREE.MeshStandardMaterial({ map: shutterTex(), roughness: 0.85 });
   const awningMat = new THREE.MeshStandardMaterial({ map: awningTex(), roughness: 0.95, side: THREE.DoubleSide });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xb8b2a4, roughness: 0.9 });   // 敷居の石（側面の窓と同じ）
+  const slatMat = new THREE.MeshStandardMaterial({ color: 0x3d2a1a, roughness: 0.9 });
+  const frameWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.8 }); // 格子窓の外枠（薄い木）
+  const warmMat = new THREE.MeshStandardMaterial({ color: 0xe9b872, emissive: 0xffa54a, emissiveIntensity: 0.4, roughness: 0.9 }); // 店の中の暖かい灯り
 
   // 2階：漆喰の壁（床の上の高さ 3.2〜6.2、店の前面と同じ面）
   box(s, -6.3, 6.3, 3.2, 6.2, -14, -4, plasterMat);
@@ -205,8 +209,18 @@ export function buildShopExterior(world) {
   // 両側の面（道の奥から見える面）：2階に小窓と、雨樋（縦の管）
   const sideWin = (xFace, dir, zc) => {
     const xo = xFace + dir * 0.06;
+    const X = off => xFace + dir * off;                     // 壁の外側へ off だけ出た x
+    const slab = (a, b, y0, y1, z0, z1, mat, shadow = true) =>
+      box(s, Math.min(X(a), X(b)), Math.max(X(a), X(b)), y0, y1, z0, z1, mat, shadow);
     box(s, Math.min(xFace, xo), Math.max(xFace, xo), 3.82, 5.18, zc - 0.8, zc + 0.8, frameMat);
     box(s, Math.min(xo, xo + dir * 0.01), Math.max(xo, xo + dir * 0.01), 3.92, 5.08, zc - 0.7, zc + 0.7, winGlassMat);
+    // 石の敷居（壁から 6 cm）
+    slab(0, 0.06, 3.74, 3.82, zc - 0.92, zc + 0.92, stoneMat);
+    // 半分だけ閉じた雨戸（窓の左半分を覆う）。縦の板の筋と、上下の木の桟
+    slab(0.07, 0.1, 3.84, 5.16, zc - 0.82, zc - 0.02, shutterMat);
+    for (let z = zc - 0.76; z < zc - 0.06; z += 0.2) slab(0.1, 0.11, 3.9, 5.1, z - 0.01, z + 0.01, slatMat, false);
+    slab(0.07, 0.12, 5.16, 5.2, zc - 0.86, zc - 0.0, woodMat);
+    slab(0.07, 0.12, 3.8, 3.84, zc - 0.86, zc - 0.0, woodMat);
     // 雨樋：道側の角（z = -4.5）に沿って下ろす
     box(s, Math.min(xFace, xFace + dir * 0.1), Math.max(xFace, xFace + dir * 0.1), 0.45, 6.1, -4.55, -4.45, steelMat);
   };
@@ -225,12 +239,16 @@ export function buildShopExterior(world) {
   // 格子窓（ガラス・枠・格子）。z は壁の前
   // sx, sy は格子の間隔（窓ごとに変える）
   const lattice = (x0, x1, y0, y1, z, sx, sy) => {
+    // 店の中の暖かい色の板（ガラスの奥、壁の直前）。ガラス越しに明るく見える
+    box(s, x0, x1, y0, y1, z - 0.042, z - 0.032, warmMat, false);
     box(s, x0, x1, y0, y1, z - 0.02, z + 0.02, glassMat, false);
     const bw = 0.05, zb = 0.035;
-    box(s, x0 - bw, x0, y0 - bw, y1 + bw, z - zb, z + zb, frameMat);
-    box(s, x1, x1 + bw, y0 - bw, y1 + bw, z - zb, z + zb, frameMat);
-    box(s, x0 - bw, x1 + bw, y0 - bw, y0, z - zb, z + zb, frameMat);
-    box(s, x0 - bw, x1 + bw, y1, y1 + bw, z - zb, z + zb, frameMat);
+    box(s, x0 - bw, x0, y0 - bw, y1 + bw, z - zb, z + zb, frameWoodMat);
+    box(s, x1, x1 + bw, y0 - bw, y1 + bw, z - zb, z + zb, frameWoodMat);
+    box(s, x0 - bw, x1 + bw, y0 - bw, y0, z - zb, z + zb, frameWoodMat);
+    box(s, x0 - bw, x1 + bw, y1, y1 + bw, z - zb, z + zb, frameWoodMat);
+    // 木の出窓の敷居（下枠の前に出る。壁から約 9 cm）
+    box(s, x0 - bw - 0.04, x1 + bw + 0.04, y0 - bw - 0.05, y0 - bw, z - zb, z + 0.09, frameWoodMat);
     for (let x = x0 + sx; x < x1 - 0.2; x += sx) box(s, x - 0.025, x + 0.025, y0, y1, z - zb, z + zb, frameMat, false);
     for (let y = y0 + sy; y < y1 - 0.2; y += sy) box(s, x0, x1, y - 0.025, y + 0.025, z - zb, z + zb, frameMat, false);
   };
