@@ -320,6 +320,8 @@ export function buildShopExterior(world) {
 // buildShop の block（当たり判定と内側の壁）は残し、その外側に重ねて見た目を作る。
 // 漆喰の下地、木の腰板と帯と角の板、雨戸（縦の板）、小さな格子窓、低い灰色のガスメーター、2本目の雨樋。
 // 2階の面には、引き違いの格子窓・雨戸付きの小窓・雨樋の線・物干し竿を足す（面そのものは変えない）。
+// 2階の窓には石の敷居（壁から 6 cm）を付ける。窓A は巻き取り雨戸の箱、窓B は半分閉じた雨戸、
+// 窓C は雨戸なしの小窓で花の箱をつるす。
 // 当たり判定には入れない（footprint と collider は変えない）。
 export function buildShopSide(world, dir) {
   const s = world.scene;
@@ -335,6 +337,7 @@ export function buildShopSide(world, dir) {
   const winGlassMat = new THREE.MeshStandardMaterial({ color: 0x2a3a48, roughness: 0.1, metalness: 0.4 });
   const shutterMat = new THREE.MeshStandardMaterial({ map: shutterTex(), roughness: 0.85 });
   const slatMat = new THREE.MeshStandardMaterial({ color: 0x3d2a1a, roughness: 0.9 });
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xb8b2a4, roughness: 0.9 });   // 敷居の石（薄い灰の石）
 
   // 下地（漆喰）と、角の木の板
   slab(0, 0.03, 0, 3.0, -14, -4, plasterMat);
@@ -383,12 +386,42 @@ export function buildShopSide(world, dir) {
   slab(0.08, 0.12, ay1 + 0.04, ay1 + 0.08, az0 - 0.1, az1 + 0.1, woodMat);                      // 上の敷居（レール）
   for (let z = az0 + 0.45; z < az1 - 0.1; z += 0.45) slab(0.08, 0.11, ay0, ay1, z - 0.02, z + 0.02, frameMat, false);
   for (let y = ay0 + 0.45; y < ay1 - 0.1; y += 0.45) slab(0.08, 0.11, y - 0.02, y + 0.02, az0, az1, frameMat, false);
+  // 窓A の上：雨戸の巻き取り箱（木の箱と、巻いた板の筋）。窓Aは雨戸を閉めていない
+  slab(0, 0.13, ay1 + 0.08, ay1 + 0.26, az0 - 0.14, az1 + 0.14, woodMat);
+  for (const y of [ay1 + 0.12, ay1 + 0.18, ay1 + 0.23]) slab(0.13, 0.14, y - 0.01, y + 0.01, az0 - 0.12, az1 + 0.12, slatMat, false);
+  // 窓A の下の石の出窓の敷居（壁から 6 cm）
+  slab(0, 0.06, ay0 - 0.13, ay0 - 0.07, az0 - 0.12, az1 + 0.12, stoneMat);
 
   const bz0 = -6.7, bz1 = -5.8, by0 = 4.25, by1 = 4.85;
   slab(0, 0.06, by0 - 0.06, by1 + 0.06, bz0 - 0.06, bz1 + 0.06, frameMat);
   slab(0.06, 0.07, by0, by1, bz0, bz1, winGlassMat, false);
   slab(0.07, 0.1, by0 - 0.03, by1 + 0.03, bz0 - 0.02, bz0 + 0.42, shutterMat); // 雨戸（半分だけ閉じている）
   for (let z = bz0 + 0.14; z < bz0 + 0.4; z += 0.14) slab(0.1, 0.11, by0, by1, z - 0.01, z + 0.01, slatMat, false);
+  // 窓B の敷居（壁から 6 cm）
+  slab(0, 0.06, by0 - 0.13, by0 - 0.07, bz0 - 0.12, bz1 + 0.12, stoneMat);
+
+  // 窓C：雨戸なしの小さな枠つき窓。下に花の箱をつるす（窓A・B とは別の大きさ。壁の空いた所に置く）
+  const cz0 = -5.5, cz1 = -4.8, cy0 = 4.05, cy1 = 4.8;
+  slab(0, 0.06, cy0 - 0.07, cy1 + 0.07, cz0 - 0.07, cz1 + 0.07, frameMat);
+  slab(0.06, 0.07, cy0, cy1, cz0, cz1, winGlassMat, false);
+  slab(0.07, 0.1, (cy0 + cy1) / 2 - 0.02, (cy0 + cy1) / 2 + 0.02, cz0, cz1, frameMat, false); // 横桟
+  slab(0.07, 0.1, cy0, cy1, (cz0 + cz1) / 2 - 0.02, (cz0 + cz1) / 2 + 0.02, frameMat, false); // 縦桟
+  slab(0, 0.06, cy0 - 0.13, cy0 - 0.07, cz0 - 0.12, cz1 + 0.12, stoneMat);                     // 敷居（壁から 6 cm）
+  // 花の箱：敷居の下から二本の鉄の腕で吊る。箱の上に葉と花
+  const boxMat = new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.9 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x3f6b35, roughness: 0.9 });
+  slab(0.02, 0.12, 3.6, 3.72, cz0 + 0.05, cz1 - 0.05, boxMat);                                  // 花の箱
+  slab(0.04, 0.12, 3.72, 3.76, cz0 + 0.05, cz1 - 0.05, leafMat, false);                          // 土と葉
+  slab(0.02, 0.06, cy0 - 0.2, cy0 - 0.13, cz0 + 0.12, cz0 + 0.14, steelMat, false);               // 腕
+  slab(0.02, 0.06, cy0 - 0.2, cy0 - 0.13, cz1 - 0.14, cz1 - 0.12, steelMat, false);
+  const flowerMat = new THREE.MeshStandardMaterial({ color: 0xc2435a, roughness: 0.8 });
+  const flowerMat2 = new THREE.MeshStandardMaterial({ color: 0xe8a0b0, roughness: 0.8 });
+  const fz = [cz0 + 0.13, cz0 + 0.27, cz0 + 0.41, cz0 + 0.55];
+  fz.forEach((z, i) => {
+    const f = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), i % 2 ? flowerMat2 : flowerMat);
+    f.position.set(xFace + dir * 0.08, 3.8 + (i % 2) * 0.02, z);
+    s.add(f);
+  });
 
   // 雨樋の線（軒の下。上の角の縦の樋と繋がる）
   slab(0, 0.1, 5.92, 6.02, -13.9, -4.1, steelMat);
