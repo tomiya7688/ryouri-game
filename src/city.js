@@ -1,7 +1,7 @@
 // 街の見た目。参考：東京の下町の商店街（谷中・高円寺あたりの低層の店舗兼住宅）。
 // 建物は Blender の GLB（buildings3d.js）。ここは街路樹、街灯、電柱と電線、駐車車両などを置く。
 import * as THREE from 'three';
-import { awningTex, plaster } from './streetdress.js';
+import { awningTex, plaster, dressParkingLot, ROAD_N, ROAD_S } from './streetdress.js';
 import { loadStreetBuildings, loadStreetProps, loadSidewalkProps } from './buildings3d.js';
 
 
@@ -48,24 +48,29 @@ function addUtilityPoles(world, z, xs) {
   }
 }
 
-// 駐車（長い方向は x 軸）
+// 駐車（車体の長い方向は x 軸＝道と平行。車の前後は道に沿う）
+// makeCar の車体は長さ 4.2（z 方向）、幅 2.0。y 回転 90° で長さが x 方向になる。
+// 当たり判定は道の方向に 4.2、幅 2.0 の箱。
 function addParked(world, x, z, color) {
   const car = world.makeCar(color);
   car.rotation.y = Math.PI / 2;
   car.position.set(x, 0, z);
+  world.colliders.push({ minX: x - 2.1, maxX: x + 2.1, minZ: z - 1.0, maxZ: z + 1.0 });
   return car;
 }
 
+// 駐車場の白線（ベイ）の位置。北の西側（x -62..-40、z -14..-5）に 4 台分。道には入らない
+const LOT = { x0: -62, x1: -40, z0: -14, z1: -5 };
+const BAY_X = [-56, -53.5, -51, -48.5, -46];
+const BAY_TOP = -13, BAY_BOT = -6;
+
 export function buildCity(world) {
   const s = world.scene;
-  // 歩道の縁石（歩道と車道の境）
-  // 車道の両側の縁石（歩道と車道の境）。道幅は約9m
-  world.block(-62, 62, 0, 0.14, -2.4, -2.2, 0xb8b4a8, { collide: false });
-  world.block(-62, 62, 0, 0.14, 6.8, 7.0, 0xb8b4a8, { collide: false });
-
-  // 車道の中央線（破線）
+  // 縁石・側溝・歩道・車道の面は streetdress.js（dressStreet）が作る。ここは中央線（破線）だけ。
+  // 車道の中央（ROAD_N と ROAD_S の真ん中）
+  const mid = (ROAD_N + ROAD_S) / 2;
   for (let x = -60; x < 60; x += 5) {
-    world.block(x, x + 2.5, 0, 0.04, 2.3, 2.5, 0xf2f2ee, { collide: false, shadow: false });
+    world.block(x, x + 2.5, 0, 0.04, mid - 0.06, mid + 0.06, 0xf2f2ee, { collide: false, shadow: false });
   }
 
   // 建物は Blender で作った GLB を読む（tools/blender/build_street.py）
@@ -92,9 +97,18 @@ export function buildCity(world) {
     world.colliders.push({ minX: vx - 0.45, maxX: vx + 0.45, minZ: 7.4, maxZ: 8.2 });
   }
 
-  // 駐車中の車（道の端）
-  addParked(world, -4, 4.2, 0x7f8c8d);
-  addParked(world, 14, 4.2, 0xecf0f1);
-  addParked(world, 3, 18.8, 0x1f3a5f);
-  addParked(world, -16, 18.8, 0xa04000);
+  // 駐車中の車：南の車道の端（車道の南の縁から 0.5 m 内側）。車体は道と平行
+  const parkZ = ROAD_S - 1.55;   // 車体の中心。z 方向の幅 2.0 で、ROAD_S - 0.55 まで
+  addParked(world, -36, parkZ, 0x7f8c8d);
+  addParked(world, -4, parkZ, 0xecf0f1);
+  addParked(world, 14, parkZ, 0x1f3a5f);
+  addParked(world, 30, parkZ, 0xa04000);
+
+  // 駐車場（西側・北の空き地）：アスファルトの床と白線（4 ベイ）。道路には入らない
+  dressParkingLot(world, LOT.x0, LOT.x1, LOT.z0, LOT.z1, BAY_X, BAY_TOP, BAY_BOT);
+  // 駐車場の中の 2 台（ベイの中心。長さは z 方向、道の向きと直角）
+  for (const bx of [-54.75, -49.75]) {
+    const car = world.makeCar(bx < -52 ? 0xc0392b : 0x2e86c1);
+    car.position.set(bx, 0, -9.5);
+  }
 }

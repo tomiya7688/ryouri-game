@@ -325,59 +325,42 @@ def road_patch():
 
 
 def paving_walk():
-    """歩道の舗装（1024 px = 4 m、50 cm 角 8 × 8 枚）。格子は残し、タイルごとの色のむら、
-    目地の蛇行と途切れ、ひび、磨耗の白っぽい所、ガムの黒いしみを入れる。"""
+    """歩道の舗装（1024 px = 4 m、50 cm 角 8 × 8 枚）。目地は真っ直ぐで、等間隔の格子。
+    乱数は色のずれ（タイルごとに少しだけ明暗）、表面の細かいむら、磨耗、薄い汚れだけに使う。
+    格子線そのものは乱数で動かさない。"""
     r = np.random.default_rng(20260303)
     S = 1024
     T = S // 8
     yy, xx = np.mgrid[0:S, 0:S]
     arr = np.zeros((S, S, 3))
     for j in range(8):
-        for i in range(8):                                       # タイルごとに色を少しずらす
-            t = r.uniform(-14, 12)
-            warm = r.uniform(-5, 6)
+        for i in range(8):                                       # タイルごとの色は小さくずらす
+            t = r.uniform(-6, 6)
+            warm = r.uniform(-2, 3)
             arr[j * T:(j + 1) * T, i * T:(i + 1) * T] = (196 + t + warm, 192 + t, 182 + t - warm)
     m = periodic_noise(r, S, S, power=1.6)
-    arr *= (0.9 + 0.18 * m)[..., None]
-    arr += ((r.random((S, S)) - 0.5) * 16)[..., None]
-    # 目地：波打つ線（周期 S で端がつながる）。区間ごとに途切れることがある
-    grout = (140, 135, 124)
-    t_ = np.arange(S) / S * 2 * np.pi
-    seg = np.arange(S) // T
-    for i in range(8):                                           # 縦目地
-        ph = r.uniform(0, 2 * np.pi)
-        off = np.round(2.0 * np.sin(3 * t_ + ph) + np.sin(7 * t_ + 2 * ph)).astype(int)
-        keep = np.array([r.random() > 0.12 for _ in range(8)])[seg]
-        rows = np.arange(S)[keep]
-        for k in (-1, 0, 1):
-            cols = (i * T + off[keep] + k) % S
-            arr[rows, cols] = grout
-    for j in range(8):                                           # 横目地
-        ph = r.uniform(0, 2 * np.pi)
-        off = np.round(2.0 * np.sin(3 * t_ + ph) + np.sin(7 * t_ + 2 * ph)).astype(int)
-        keep = np.array([r.random() > 0.12 for _ in range(8)])[seg]
-        cols = np.arange(S)[keep]
-        for k in (-1, 0, 1):
-            rows = (j * T + off[keep] + k) % S
-            arr[rows, cols] = grout
+    arr *= (0.94 + 0.10 * m)[..., None]
+    arr += ((r.random((S, S)) - 0.5) * 10)[..., None]
+    grout = (138, 133, 122)
+    for i in range(9):                                           # 縦目地（直線、等間隔、幅 4 px）
+        arr[:, max(i * T - 2, 0):min(i * T + 2, S)] = grout
+    for j in range(9):                                           # 横目地
+        arr[max(j * T - 2, 0):min(j * T + 2, S), :] = grout
     for _ in range(9):                                           # 磨耗の白っぽい所
         cx, cy = r.uniform(60, S - 60, 2)
         rad = r.uniform(18, 50)
         d = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2) / rad
-        blend(arr, np.clip(1 - d, 0, 1) ** 1.5 * 0.22, (226, 222, 212))
-    cracks = [wander(r, r.uniform(40, S - 40), r.uniform(40, S - 40), r.uniform(60, 260), 5,
-                     (0, S, 0, S)) for _ in range(7)]
-    blend(arr, line_mask((S, S), cracks, 2) * 0.75, (112, 106, 98))
-    for _ in range(8):                                           # ガムのしみ（黒く、縁がふぞろい）
+        blend(arr, np.clip(1 - d, 0, 1) ** 1.5 * 0.16, (226, 222, 212))
+    for _ in range(6):                                           # ガムのしみ（小さく、少なく）
         cx, cy = r.uniform(60, S - 60, 2)
-        rad = r.uniform(12, 30)
+        rad = r.uniform(10, 22)
         ang = np.linspace(0, 2 * np.pi, 11)[:-1]
         rr = rad * r.uniform(0.7, 1.2, 10)
         poly = [(cx + rr[k] * np.cos(ang[k]), cy + rr[k] * np.sin(ang[k])) for k in range(10)]
         img = Image.new('L', (S, S), 0)
         ImageDraw.Draw(img).polygon(poly, fill=255)
         mk = np.asarray(img.filter(ImageFilter.GaussianBlur(1.5))).astype(float) / 255
-        blend(arr, mk * r.uniform(0.7, 0.9), (52, 52, 56))
+        blend(arr, mk * r.uniform(0.5, 0.7), (60, 60, 64))
     return to_image(arr)
 
 

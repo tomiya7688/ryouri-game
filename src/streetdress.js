@@ -132,6 +132,38 @@ const coverTex = () => canvasTex(128, 128, (g, w, h) => {
   }
 });
 
+// 車道と歩道の境目（z）。歩道は両側とも 3.0 m、車道は約 6.6 m。
+// 建物の正面は北 z=-4.5、南 z=9.0 にある（layout）。その間（13.5 m）に歩道・縁石・側溝・車道を収める。
+export const ROAD_N = -1.05;   // 北の側溝の南端（車道の北の縁）
+export const ROAD_S = 5.55;    // 南の側溝の北端（車道の南の縁）
+const WALK_N = [-4.5, -1.5];   // 北の歩道（店の前）3.0 m
+const WALK_S = [6.0, 9.0];     // 南の歩道 3.0 m
+const KERB_N = [-1.5, -1.3];   // 北の縁石（歩道と側溝の間）
+const KERB_S = [5.8, 6.0];     // 南の縁石
+const GUTTER_N = [-1.3, -1.05];
+const GUTTER_S = [5.55, 5.8];
+const ROAD_LEN = ROAD_S - ROAD_N;
+
+// 駐車場の白線（ベイ）を、地面の上に描いた絵。canvas の 1 px = 2.5 cm（40 px/m）
+function bayMarkingTex(x0, x1, z0, z1, xs, zTop, zBot) {
+  const ppm = 40;
+  return canvasTex(Math.round((x1 - x0) * ppm), Math.round((z1 - z0) * ppm), (g) => {
+    g.fillStyle = '#e8e6dc';
+    const lw = 0.14 * ppm;
+    for (const x of xs) g.fillRect((x - x0) * ppm - lw / 2, (zTop - z0) * ppm, lw, (zBot - zTop) * ppm);
+    g.fillRect((xs[0] - x0) * ppm, (zTop - z0) * ppm - lw / 2, (xs[xs.length - 1] - xs[0]) * ppm, lw);
+  });
+}
+
+// 駐車場（西側の空き地）：アスファルトの床と、等間隔の白線（ベイ）。床は平ら（車道と同じ高さ）
+export function dressParkingLot(world, x0, x1, z0, z1, xs, zTop, zBot) {
+  const asph = new THREE.MeshStandardMaterial({ map: fileTex(roadUrl, [(x1 - x0) / 7.75, (z1 - z0) / 5.1]), roughness: 0.97 });
+  flatPlane(world, x0, x1, z0, z1, 0.03, asph);
+  flatPlane(world, x0, x1, z0, z1, 0.036, overlayMat(bayMarkingTex(x0, x1, z0, z1, xs, zTop, zBot)));
+}
+
+const curbMaterial = () => new THREE.MeshStandardMaterial({ color: 0xb9b6ad, roughness: 0.9 });
+
 // 街の地面（都会の範囲）と、道・縁石・側溝・歩道・点字ブロック・マンホール・小物
 export function dressStreet(world) {
   // 商店街の外は土と草（舗装は道と歩道だけ。広場にしない）
@@ -144,23 +176,32 @@ export function dressStreet(world) {
   const ground = new THREE.MeshStandardMaterial({ map: gravel, roughness: 1 });
   flatPlane(world, -200, 200, -200, 200, -0.05, ground);
 
-  // 車道：基本の絵（16 × 1.8 回の繰り返し）と、別の周期の補修・タイヤの筋（31 m で 4 回）
-  const road = new THREE.MeshStandardMaterial({ map: fileTex(roadUrl, [16, 1.8]), roughness: 0.97 });
-  flatPlane(world, -62, 62, -2.2, 7.0, 0.03, road);                    // 車道（約9m）
-  flatPlane(world, -62, 62, -2.2, 7.0, 0.033, overlayMat(fileTex(roadPatchUrl, [4, 1])));
+  // 街の外（北の店の裏、西の端）は草地。砂利の黒い面を見せない。
+  // 縁石で街と区切る：北は店の裏の線（z -4.5）、西は街の端（x -62）。駐車場の入口（x -62..-40）は空けておく
+  const grass = new THREE.MeshStandardMaterial({ color: 0x5e8a45, roughness: 1 });
+  flatPlane(world, -200, 200, -200, -4.5, -0.02, grass);                // 北の外（店の裏）
+  flatPlane(world, -200, -62, -4.5, 200, -0.02, grass);                 // 西の外
+  block(world, -62.2, -62, 0, 0.12, -14, 9, curbMaterial());            // 西の縁石（駐車場の西側も含む）
+  block(world, -40, 8, 0, 0.12, -4.7, -4.5, curbMaterial());            // 北の縁石（店の裏の線）
 
-  // 側溝（コンクリートの樋）と縁石（歩道より 12 cm 高い段）
+  // 車道：基本の絵（16 × 1.8 回の繰り返し）と、別の周期の補修・タイヤの筋（31 m で 4 回）。
+  // 絵の 1 回の大きさは、前の 9.2 m 幅のときと同じにする（縦方向の繰り返しだけ幅に合わせる）
+  const road = new THREE.MeshStandardMaterial({ map: fileTex(roadUrl, [16, 1.8 * ROAD_LEN / 9.2]), roughness: 0.97 });
+  flatPlane(world, -62, 62, ROAD_N, ROAD_S, 0.03, road);                 // 車道（約6.6m）
+  flatPlane(world, -62, 62, ROAD_N, ROAD_S, 0.033, overlayMat(fileTex(roadPatchUrl, [4, ROAD_LEN / 9.2])));
+
+  // 側溝（コンクリートの樋）と縁石（歩道より 15 cm 高い段）
   const gutterMat = new THREE.MeshStandardMaterial({ color: 0x6a6a66, roughness: 0.9 });
-  flatPlane(world, -62, 62, -2.2, -1.75, 0.04, gutterMat);             // 北側の側溝
-  flatPlane(world, -62, 62, 6.45, 6.8, 0.04, gutterMat);               // 南側の側溝
+  flatPlane(world, -62, 62, GUTTER_N[0], GUTTER_N[1], 0.04, gutterMat);  // 北側の側溝
+  flatPlane(world, -62, 62, GUTTER_S[0], GUTTER_S[1], 0.04, gutterMat);  // 南側の側溝
   const kerbMat = new THREE.MeshStandardMaterial({ color: 0xb9b6ad, roughness: 0.9 });
-  block(world, -62, 62, 0, 0.15, -2.4, -2.2, kerbMat);                 // 北の縁石
-  block(world, -62, 62, 0, 0.15, 6.8, 7.0, kerbMat);                   // 南の縁石
+  block(world, -62, 62, 0, 0.15, KERB_N[0], KERB_N[1], kerbMat);         // 北の縁石
+  block(world, -62, 62, 0, 0.15, KERB_S[0], KERB_S[1], kerbMat);         // 南の縁石
 
   // 雨水ますの蓋：側溝の上に 8 m おき
   const grate = new THREE.MeshStandardMaterial({ map: grateTex(), roughness: 0.6, metalness: 0.5 });
   for (let x = -56; x <= 56; x += 8) {
-    for (const z of [-1.97, 6.6]) {
+    for (const z of [(GUTTER_N[0] + GUTTER_N[1]) / 2, (GUTTER_S[0] + GUTTER_S[1]) / 2]) {
       const g = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3), grate);
       g.rotation.x = -Math.PI / 2; g.position.set(x, 0.06, z);
       g.receiveShadow = true;
@@ -169,17 +210,18 @@ export function dressStreet(world) {
   }
 
   // 白線：車線の中央（点線）と、側溝の外の実線（摩耗で薄い）
-  flatPlane(world, -62, 62, 2.35, 2.47, 0.036, overlayMat(markingTex(true)));
-  flatPlane(world, -62, 62, -1.7, -1.55, 0.036, overlayMat(markingTex(false)));
-  flatPlane(world, -62, 62, 6.1, 6.25, 0.036, overlayMat(markingTex(false)));
+  const mid = (ROAD_N + ROAD_S) / 2;
+  flatPlane(world, -62, 62, mid - 0.06, mid + 0.06, 0.036, overlayMat(markingTex(true)));
+  flatPlane(world, -62, 62, ROAD_N + 0.1, ROAD_N + 0.25, 0.036, overlayMat(markingTex(false)));
+  flatPlane(world, -62, 62, ROAD_S - 0.4, ROAD_S - 0.25, 0.036, overlayMat(markingTex(false)));
 
-  // 歩道：50 cm 格子の不規則な舗装（4 m の絵を 31 回、奥行きは歩道の幅に合わせる）
-  const walkN = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 2.1 / 4]), roughness: 0.95 });
-  flatPlane(world, -62, 62, -4.5, -2.4, 0.03, walkN);                  // 北側の歩道（店の前）
-  const walkS = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 2.0 / 4]), roughness: 0.95 });
-  flatPlane(world, -62, 62, 7.0, 9.0, 0.03, walkS);                    // 南側の歩道（店の前）
+  // 歩道：50 cm 格子の真っ直ぐな舗装（4 m の絵を 31 回、奥行き 3.0 m は 4 m の絵の 0.75 回分）
+  const walkN = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 0.75]), roughness: 0.95 });
+  flatPlane(world, -62, 62, WALK_N[0], WALK_N[1], 0.03, walkN);        // 北側の歩道（店の前）
+  const walkS = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 0.75]), roughness: 0.95 });
+  flatPlane(world, -62, 62, WALK_S[0], WALK_S[1], 0.03, walkS);        // 南側の歩道（店の前）
   const tact = new THREE.MeshStandardMaterial({ map: tactileTex([44, 1]), roughness: 0.6 });
-  flatPlane(world, -62, 62, 7.05, 7.35, 0.035, tact);                  // 点字ブロック（縁石の内側）
+  flatPlane(world, -62, 62, KERB_S[1] + 0.05, KERB_S[1] + 0.35, 0.035, tact);   // 点字ブロック（縁石の内側）
 
   // マンホール：少し明るい鉄の蓋、細い溝（くぼみの輪）、滑り止めの筋
   const ringMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.7, roughness: 0.4 });
