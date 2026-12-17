@@ -79,22 +79,25 @@ export function buildCity(world) {
   // 街路樹・植木鉢・野菜の箱は Blender の GLB
   loadStreetProps(world);
   loadSidewalkProps(world);
-  // 街灯
-  for (let lx = -48; lx <= 48; lx += 12) addLamp(world, lx, 7.6);
+  // 街灯は歩道の縁石（車道側）から 0.4 m 内側に立てる（歩道の真ん中に立たない）。
+  // 南の縁石は z 6.0（歩道の北端）→ 6.4。北の縁石は z -1.5（歩道の南端）→ -1.9。
+  // 当たり判定は addLamp が柱の位置に付けるので、位置と一緒に動く。
+  for (let lx = -48; lx <= 48; lx += 12) addLamp(world, lx, 6.4);
   // 北側の街灯は店の入口の前（x -10〜10）を空ける
-  for (let lx = -48; lx <= 48; lx += 12) if (Math.abs(lx) > 10) addLamp(world, lx, -3.0);
+  for (let lx = -48; lx <= 48; lx += 12) if (Math.abs(lx) > 10) addLamp(world, lx, -1.9);
 
   // 電柱と電線（歩道の店の側と、向こう側）
   addUtilityPoles(world, -3.6, [-50, -30, -10, 10, 30, 50]);
   addUtilityPoles(world, 7.4, [-40, -20, 0, 20, 40]);
 
-  // 自販機
+  // 自販機：南の歩道の外側の縁（z 9.0）に背を付ける。奥行き 0.8 なので z 8.2〜9.0。
+  // 縁石側の点字ブロック（z 6.05〜6.35）から 1.85 m 空くので、歩く幅は 1.2 m 以上残る。
   for (const vx of [17, -9]) {
     const v = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: pick([0x2e86c1, 0xc0392b, 0xecf0f1]), roughness: 0.4 }));
-    v.position.set(vx, 0.9, 7.8);
+    v.position.set(vx, 0.9, 8.6);
     v.castShadow = true;
     s.add(v);
-    world.colliders.push({ minX: vx - 0.45, maxX: vx + 0.45, minZ: 7.4, maxZ: 8.2 });
+    world.colliders.push({ minX: vx - 0.45, maxX: vx + 0.45, minZ: 8.2, maxZ: 9.0 });
   }
 
   // 駐車中の車：南の車道の端（車道の南の縁から 0.5 m 内側）。車体は道と平行
