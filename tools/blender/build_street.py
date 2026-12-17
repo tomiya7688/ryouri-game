@@ -183,63 +183,145 @@ def tone(c, R):
     return tuple(min(1.0, max(0.0, v * k + dv)) for v, dv in zip(c, d))
 
 
-def window(idx, wx0, wx1, y0, y1, zf, s, R, style='mixed'):
-    """2階以上の窓 1 つ。枠は壁面から出し、ガラスは 2 cm ほど奥に引っ込める。R は建物ごとの乱数。
-    style は建物ごとの窓の形（sash: 上下の 2 段、sliding: 引き違い、shutter: 雨戸が多い、mixed: 混ぜる）。"""
-    r = R.random()
-    if style == 'sash':
-        kind = 'sash'
-    elif style == 'sliding':
-        kind = 'alu' if r < 0.8 else 'alu_curtain'
-    elif style == 'shutter':
-        kind = 'closed' if r < 0.6 else 'open'
-    else:
-        kind = 'alu' if r < 0.6 else ('closed' if r < 0.75 else ('open' if r < 0.85 else 'alu_curtain'))
+RECESS = 0.20   # 窓の奥行き：壁面から奥へ引っ込む量（15〜25 cm の中央）
+FW = 0.06       # 窓枠の幅（開口の内側に付く）
+
+
+def face_box(ax, a0, a1, y0, y1, d0, d1, material, name='part'):
+    """壁面の座標で直方体を作る。ax='z' の壁は a が x、d が z。ax='x' の壁は a が z、d が x。"""
+    lo, hi = min(d0, d1), max(d0, d1)
+    if ax == 'z':
+        return box(a0, a1, y0, y1, lo, hi, material, name)
+    return box(lo, hi, y0, y1, a0, a1, material, name)
+
+
+def slats_face(ax, face, s, a0, a1, y0, y1, o, pitch, material, name):
+    """壁面に平行な横すじ（雨戸の板）。o は壁面からの外向きの距離。"""
+    y = y0 + pitch
+    while y < y1 - 0.02:
+        face_box(ax, a0, a1, y, y + 0.02, face + s * o, face + s * (o + 0.015), material, name)
+        y += pitch
+
+
+def skin_cells(ax, a0, a1, y0, y1, d0, d1, holes):
+    """壁の外皮（厚み d0〜d1）を、開口 holes（(a0, a1, y0, y1) の並び）を除いて小さい箱に分ける。
+    戻り値は (x0, x1, y0, y1, z0, z1) の並び。ax='z' なら a は x、ax='x' なら a は z。"""
+    xs = sorted({a0, a1} | {v for h in holes for v in (h[0], h[1]) if a0 < v < a1})
+    ys = sorted({y0, y1} | {v for h in holes for v in (h[2], h[3]) if y0 < v < y1})
+    lo, hi = min(d0, d1), max(d0, d1)
+    out = []
+    for i in range(len(xs) - 1):
+        for j in range(len(ys) - 1):
+            cx, cy = (xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2
+            if any(h[0] < cx < h[1] and h[2] < cy < h[3] for h in holes):
+                continue
+            if ax == 'z':
+                out.append((xs[i], xs[i + 1], ys[j], ys[j + 1], lo, hi))
+            else:
+                out.append((lo, hi, ys[j], ys[j + 1], xs[i], xs[i + 1]))
+    return out
+
+
+def body_boxes(x0, x1, z0, z1, y0, y1, s, front_holes, left_holes, right_holes):
+    """壁の箱を、芯と 4 面の外皮（厚み RECESS）に分ける。道に面する外皮（向き s）と、通りに見える側面の外皮に
+    開口を空ける。開口の中に窓を置くので、窓は壁面から RECESS だけ奥に引っ込む。"""
+    T = RECESS
+    out = [(x0 + T, x1 - T, y0, y1, z0 + T, z1 - T)]
+    fz = (z1 - T, z1) if s > 0 else (z0, z0 + T)
+    bz = (z0, z0 + T) if s > 0 else (z1 - T, z1)
+    out += skin_cells('z', x0, x1, y0, y1, fz[0], fz[1], front_holes)
+    out += skin_cells('z', x0, x1, y0, y1, bz[0], bz[1], [])
+    out += skin_cells('x', z0 + T, z1 - T, y0, y1, x0, x0 + T, left_holes)
+    out += skin_cells('x', z0 + T, z1 - T, y0, y1, x1 - T, x1, right_holes)
+    return out
+
+
+def multi_box(name, boxes, material):
+    """直方体の並び（x0, x1, y0, y1, z0, z1）を 1 つのメッシュにまとめる。box() と同じ頂点の順。"""
+    verts, faces = [], []
+    for (x0, x1, y0, y1, z0, z1) in boxes:
+        xa, xb = sorted([x0, x1]); ya, yb = sorted([y0, y1]); za, zb = sorted([z0, z1])
+        off = len(verts)
+        verts += [(xa, -za, ya), (xb, -za, ya), (xb, -zb, ya), (xa, -zb, ya),
+                  (xa, -za, yb), (xb, -za, yb), (xb, -zb, yb), (xa, -zb, yb)]
+        faces += [tuple(off + i for i in f) for f in [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(me); bm.free()
+    me.materials.append(material)
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
+def window(idx, ax, a0, a1, y0, y1, face, s, R, style='mixed', kind=None):
+    """2階以上の窓 1 つ。開口は body_boxes で壁に空いていて、窓の面は壁面から RECESS だけ奥にある。
+    枠、ガラス、暗い室内、窓台はすべて開口の中か、壁に接して付く。
+    ax と face は壁の向き（'z' の壁は face が z、'x' の壁は face が x）、s は外向き（+1 か -1）、
+    a0〜a1 は壁に沿う範囲。kind を省くと style から決める（R は建物ごとの乱数）。
+    style: sash（上下 2 段）、sliding（引き違い）、shutter（雨戸が多い）、mixed（混ぜる）。"""
+    def P(o):
+        return face + s * o
+
+    def B(p0, p1, q0, q1, o0, o1, material, name):
+        return face_box(ax, p0, p1, q0, q1, P(o0), P(o1), material, f'b{idx}_{name}')
+
+    if kind is None:
+        r = R.random()
+        if style == 'sash':
+            kind = 'sash'
+        elif style == 'sliding':
+            kind = 'alu' if r < 0.8 else 'alu_curtain'
+        elif style == 'shutter':
+            kind = 'closed' if r < 0.6 else 'open'
+        else:
+            kind = 'alu' if r < 0.6 else ('closed' if r < 0.75 else ('open' if r < 0.85 else 'alu_curtain'))
+    R_ = -RECESS                                   # 窓の基準（壁の外皮の内側の面）
+    G0, G1 = R_ + 0.02, R_ + 0.03                  # ガラスの面（枠の中に置く）
     frame = cmat('alu', (0.50, 0.52, 0.54), 0.5, 0.5)
-    # 枠（四辺）
-    box(wx0 - 0.05, wx1 + 0.05, y1, y1 + 0.06, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
-    box(wx0 - 0.05, wx1 + 0.05, y0 - 0.06, y0, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
-    box(wx0 - 0.05, wx0, y0, y1, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
-    box(wx1, wx1 + 0.05, y0, y1, zf, zf + s * 0.05, frame, f'b{idx}_wframe')
-    # 壁は中まで詰まった箱なので、ガラスは壁面の前（+0.012 m）に置き、その裏に暗い室内の板を置く
     dark = cmat('win_dark', (0.05, 0.05, 0.06), 0.95)
+    # 枠：開口の内側の四辺（奥から 5 cm 出す）
+    B(a0, a1, y1 - FW, y1, R_, R_ + 0.05, frame, 'wframe')
+    B(a0, a1, y0, y0 + FW, R_, R_ + 0.05, frame, 'wframe')
+    B(a0, a0 + FW, y0 + FW, y1 - FW, R_, R_ + 0.05, frame, 'wframe')
+    B(a1 - FW, a1, y0 + FW, y1 - FW, R_, R_ + 0.05, frame, 'wframe')
+    ga0, ga1, gy0, gy1 = a0 + FW, a1 - FW, y0 + FW, y1 - FW
+    B(ga0, ga1, gy0, gy1, R_, R_ + 0.01, dark, 'interior')     # 窓の奥の暗い室内
     if kind == 'sash':
         # 上げ下げ窓：横の桟（中央）で上下 2 段のガラス。白い枠
-        sash_f = MATS['frame']
         mid = (y0 + y1) / 2
-        box(wx0, wx1, y0, y1, zf + s * 0.002, zf + s * 0.01, dark, f'b{idx}_interior')
-        box(wx0, wx1, mid + 0.02, y1, zf + s * 0.012, zf + s * 0.024, MATS['glass'], f'b{idx}_glassU')
-        box(wx0, wx1, y0, mid - 0.02, zf + s * 0.012, zf + s * 0.024, MATS['glass'], f'b{idx}_glassD')
-        box(wx0, wx1, mid - 0.02, mid + 0.02, zf - s * 0.01, zf + s * 0.03, sash_f, f'b{idx}_transom')
+        B(ga0, ga1, mid + 0.02, gy1, G0, G1, MATS['glass'], 'glassU')
+        B(ga0, ga1, gy0, mid - 0.02, G0, G1, MATS['glass'], 'glassD')
+        B(ga0, ga1, mid - 0.02, mid + 0.02, R_, R_ + 0.05, MATS['frame'], 'transom')
     elif kind in ('alu', 'alu_curtain'):
-        # 引き違いのガラス 2 枚（中央にレール）、裏は暗い室内
-        mid = (wx0 + wx1) / 2
-        box(wx0, wx1, y0, y1, zf + s * 0.002, zf + s * 0.01, dark, f'b{idx}_interior')
-        box(wx0, mid - 0.02, y0, y1, zf + s * 0.012, zf + s * 0.024, MATS['glass'], f'b{idx}_glassL')
-        box(mid + 0.02, wx1, y0, y1, zf + s * 0.012, zf + s * 0.024, MATS['glass'], f'b{idx}_glassR')
-        box(mid - 0.02, mid + 0.02, y0, y1, zf - s * 0.01, zf + s * 0.03, frame, f'b{idx}_rail')
+        # 引き違いのガラス 2 枚（中央にレール）
+        mid = (a0 + a1) / 2
+        B(ga0, mid - 0.02, gy0, gy1, G0, G1, MATS['glass'], 'glassL')
+        B(mid + 0.02, ga1, gy0, gy1, G0, G1, MATS['glass'], 'glassR')
+        B(mid - 0.02, mid + 0.02, gy0, gy1, R_, R_ + 0.05, frame, 'rail')
         if kind == 'alu_curtain':
-            # 片側に寄せたカーテン（窓の外側、ガラスの手前）
+            # 片側に寄せたカーテン（壁面の前）
             cc = cmat(f'curt{R.randrange(4)}', R.choice(CURTAIN), 0.95)
-            box(wx0 - 0.02, wx0 + 0.2, y0 - 0.1, y1 + 0.05, zf + s * 0.0, zf + s * 0.05, cc, f'b{idx}_curtain')
+            B(a0 - 0.02, a0 + 0.2, y0 - 0.1, y1 + 0.05, 0.0, 0.05, cc, 'curtain')
     elif kind == 'closed':
-        # 雨戸を閉めた状態：窓いっぱいの横すじの板（スラット）と、上の戸袋（同じ横すじ）
+        # 雨戸を閉めた状態：窓いっぱいの横すじの板（壁面の前）と、上の戸袋
         sh = cmat(f'shut{idx}', R.choice(SHUTTER), 0.7)
-        box(wx0, wx1, y0, y1, zf + s * 0.0, zf + s * 0.05, sh, f'b{idx}_shutter')
-        slats(wx0, wx1, y0, y1, zf + s * 0.05, s, 0.14, sh, f'b{idx}_shutterslat')
-        box(wx0 - 0.05, wx1 + 0.05, y1 + 0.06, y1 + 0.2, zf, zf + s * 0.12, sh, f'b{idx}_shutterbox')
-        slats(wx0 - 0.05, wx1 + 0.05, y1 + 0.06, y1 + 0.2, zf + s * 0.12, s, 0.07, sh, f'b{idx}_boxslat')
+        B(a0 - 0.03, a1 + 0.03, y0, y1, 0.0, 0.05, sh, 'shutter')
+        slats_face(ax, face, s, a0 - 0.03, a1 + 0.03, y0, y1, 0.05, 0.14, sh, f'b{idx}_shutterslat')
+        B(a0 - 0.05, a1 + 0.05, y1 + 0.06, y1 + 0.2, 0.0, 0.12, sh, 'shutterbox')
+        slats_face(ax, face, s, a0 - 0.05, a1 + 0.05, y1 + 0.06, y1 + 0.2, 0.12, 0.07, sh, f'b{idx}_boxslat')
     else:
         # 雨戸を開けた状態：ガラスが見え、戸が両脇に畳まれている（横すじ付き）
-        box(wx0, wx1, y0, y1, zf + s * 0.002, zf + s * 0.01, dark, f'b{idx}_interior')
-        box(wx0, wx1, y0, y1, zf + s * 0.012, zf + s * 0.024, MATS['glass'], f'b{idx}_glass')
+        B(ga0, ga1, gy0, gy1, G0, G1, MATS['glass'], 'glass')
         sh = cmat(f'shut{idx}', R.choice(SHUTTER), 0.7)
-        box(wx0 - 0.34, wx0 - 0.06, y0, y1, zf + s * 0.0, zf + s * 0.05, sh, f'b{idx}_shutterL')
-        box(wx1 + 0.06, wx1 + 0.34, y0, y1, zf + s * 0.0, zf + s * 0.05, sh, f'b{idx}_shutterR')
-        slats(wx0 - 0.34, wx0 - 0.06, y0, y1, zf + s * 0.05, s, 0.14, sh, f'b{idx}_slatL')
-        slats(wx1 + 0.06, wx1 + 0.34, y0, y1, zf + s * 0.05, s, 0.14, sh, f'b{idx}_slatR')
-    # 窓台（壁から出る）
-    box(wx0 - 0.12, wx1 + 0.12, y0 - 0.1, y0 - 0.02, zf + s * 0.04, zf + s * 0.2, MATS['frame'], f'b{idx}_sill')
+        B(a0 - 0.34, a0 - 0.06, y0, y1, 0.0, 0.05, sh, 'shutterL')
+        B(a1 + 0.06, a1 + 0.34, y0, y1, 0.0, 0.05, sh, 'shutterR')
+        slats_face(ax, face, s, a0 - 0.34, a0 - 0.06, y0, y1, 0.05, 0.14, sh, f'b{idx}_slatL')
+        slats_face(ax, face, s, a1 + 0.06, a1 + 0.34, y0, y1, 0.05, 0.14, sh, f'b{idx}_slatR')
+    # 窓台：開口の底に付き、壁面から 10 cm 出る
+    B(a0 - 0.08, a1 + 0.08, y0 - 0.04, y0, R_, 0.10, MATS['frame'], 'sill')
 
 
 def lattice(idx, wx0, wx1, y0, y1, zf, s):
@@ -309,7 +391,7 @@ def vitrine(idx, vx0, vx1, zb, s, R):
     """ガラスのショーケース：木の枠、ガラスの前面、棚 2 段に商品の箱。店の奥（ガラス戸の内側）に置く。"""
     wood = MATS['wood']
     z0_, z1_ = zb + s * 0.06, zb + s * 0.26
-    box(vx0, vx1, 0.95, 1.0, z0_, z1_, wood, f'b{idx}_vitbase')
+    box(vx0, vx1, 0.0, 1.0, z0_, z1_, wood, f'b{idx}_vitbase')
     box(vx0, vx1, 1.95, 2.0, z0_, z1_, wood, f'b{idx}_vittop')
     box(vx0, vx0 + 0.04, 1.0, 1.95, z0_, z1_, wood, f'b{idx}_vitside')
     box(vx1 - 0.04, vx1, 1.0, 1.95, z0_, z1_, wood, f'b{idx}_vitside')
@@ -374,7 +456,7 @@ def shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S):
     dx0 = x0 + pw + (inner - door_w) * S.uniform(0.0, 1.0)
     gz = zb + s * 0.36
     # 看板帯（壁面に付く）と、上の鉄の横棒
-    box(x0 + 0.15, x0 + w - 0.15, GROUND + 0.1, GROUND + 0.7, zf + s * 0.05, zf + s * 0.30, sm, f'{tag}_fascia')
+    box(x0 + 0.15, x0 + w - 0.15, GROUND + 0.1, GROUND + 0.7, zf - s * 0.05, zf + s * 0.30, sm, f'{tag}_fascia')
     box(ax0, ax1, 3.04, 3.12, zf, zf + s * 0.07, steel_dark, f'{tag}_awntop')
     # 庇（布は縞、金属のひさし、なし）
     kind = comp['awning']
@@ -383,12 +465,12 @@ def shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S):
         if kind == 'metal':
             hood = cmat('hood_metal', (0.42, 0.44, 0.45), 0.5, 0.5)
             prism_x(ax0, ax1, profile, hood, f'{tag}_hood')
-            box(ax0, ax1, 2.47, 2.62, zf + s * 0.84, zf + s * 0.87, steel_dark, f'{tag}_hoodedge')
+            box(ax0, ax1, 2.52, 2.62, zf + s * 0.84, zf + s * 0.87, steel_dark, f'{tag}_hoodedge')
         else:
             am = mat(f'{tag}_awn', awn_c, 0.9)
             awl = mat(f'{tag}_awnL', lighten(awn_c, 0.6), 0.9)       # 縞の明るい方
             awv = mat(f'{tag}_awv', lighten(awn_c, 0.3), 0.9)        # 垂れは日に焼けて淡い
-            val = [(zf + s * 0.85, 2.62), (zf + s * 0.87, 2.62), (zf + s * 0.87, 2.45), (zf + s * 0.85, 2.45)]
+            val = [(zf + s * 0.85, 2.62), (zf + s * 0.87, 2.62), (zf + s * 0.87, 2.52), (zf + s * 0.85, 2.52)]
             if kind == 'stripe':
                 xa, xb, n = ax0, ax1, 8
             else:
@@ -399,7 +481,7 @@ def shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S):
             prism_x(xa, xb, val, awv, f'{tag}_valance')
     # 店先の奥まり：室内（暗い箱、棚、商品）
     dark = cmat('shop_dark', (0.05, 0.05, 0.06), 0.95)
-    box(dx0 + 0.3, dx0 + door_w - 0.3, 1.28, 2.30, zb + s * 0.02, zb + s * 0.30, dark, f'{tag}_interior')
+    box(dx0 + 0.3, dx0 + door_w - 0.3, 1.28, 2.30, zb + s * 0.02, gz, dark, f'{tag}_interior')
     for yb in (1.50, 1.86, 2.20):
         box(dx0 + 0.3, dx0 + door_w - 0.3, yb, yb + 0.025, zb + s * 0.05, zb + s * 0.22,
             cmat(f'shelf{S.randrange(5)}', S.choice(GOODS), 0.7), f'{tag}_shelf')
@@ -414,6 +496,7 @@ def shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S):
     # ガラスと枠（型ごとに違う）
     box(dx0, dx0 + door_w, 0.98, GROUND - 0.5, gz, gz + s * 0.02, MATS['glass'], f'{tag}_shopglass')
     box(dx0 - fw, dx0 + door_w + fw, 0.9, 0.98, gz - s * 0.03, zf, fm, f'{tag}_sillwood')
+    box(dx0 - fw, dx0 + door_w + fw, 0.0, 0.9, gz - s * 0.03, zf, cmat('tilebase', (0.36, 0.33, 0.30), 0.5), f'{tag}_plinth')
     box(dx0 - fw, dx0 + door_w + fw, GROUND - 0.57, GROUND - 0.5, gz - s * 0.03, zf, fm, f'{tag}_headwood')
     box(dx0 - fw, dx0, 0.98, GROUND - 0.5, gz - s * 0.03, zf, fm, f'{tag}_postL')
     box(dx0 + door_w, dx0 + door_w + fw, 0.98, GROUND - 0.5, gz - s * 0.03, zf, fm, f'{tag}_postR')
@@ -428,8 +511,8 @@ def shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S):
         # 暖簾（店の入口の布）：2 枚に分けて、ガラスの前に垂れる。色は店ごと
         nm = mat(f'{tag}_noren', S.choice(NOREN), 0.95)
         mid = dx0 + door_w / 2
-        box(dx0 + 0.08, mid - 0.03, GROUND - 1.0, GROUND - 0.6, gz + s * 0.03, zf, nm, f'{tag}_noren')
-        box(mid + 0.03, dx0 + door_w - 0.08, GROUND - 1.0, GROUND - 0.6, gz + s * 0.03, zf, nm, f'{tag}_noren')
+        box(dx0 + 0.08, mid - 0.03, GROUND - 1.0, GROUND - 0.55, gz + s * 0.02, zf, nm, f'{tag}_noren')
+        box(mid + 0.03, dx0 + door_w - 0.08, GROUND - 1.0, GROUND - 0.55, gz + s * 0.02, zf, nm, f'{tag}_noren')
     # 店先の脇（奥まりの左右のどちらか広い方）に、ガラスのショーケース
     lw = (dx0 - fw) - (x0 + pw)
     rw = (x0 + w - pw) - (dx0 + door_w + fw)
@@ -445,39 +528,30 @@ def shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S):
         slat_m = cmat('shop_slat', (0.36, 0.38, 0.40), 0.5, 0.5)
         ry0 = {'full': 2.62, 'small': 2.78, 'tall': 2.40}[roll]
         sx0, sx1 = dx0 - fw, dx0 + door_w + fw
-        box(sx0, sx1, ry0, 2.94, zb + s * 0.10, zf, shutter_m, f'{tag}_rollerbox')
+        box(sx0, sx1, ry0, GROUND, zb + s * 0.10, zf, shutter_m, f'{tag}_rollerbox')
         slats(sx0 + 0.02, sx1 - 0.02, ry0, 2.94, zf, s, 0.07, slat_m, f'{tag}_rollerslat')
 
 
-def side_wall(idx, tag, xf, nx, z0, d, floors, h, zf, s, W):
-    """通りから見える側面の壁に、窓（開いたのと閉じた雨戸）、室外機、雨樋（縦の管）、メーターを付ける。
-    xf は壁の面の x、nx は外向き（-1 か +1）。W は側面の乱数（建物の番号から決まる）。"""
-    frame = MATS['frame']
-    fr = cmat('alu', (0.50, 0.52, 0.54), 0.5, 0.5)
-    dark = cmat('win_dark', (0.05, 0.05, 0.06), 0.95)
-    sh = cmat(f'sshut{idx}', W.choice(SHUTTER), 0.7)
+def side_openings(z0, d, floors):
+    """通りに見える側面の窓の位置：(za, zq, y0, y1)。壁の開口（body_boxes）と側面の窓の両方に使う。"""
     sw = (d - 1.0) / 3                       # 窓の並ぶ幅（奥行き方向に 3 列）
+    out = []
     for k in range(1, floors):
-        y0 = k * GROUND + 0.95; y1 = y0 + 1.25
+        y0 = k * GROUND + 0.95
         for c in range(3):   # 通りに見える壁には、空の階を作らない（窓を必ず 3 つ付ける）
             za = z0 + 0.5 + c * sw + sw * 0.2
-            zq = za + sw * 0.6
-            if W.random() < 0.4:
-                # 雨戸を閉めた窓
-                box(xf, xf + nx * 0.04, y0, y1, za - 0.03, zq + 0.03, sh, f'{tag}_sidesh')
-                yy = y0 + 0.1
-                while yy < y1 - 0.05:
-                    box(xf, xf + nx * 0.07, yy, yy + 0.02, za - 0.03, zq + 0.03, sh, f'{tag}_sideshslat')
-                    yy += 0.14
-            else:
-                za_, zq2 = za - 0.05, zq + 0.05
-                box(xf, xf + nx * 0.05, y1, y1 + 0.05, za_, zq2, fr, f'{tag}_sidewf')
-                box(xf, xf + nx * 0.05, y0 - 0.05, y0, za_, zq2, fr, f'{tag}_sidewf')
-                box(xf, xf + nx * 0.05, y0, y1, za_, za, fr, f'{tag}_sidewf')
-                box(xf, xf + nx * 0.05, y0, y1, zq, zq2, fr, f'{tag}_sidewf')
-                box(xf, xf + nx * 0.01, y0, y1, za, zq, dark, f'{tag}_sideint')
-                box(xf + nx * 0.015, xf + nx * 0.025, y0, y1, za, zq, MATS['glass'], f'{tag}_sideglass')
-            box(xf, xf + nx * 0.1, y0 - 0.1, y0 - 0.02, za - 0.1, zq + 0.1, frame, f'{tag}_sidesill')
+            out.append((za, za + sw * 0.6, y0, y0 + 1.25))
+    return out
+
+
+def side_wall(idx, tag, xf, nx, z0, d, floors, h, zf, s, W):
+    """通りから見える側面の壁に、窓（雨戸を閉めた窓と、ガラスの窓）、室外機、雨樋（縦の管）、メーターを付ける。
+    窓の開口は body_boxes で壁に空けてある。xf は壁の面の x、nx は外向き（-1 か +1）。W は側面の乱数。"""
+    for (za, zq, y0, y1) in side_openings(z0, d, floors):
+        if W.random() < 0.4:
+            window(idx, 'x', za, zq, y0, y1, xf, nx, W, kind='closed')
+        else:
+            window(idx, 'x', za, zq, y0, y1, xf, nx, W, kind='alu')
     # 室外機：通りから遠い端に、2 階以上の壁へ（約半分の階）
     zac = z0 + 0.2 if s > 0 else z0 + d - 0.95
     for k in range(1, floors):
@@ -535,11 +609,10 @@ def building(b, idx, rows):
         upper = mat(f'{tag}_metal', tone(R.choice(METAL), R), 0.45, 0.45)
         lower, pillar = upper, tile
     # 2階以上の壁（全奥行き）。1階は店先だけ奥へ下げ、両脇に柱を残す
-    body = s2_uv(box(x0, x0 + w, GROUND, h, z0, z0 + d, upper, f'{tag}_body_{arch}'))
     lo, hi = (z0, zb) if s > 0 else (zb, z0 + d)
     lowerobj = s2_uv(box(x0, x0 + w, 0, GROUND, lo, hi, lower, f'{tag}_lower'))
     if wtint:
-        paint_tint(body, wtint); paint_tint(lowerobj, wtint)
+        paint_tint(lowerobj, wtint)
     pw = 0.3
     pl = sorted([zb, zf])
     box(x0, x0 + pw, 0, GROUND, pl[0], pl[1], pillar, f'{tag}_pillarL')
@@ -558,6 +631,20 @@ def building(b, idx, rows):
             break
         up = upper_pattern(R, w)
     UPPER[idx] = up
+    # 2 階以上の壁（外皮に窓の開口を空ける。窓は壁面から RECESS だけ奥に引っ込む）
+    front_holes = []
+    for k in range(1, floors):
+        y0 = k * GROUND + up['base']; y1 = y0 + up['hgt']
+        for c in range(up['cols']):
+            wx0 = x0 + c * (w / up['cols']) + (w / up['cols']) * (1 - up['frac']) / 2
+            front_holes.append((wx0, wx0 + (w / up['cols']) * up['frac'], y0, y1))
+    left_open, right_open = exposed_sides(b, rows)
+    side_holes = side_openings(z0, d, floors)
+    body = multi_box(f'{tag}_body_{arch}', body_boxes(x0, x0 + w, z0, z0 + d, GROUND, h, s, front_holes,
+                                                      side_holes if left_open else [], side_holes if right_open else []), upper)
+    s2_uv(body)
+    if wtint:
+        paint_tint(body, wtint)
     # 屋上の縁（帯）：高さ、色、文字の板は店ごとに違う。帯の上に、笠木・一段高い箱・タンクを載せる
     fh = up['fh']
     fas = mat(f'{tag}_fascia', tone(FASCIA[up['fcol']], R), 0.75)
@@ -600,8 +687,23 @@ def building(b, idx, rows):
     box(px + 0.03, px + 0.19, 1.49, 1.52, zf + s * 0.03, zf + s * 0.04, red, f'{tag}_pricestroke')
     box(px + 0.03, px + 0.14, 1.34, 1.37, zf + s * 0.03, zf + s * 0.04, red, f'{tag}_pricestroke')
     # 突き出し看板：枠（濃い色）、看板の面、文字を書く白い板、壁の取り付け板と腕（上と下）
+    def blade_x(v):
+        """突き出し看板の取り付け位置：窓の開口（外皮の穴）の上に来ないように、ずらす。合う位置が無ければ None。"""
+        spans = [(h[0], h[1]) for h in front_holes if h[2] < GROUND + 1.75 and h[3] > GROUND + 1.0]
+        def free(q):
+            return all(q + 0.13 <= a or q - 0.05 >= c for a, c in spans)
+        if free(v) and x0 + 0.05 <= v and v + 0.08 <= x0 + w - 0.05:
+            return v
+        for a, c in spans:
+            for q in (c + 0.05, a - 0.13):
+                if x0 + 0.05 <= q and q + 0.08 <= x0 + w - 0.05 and free(q):
+                    return q
+        return None
+
+    bx = None
     if not balcony and R.random() < 0.6:
-        bx = x0 + R.uniform(0.2, w - 0.7)
+        bx = blade_x(x0 + R.uniform(0.2, w - 0.7))
+    if bx is not None:
         bt, bb = GROUND + 1.75, GROUND + 1.0          # 看板の上端と下端
         zs0, zs1 = zf + s * 0.04, zf + s * 0.66       # 壁から道へ出る幅
         tr = cmat('blade_trim', (0.12, 0.10, 0.09), 0.6)
@@ -636,13 +738,13 @@ def building(b, idx, rows):
         y0 = k * 3.1 + up['base']; y1 = y0 + up['hgt']
         for c in range(cols):
             wx0 = x0 + c * cw + cw * (1 - up['frac']) / 2; wx1 = wx0 + cw * up['frac']
-            window(idx, wx0, wx1, y0, y1, zf, s, R, up['wstyle'])
+            window(idx, 'z', wx0, wx1, y0, y1, zf, s, R, up['wstyle'])
             if arch == 'lattice':
                 lattice(idx, wx0, wx1, y0, y1, zf, s)
             if up['rail'] and c % 2 == 0:
                 mini_rail(idx, wx0, wx1, y0, zf, s)
             if R.random() < 0.3 and not (k == 1 and balcony):
-                box(wx1 - 0.6, wx1 - 0.05, y0 - 0.7, y0 - 0.2, zf + s * 0.09, zf + s * 0.55, MATS['ac'], f'{tag}_ac')
+                box(wx1 - 0.6, wx1 - 0.05, y0 - 0.7, y0 - 0.2, zf - s * 0.05, zf + s * 0.55, MATS['ac'], f'{tag}_ac')
     # トタンの店：横のリブ（波の筋）を正面の上の壁に
     if arch == 'corrugated':
         slats(x0, x0 + w, GROUND, h, zf, s, 0.5, cmat('rib', (0.36, 0.39, 0.41), 0.5, 0.45), f'{tag}_rib')
@@ -660,7 +762,7 @@ def building(b, idx, rows):
             px = bl + i * (bh - bl) / n
             box(px, px + 0.02, 3.9, 4.85, bz - s * 0.03, bz - s * 0.01, metal_m, f'{tag}_baluster')
         # 物干し竿と洗濯物
-        box(bl + 0.2, bh - 0.2, 4.45, 4.48, zf + s * 0.6, zf + s * 0.62, metal_m, f'{tag}_pole')
+        box(bl + 0.2, bh - 0.2, 4.45, 4.48, zf, zf + s * 0.62, metal_m, f'{tag}_pole')
         for i in range(R.randint(1, 3)):
             cx = bl + 0.3 + R.uniform(0, bh - bl - 1.2)
             box(cx, cx + R.uniform(0.35, 0.55), 4.0, 4.45, zf + s * 0.6, zf + s * 0.61,
