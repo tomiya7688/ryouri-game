@@ -91,7 +91,7 @@ FRAME = {k: mat('bike_' + k, hex_rgb(v), 0.45, 0.25) for k, v in
 
 # 実物の寸法（シティサイクルの目安）: 車輪直径 0.66m、ホイールベース 1.0m、サドル高 0.85m、ハンドル高 1.05m
 WHEEL_R = 0.33
-HUB_Y = 0.36                 # 車輪の中心の高さ（地面から）
+HUB_Y = WHEEL_R             # 車輪の中心の高さ（地面から）。中心の高さ = 半径 なので、タイヤの下端が y=0 に触れる
 
 
 def wheel(cx, cy, cz):
@@ -178,15 +178,15 @@ def bin_can(x, z, m):
 
 
 def aboard(idx, x, z):
-    """A 型看板。2 枚の看板（脚で支える）が上（頂点）で開き、足元で床に立つ。
+    """A 型看板（z は看板の中心の奥行き。脚の足元は z ± 0.42）。2 枚の看板（脚で支える）が上（頂点）で開き、足元で床に立つ。
     看板の外側の面は aboard_N_a / aboard_N_b（JS 側で文字を貼る）。
     内側の面は aboard_N_a_back / aboard_N_b_back（木の地色）。
     脚は看板の後ろの 2 本の丸棒で、看板の下端から下は脚だけが見える。"""
-    top = Vector(bl(x, 0.88, 0.0))
+    top = Vector(bl(x, 0.88, z))
     PANEL_BOTTOM = 0.12                       # 看板の下端の高さ（それより下は脚だけ）
     t_pan = (0.88 - PANEL_BOTTOM) / 0.88      # 頂点から下端までの割合
     for sgn, tag in ((1, 'a'), (-1, 'b')):
-        foot = Vector(bl(x, 0.0, sgn * 0.42))
+        foot = Vector(bl(x, 0.0, z + sgn * 0.42))
         d = top - foot
         dn = d.normalized()
         rot = Vector((0, 1, 0)).rotation_difference(dn)
@@ -195,7 +195,7 @@ def aboard(idx, x, z):
             normal = -normal
         # 脚：看板の後ろ（中心線上）に 2 本。頂点から足元まで
         for xo in (-0.26, 0.26):
-            tube((x + xo, 0.88, 0.0), (x + xo, 0.0, sgn * 0.42), 0.02, WOOD)
+            tube((x + xo, 0.88, z), (x + xo, 0.01, z + sgn * 0.42), 0.02, WOOD)   # 足先は傾いた断面が床に沈まないよう 1 cm 上
         # 看板の板（厚さ 0.02、中心線から外へ 0.03）
         Lp = d.length * t_pan
         center = top + (foot - top) * (t_pan / 2) + normal * 0.03
@@ -212,7 +212,7 @@ def aboard(idx, x, z):
         face_plane(center - normal * 0.011, dn, -normal, tw, th, WOOD, f'aboard_{idx}_{tag}_back')
     # 足元の床の横棒（2 脚の足をつなぐ）
     for xo in (-0.26, 0.26):
-        tube((x + xo, 0.04, -0.42), (x + xo, 0.04, 0.42), 0.015, WOOD)
+        tube((x + xo, 0.04, z - 0.42), (x + xo, 0.04, z + 0.42), 0.015, WOOD)
 
 
 def nobori(idx, x, z, pole_color):
@@ -227,17 +227,35 @@ def nobori(idx, x, z, pole_color):
 
 BICYCLES = [(-19, -3.4, 'blue', False), (1.5, -3.1, 'red', True), (15, -3.6, 'black', False)]
 BINS = [(0.5, -3.7, BIN_GREEN), (-4, -3.7, BIN_BLUE)]
-ABOARDS = [(-5, -2.8), (13, -2.8)]
+ABOARDS = [(-5, -3.5), (13, -3.5)]   # 北側の歩道（z -4.5..-2.4）の中。縁石（z -2.4）から 0.6 m 以上あける
 NOBORI = [(-20, -3.2), (8, -3.2), (19, -3.2)]
 
+def game_bounds(objs):
+    """オブジェクト群のゲーム座標の最小と最大（x, y, z）。Blender の (X, Y, Z) = (x, -z, y) から換算する。"""
+    bpy.context.view_layer.update()          # 新しく作った物の matrix_world を最新にする
+    pts = [o.matrix_world @ Vector(c) for o in objs if o.type == 'MESH' for c in o.bound_box]
+    gx = [p.x for p in pts]; gy = [p.z for p in pts]; gz = [-p.y for p in pts]
+    return (min(gx), min(gy), min(gz)), (max(gx), max(gy), max(gz))
+
+
 for x, z, k, basket in BICYCLES:
+    before = set(bpy.data.objects)
     bicycle(x, z, FRAME[k], basket)
+    new = [o for o in bpy.data.objects if o not in before]
+    lo, hi = game_bounds(new)
+    print(f'bicycle x={x} z={z} {k}: min=({lo[0]:.4f}, {lo[1]:.4f}, {lo[2]:.4f}) max=({hi[0]:.4f}, {hi[1]:.4f}, {hi[2]:.4f})')
 for x, z, m in BINS:
     bin_can(x, z, m)
 for i, (x, z) in enumerate(ABOARDS):
+    before = set(bpy.data.objects)
     aboard(i, x, z)
+    lo, hi = game_bounds([o for o in bpy.data.objects if o not in before])
+    print(f'aboard {i} x={x} z={z}: min=({lo[0]:.3f}, {lo[1]:.3f}, {lo[2]:.3f}) max=({hi[0]:.3f}, {hi[1]:.3f}, {hi[2]:.3f})')
 for i, (x, z) in enumerate(NOBORI):
+    before = set(bpy.data.objects)
     nobori(i, x, z, (0.5, 0.5, 0.5))
+    lo, hi = game_bounds([o for o in bpy.data.objects if o not in before])
+    print(f'nobori {i} x={x} z={z}: min=({lo[0]:.3f}, {lo[1]:.3f}, {lo[2]:.3f}) max=({hi[0]:.3f}, {hi[1]:.3f}, {hi[2]:.3f})')
 
 os.makedirs(OUT, exist_ok=True)
 bpy.ops.object.select_all(action='SELECT')
@@ -247,7 +265,7 @@ colliders = []
 for x, z, _ in BINS:
     colliders.append({'minX': x - 0.25, 'maxX': x + 0.25, 'minZ': z - 0.25, 'maxZ': z + 0.25})
 for x, z in ABOARDS:
-    colliders.append({'minX': x - 0.3, 'maxX': x + 0.3, 'minZ': z - 0.15, 'maxZ': z + 0.15})
+    colliders.append({'minX': x - 0.3, 'maxX': x + 0.3, 'minZ': z - 0.45, 'maxZ': z + 0.45})   # 脚の足元まで含む
 with open(os.path.join(OUT, 'street_sidewalk.json'), 'w', encoding='utf-8') as f:
     json.dump({'colliders': colliders, 'aboards': ABOARDS, 'nobori': NOBORI}, f, ensure_ascii=False, indent=1)
 print('exported sidewalk:', len(BICYCLES), 'bicycles', len(BINS), 'bins', len(ABOARDS), 'aboards', len(NOBORI), 'nobori')
