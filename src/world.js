@@ -105,7 +105,16 @@ export class World {
 
     // ガソリンスタンド（店の前の道、西側）
     this.block(-27, -17, 0, 0.3, 3, 9, 0xe8e8e8, { collide: false, shadow: false });
-    this.block(-26, -18, 0, 2.6, 2.5, 3.5, 0xdddddd);            // 屋根の柱
+    // 屋根の柱：当たり判定は従来どおりの箱（x -26..-18, z 2.5..3.5）のまま。
+    // 見た目は、白い一枚の壁に見えないように柱4本と庇の屋根にする
+    this.colliders.push({ minX: -26, maxX: -18, minZ: 2.5, maxZ: 3.5 });
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.9 });
+    for (const px of [-25.8, -18.2]) for (const pz of [2.7, 3.3]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.5, 0.2), canopyMat);
+      post.position.set(px, 1.25, pz); post.castShadow = true; this.scene.add(post);
+    }
+    const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.2, 1.4), canopyMat);
+    canopyRoof.position.set(-22, 2.6, 3.0); canopyRoof.castShadow = true; this.scene.add(canopyRoof);
     this.block(-24.8, -19.2, 0.3, 0.9, 4.5, 5.5, 0xcc2222);      // 給油機
     this.block(-24.8, -19.2, 0.3, 0.9, 6.5, 7.5, 0xcc2222);
     this.interact('gas', 'shop', -21, 6.5, 'ガソリンスタンド（給油）');
@@ -113,6 +122,7 @@ export class World {
     // 車（店の前）
     this.car = this.makeCar(0xc0392b);
     this.car.position.set(-12, 0, 1);
+    this.car.rotation.y = Math.PI / 2;   // 車体の長さを道（x 方向）に合わせる（parked 車と同じ向き）
     this.interact('car', 'shop', -12, -1.0, '車で畑へ（30分）');
   }
 
