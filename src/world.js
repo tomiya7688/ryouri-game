@@ -9,6 +9,7 @@ import { dressStreet } from './streetdress.js';
 import { buildShopExterior, buildShopSide } from './shopfront.js';
 import { applyLook } from './look.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createPerson } from './people.js';
 
 export const BOARD_CENTER = { x: -4.3, z: -12.2 };
 
@@ -16,46 +17,8 @@ export const SHOP_SPAWN = { x: 0, z: -9 };
 export const FARM_ORIGIN = { x: 300, z: 0 };
 export const FARM_SPAWN = { x: 300, z: 10 };
 
-const SKIN = [0xf1c7a5, 0xe0a97d, 0xc68642, 0x8d5524, 0xffdbb4];
-const HAIR = [0x1d1a17, 0x4b2e1f, 0x8a5a2b, 0xc9b28a, 0x6b6b6b, 0xe6e6e6];
-const CLOTH = [0xc0392b, 0x2e86c1, 0x27ae60, 0xf39c12, 0x8e44ad, 0x34495e, 0xecf0f1, 0x16a085, 0xd35400];
-
 const rand = (a, b) => a + Math.random() * (b - a);
-const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 
-// 人（来店客・通行人）の見た目をランダムに作る
-export function createPerson() {
-  const g = new THREE.Group();
-  const height = rand(0.92, 1.06);
-  const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 });
-  const shirt = pick(CLOTH), pants = pick([0x2c3e50, 0x34495e, 0x7f8c8d, 0x1c1c1c, 0x6d4c41]);
-  const skin = pick(SKIN), hair = pick(HAIR);
-  const female = Math.random() < 0.5;
-
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.85, 0.2), mat(pants));
-  const legR = legL.clone();
-  legL.position.set(-0.12, 0.42, 0); legR.position.set(0.12, 0.42, 0);
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(female ? 0.42 : 0.48, 0.7, 0.26), mat(shirt));
-  torso.position.set(0, 1.2, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), mat(skin));
-  head.position.set(0, 1.74, 0);
-  g.add(legL, legR, torso, head);
-
-  const hairStyle = Math.floor(Math.random() * 4);
-  if (hairStyle === 0) { // 短髪
-    const h = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(hair));
-    h.position.set(0, 1.78, -0.01); g.add(h);
-  } else if (hairStyle === 1) { // 長髪
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 0.2), mat(hair));
-    h.position.set(0, 1.6, -0.1); g.add(h);
-  } else if (hairStyle === 2) { // 帽子
-    const h = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.12, 16), mat(pick(CLOTH)));
-    h.position.set(0, 1.88, 0); g.add(h);
-  } // 3: スキンヘッド
-  g.scale.setScalar(height);
-  g.userData.height = height;
-  return g;
-}
 
 export class World {
   constructor(container) {
