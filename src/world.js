@@ -103,20 +103,23 @@ export class World {
     // 看板
     this.block(-2.2, 2.2, 3.2, 3.8, -4.2, -4.0, 0x8b1e1e, { collide: false });
 
-    // ガソリンスタンド（店の前の道、西側）
-    this.block(-27, -17, 0, 0.3, 3, 9, 0xe8e8e8, { collide: false, shadow: false });
-    // 屋根の柱：当たり判定は従来どおりの箱（x -26..-18, z 2.5..3.5）のまま。
-    // 見た目は、白い一枚の壁に見えないように柱4本と庇の屋根にする
-    this.colliders.push({ minX: -26, maxX: -18, minZ: 2.5, maxZ: 3.5 });
+    // ガソリンスタンド（店の前の道、西側）。車道（z -1.05..5.55）には入れず、南の歩道（z 6..9）の上に置く。
+    // 見た目と当たり判定は同じ位置にそろえる。
+    this.block(-27, -17, 0, 0.3, 6, 9, 0xe8e8e8, { collide: false, shadow: false });   // 給油の床
+    // 屋根の柱4本：柱の位置ごとに 0.2 m の当たり判定（柱の足元だけが歩けない場所）
     const canopyMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.9 });
-    for (const px of [-25.8, -18.2]) for (const pz of [2.7, 3.3]) {
+    for (const px of [-25.8, -18.2]) for (const pz of [6.5, 8.5]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.5, 0.2), canopyMat);
       post.position.set(px, 1.25, pz); post.castShadow = true; this.scene.add(post);
+      this.colliders.push({ minX: px - 0.1, maxX: px + 0.1, minZ: pz - 0.1, maxZ: pz + 0.1 });
     }
-    const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.2, 1.4), canopyMat);
-    canopyRoof.position.set(-22, 2.6, 3.0); canopyRoof.castShadow = true; this.scene.add(canopyRoof);
-    this.block(-24.8, -19.2, 0.3, 0.9, 4.5, 5.5, 0xcc2222);      // 給油機
-    this.block(-24.8, -19.2, 0.3, 0.9, 6.5, 7.5, 0xcc2222);
+    // 庇の屋根は頭の上（高さ 2.5 m 以上）。歩けない場所ではないので当たり判定は付けない
+    const canopyRoof = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.2, 2.2), canopyMat);
+    canopyRoof.position.set(-22, 2.6, 7.5); canopyRoof.castShadow = true; this.scene.add(canopyRoof);
+    // 給油機（2基）：見た目の箱と同じ位置に当たり判定を付ける。歩道の外側（南）寄り
+    // 給油機 1 は、歩道の植木（z 7.2..7.6 の当たり判定）と重ならないように z 7.7 から置く
+    this.block(-24.8, -19.2, 0.3, 0.9, 7.7, 8.2, 0xcc2222);      // 給油機 1
+    this.block(-24.8, -19.2, 0.3, 0.9, 8.5, 9.0, 0xcc2222);      // 給油機 2
     this.interact('gas', 'shop', -21, 6.5, 'ガソリンスタンド（給油）');
 
     // 車（店の前）
