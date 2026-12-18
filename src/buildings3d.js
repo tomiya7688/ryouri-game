@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import glbUrl from './assets/models/street_buildings.glb';
 import layout from './assets/models/street_layout.json';
+import housesUrl from './assets/models/street_houses.glb';
+import housesLayout from './assets/models/street_houses.json';
 import propsUrl from './assets/models/street_props.glb';
 import propsLayout from './assets/models/street_props.json';
 import sidewalkUrl from './assets/models/street_sidewalk.glb';
@@ -94,6 +96,18 @@ export function loadStreetBuildings(world) {
   for (const b of layout) {
     world.colliders.push({ minX: b.x0, maxX: b.x0 + b.w, minZ: b.z0, maxZ: b.z0 + b.d });
   }
+  // 住宅（street_houses.glb、street_houses.json。作り方は tools/blender/build_street.py の build_house）
+  for (const h of housesLayout) {
+    world.colliders.push({ minX: h.x0, maxX: h.x0 + h.w, minZ: h.z0, maxZ: h.z0 + h.d });
+  }
+  new GLTFLoader().load(housesUrl, gltf => {
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = true; o.receiveShadow = true;
+      if (WINDOW_MATERIALS.has(o.material?.name)) { o.castShadow = false; o.receiveShadow = false; }
+    });
+    world.scene.add(gltf.scene);
+  }, undefined, err => console.error('住宅の読み込みに失敗', err));
   new GLTFLoader().load(glbUrl, gltf => {
     gltf.scene.traverse(o => {
       if (!o.isMesh) return;

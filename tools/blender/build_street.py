@@ -1202,6 +1202,126 @@ def layout():
     return north + south
 
 
+# ---- 住宅（家）。店とは別の GLB（street_houses.glb）。乱数は使わない（店の配置の乱数を変えないため）----
+HOUSE_W, HOUSE_D = 5.5, 7.5          # 間口、奥行き（m）
+HOUSE_FLOORS, HOUSE_STOREY = 2, 2.9  # 2 階建て、階高（m）
+HOUSE_WALL_TOP = HOUSE_FLOORS * HOUSE_STOREY   # 壁の上端 5.8 m
+HOUSE_EAVE = 0.6                     # 軒の張り出し（m）
+PASSAGE = 2.0                        # 列の端と家の間の横の通路の幅（m）
+PATH_GAP = 1.5                       # 路地の奥の家と、列の後ろの壁との間（路地の続き、m）
+NORTH_BACK, NORTH_FRONT = -14.5, -4.5   # 北列の後ろの壁と、道に面する壁（z）
+SOUTH_FRONT, SOUTH_BACK = 9.0, 19.0     # 南列の道に面する壁と、後ろの壁（z）
+
+
+def house_layout(rows, alleys):
+    """家の位置。路地ごとに奥に 1 軒（9 軒）、列の両端に 1 軒ずつ（4 軒）。店の配置は変えない。
+    戻り値の各家は street_houses.json の項目（x0, z0, w, d, floors, front, entrance）と、
+    作るときの向き（door: 'front' は道側の壁の戸、'side' は横の壁の戸）を持つ。"""
+    north = [b for b in rows if b['z0'] < 0]
+    south = [b for b in rows if b['z0'] > 0]
+    n_lo, n_hi = min(b['x0'] for b in north), max(b['x0'] + b['w'] for b in north)
+    s_lo, s_hi = min(b['x0'] for b in south), max(b['x0'] + b['w'] for b in south)
+    W, D = HOUSE_W, HOUSE_D
+    houses = []
+    # 路地の奥：路地の中心に合わせ、列の後ろの壁から PATH_GAP 離して、玄関を路地に向ける
+    for a in alleys:
+        cx = (a['x0'] + a['x1']) / 2
+        if a['z_side'] == 'north':
+            zf = NORTH_BACK - PATH_GAP                   # 家の道側（路地側）の壁は z1
+            z0, front = zf - D, '+z'
+        else:
+            zf = SOUTH_BACK + PATH_GAP                   # 家の道側（路地側）の壁は z0
+            z0, front = zf, '-z'
+        houses.append({'x0': round(cx - W / 2, 3), 'z0': round(z0, 3), 'w': W, 'd': D, 'floors': HOUSE_FLOORS,
+                       'front': front, 'entrance': {'x': round(cx, 3), 'z': round(zf, 3)}, 'door': 'front'})
+    # 列の両端：列の端から PASSAGE の横の通路を空けて、玄関を通路に向ける（道側の壁は列と同じ線）
+    ends = [
+        (n_hi + PASSAGE, NORTH_FRONT - D, '+z', 'west'),    # 北列の東の端：玄関は西の壁（通路側）
+        (n_lo - PASSAGE - W, NORTH_FRONT - D, '+z', 'east'),  # 北列の西の端：玄関は東の壁
+        (s_lo - PASSAGE - W, SOUTH_FRONT, '-z', 'east'),     # 南列の西の端
+        (s_hi + PASSAGE, SOUTH_FRONT, '-z', 'west'),         # 南列の東の端
+    ]
+    for x0, z0, front, door_side in ends:
+        zc = z0 + D / 2
+        xs = x0 if door_side == 'west' else x0 + W       # 玄関の壁の x
+        houses.append({'x0': round(x0, 3), 'z0': round(z0, 3), 'w': W, 'd': D, 'floors': HOUSE_FLOORS,
+                       'front': front, 'entrance': {'x': round(xs, 3), 'z': round(zc, 3)}, 'door': 'side',
+                       'side': door_side})
+    return houses
+
+
+def house_mats():
+    """家の材質。外壁は店よりくすんだモルタル（画像は店と同じ灰色の画像）、瓦屋根、木の戸、白い枠、石の段。"""
+    return {
+        'wall': mat('h_wall', (0.55, 0.52, 0.47), 0.9, image='shophouse_mortar_grey.png'),
+        'roof': MATS['roof'], 'frame': MATS['frame'], 'glass': MATS['glass'], 'wood': MATS['wood'],
+        'stone': cmat('h_stone', (0.55, 0.54, 0.50), 0.9),
+        'plate': cmat('h_plate', (0.80, 0.78, 0.70), 0.6),
+        'pot': cmat('h_pot', (0.55, 0.30, 0.20), 0.8),
+        'leaf': cmat('h_leaf', (0.20, 0.42, 0.18), 0.9),
+        'cloth': cmat('h_cloth', (0.88, 0.88, 0.86), 0.9),
+    }
+
+
+def house_window(M, xa, xb, ya, yb, zf, s, name):
+    """窓（壁の面に付く）：枠、ガラス（枠の手前）、窓台（12 cm 出す）、雨戸（片側）。"""
+    box(xa - 0.05, xb + 0.05, ya - 0.05, yb + 0.05, zf, zf + s * 0.05, M['frame'], name + '_frame')
+    box(xa, xb, ya, yb, zf + s * 0.05, zf + s * 0.06, M['glass'], name + '_glass')
+    box(xa - 0.1, xb + 0.1, ya - 0.1, ya - 0.05, zf, zf + s * 0.14, M['frame'], name + '_sill')
+    box(xa - 0.45, xa - 0.07, ya - 0.05, yb + 0.05, zf, zf + s * 0.03, M['wood'], name + '_shutter')
+
+
+def build_house(h, i, M):
+    """2 階建ての住宅 1 軒。部品の名前は b<番号>_ で始める（check_structure.py と同じ番号）。
+    壁は 1 階（b<番号>_lower）と 2 階（b<番号>_body_upper）、屋根は切妻（尾根が道と平行）。"""
+    x0, z0, w, d = h['x0'], h['z0'], h['w'], h['d']
+    x1, z1 = x0 + w, z0 + d
+    s = 1 if h['front'] == '+z' else -1
+    zf = z1 if s > 0 else z0                 # 道（または路地）に面する壁
+    tag = f'b{i}'
+    H = HOUSE_WALL_TOP
+    s2_uv(box(x0, x1, 0, HOUSE_STOREY, z0, z1, M['wall'], f'{tag}_lower'))
+    s2_uv(box(x0, x1, HOUSE_STOREY, H, z0, z1, M['wall'], f'{tag}_body_upper'))
+    # 切妻の屋根（尾根は x 方向、道と平行）。軒は前後に HOUSE_EAVE 出す
+    zm = (z0 + z1) / 2
+    roof = prism_x(x0, x1, [(z0 - HOUSE_EAVE, H - 0.25), (zm, H + 1.9), (z1 + HOUSE_EAVE, H - 0.25)],
+                   M['roof'], f'{tag}_roof')
+    s2_uv(roof)
+    # 2 階の窓（2 つ）と 1 階の窓（1 つ）：道に面する壁
+    for k, (ra, rb) in enumerate([(1.0, 1.7), (3.8, 4.5)]):
+        house_window(M, x0 + ra, x0 + rb, 4.1, 4.9, zf, s, f'{tag}_win2_{k}')
+    house_window(M, x0 + 0.6, x0 + 1.3, 1.3, 2.1, zf, s, f'{tag}_win1')
+    # 洗濯竿と洗濯物（2 階の窓の下）
+    box(x0 + 0.2, x0 + 0.9, 3.6, 3.7, zf, zf + s * 0.5, M['frame'], f'{tag}_rod')
+    box(x0 + 0.3, x0 + 0.7, 2.9, 3.6, zf + s * 0.45, zf + s * 0.5, M['cloth'], f'{tag}_cloth')
+    if h['door'] == 'front':
+        # 路地の奥の家：玄関は道（路地）に面する壁の中央。引き戸（2 枚）、表札、石の段
+        xc = h['entrance']['x']
+        dx0, dx1 = xc - 0.45, xc + 0.45
+        box(dx0 - 0.06, dx1 + 0.06, 0, 2.3, zf, zf + s * 0.06, M['frame'], f'{tag}_door_frame')
+        box(dx0, xc, 0, 2.2, zf + s * 0.06, zf + s * 0.10, M['wood'], f'{tag}_door_a')
+        box(xc, dx1, 0, 2.2, zf + s * 0.09, zf + s * 0.13, M['wood'], f'{tag}_door_b')
+        box(dx1 + 0.12, dx1 + 0.52, 1.3, 1.75, zf, zf + s * 0.03, M['plate'], f'{tag}_nameplate')
+        box(dx0 - 0.25, dx1 + 0.25, 0, 0.16, zf, zf + s * 0.6, M['stone'], f'{tag}_step')
+        px = x0 + 0.1                       # 植木鉢は玄関の脇（窓の下）
+        pz0, pz1 = zf + s * 0.2, zf + s * 0.55
+    else:
+        # 列の端の家：玄関は横の壁（通路側）。戸、表札、石の段
+        xs = h['entrance']['x']
+        zc = h['entrance']['z']
+        sx = -1 if h.get('side') == 'west' else 1    # 外向き（横の壁から通路へ）
+        box(xs, xs + sx * 0.06, 0, 2.3, zc - 0.55, zc + 0.55, M['frame'], f'{tag}_door_frame')
+        box(xs + sx * 0.06, xs + sx * 0.10, 0, 2.2, zc - 0.5, zc + 0.02, M['wood'], f'{tag}_door_a')
+        box(xs + sx * 0.09, xs + sx * 0.13, 0, 2.2, zc - 0.02, zc + 0.5, M['wood'], f'{tag}_door_b')
+        box(xs, xs + sx * 0.03, 1.3, 1.75, zc + 0.62, zc + 1.0, M['plate'], f'{tag}_nameplate')
+        box(xs, xs + sx * 0.6, 0, 0.16, zc - 0.7, zc + 0.7, M['stone'], f'{tag}_step')
+        px = x1 - 0.45 if sx < 0 else x0 + 0.1   # 植木鉢は通路と反対側の角
+        pz0, pz1 = zf + s * 0.2, zf + s * 0.55
+    # 植木鉢（土の鉢と葉）
+    box(px, px + 0.35, 0, 0.3, pz0, pz1, M['pot'], f'{tag}_pot')
+    box(px - 0.05, px + 0.4, 0.3, 0.7, pz0 - s * 0.05, pz1 + s * 0.05, M['leaf'], f'{tag}_plant')
+
+
 if ONLY_SHOPHOUSE2:
     # テスト用：2階建て店舗兼住宅 1 棟だけ（商店街の配置 layout() は使わない）
     rows = [{'x0': -2.5, 'z0': -10.0, 'w': 5.0, 'd': 10.0, 'floors': 2, 'front': '+z'}]
@@ -1229,3 +1349,16 @@ else:
     with open(os.path.join(OUT, 'street_alleys.json'), 'w', encoding='utf-8') as f:
         json.dump(ALLEYS, f, ensure_ascii=False, indent=1)
     print('exported', len(rows), 'buildings,', len(ALLEYS), 'alleys to', OUT)
+    # 家（住宅）は店と別の GLB。店の部品を消してから作るので、店の GLB と店の配置は上のまま
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    houses = house_layout(rows, ALLEYS)
+    HM = house_mats()
+    for i, h in enumerate(houses):
+        build_house(h, i, HM)
+    bpy.ops.object.select_all(action='SELECT')
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'street_houses.glb'), export_format='GLB', use_selection=False)
+    keys = ('x0', 'z0', 'w', 'd', 'floors', 'front', 'entrance')
+    with open(os.path.join(OUT, 'street_houses.json'), 'w', encoding='utf-8') as f:
+        json.dump([{k: h[k] for k in keys} for h in houses], f, ensure_ascii=False, indent=1)
+    print('exported', len(houses), 'houses to', OUT)
