@@ -303,9 +303,24 @@ def road_patch():
         rgb[better] = colour
         a[better] = alpha[better]
 
-    for zf, sig, amt in ((0.3, 0.35, 0.2), (0.7, 0.4, 0.18)):   # タイヤの通る筋（車線の中）
+    for zf, sig, amt in ((0.3, 0.3, 0.3), (0.7, 0.34, 0.26)):   # タイヤの通る筋（車線の中。場所で濃さがむら）
         dy = (yy - zf * H) / (sig * PX)
-        put(amt * np.exp(-dy ** 2 / 2) * np.clip(0.4 + 1.2 * shape, 0, 1), (38, 40, 44))
+        put(amt * np.exp(-dy ** 2 / 2) * np.clip(0.2 + 1.5 * shape, 0, 1), (38, 40, 44))
+    seams = []                                                   # 補修の継ぎ目（車道を横切る筋、2.5〜5.5 m おき）
+    x = r.uniform(0.5, 2.5) * PX
+    while x < W:
+        ys = np.arange(0, H + 6, 6)
+        wob = np.clip(np.cumsum(r.normal(0, 0.5, len(ys))), -6, 6)
+        seams.append(list(zip(x + wob, ys)))
+        x += r.uniform(2.5, 5.5) * PX
+    put(line_mask((W, H), seams, 3) * 0.5, (34, 36, 40))
+    put(line_mask((W, H), [[(px + 3, py) for px, py in s] for s in seams], 2) * 0.18, (96, 98, 102))
+    for _ in range(9):                                           # 油のしみ（小さく、濃いめ）
+        cx, cy = r.uniform(0, W), r.uniform(0, H)
+        rx = r.uniform(0.12, 0.35) * PX
+        ry = rx * r.uniform(0.5, 0.9)
+        dist = np.sqrt(((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2) + 0.5 * (shape - 0.5)
+        put(np.clip((1 - dist) * 6, 0, 1) * r.uniform(0.25, 0.4), (30, 32, 36))
     for _ in range(14):                                          # 補修の継ぎはぎ（縁をゆがめる）
         rx = r.uniform(0.35, 1.4) * PX
         ry = rx * r.uniform(0.45, 0.9)
@@ -316,7 +331,7 @@ def road_patch():
         if r.random() < 0.7:
             put(edge * r.uniform(0.45, 0.6), (34, 36, 40))       # 黒いタールの継ぎ
         else:
-            put(edge * r.uniform(0.3, 0.4), (98, 100, 104))      # 新しい舗装の継ぎ
+            put(edge * r.uniform(0.2, 0.3), (84, 86, 90))        # 新しい舗装の継ぎ（薄く）
     cracks = [wander(r, r.uniform(30, W - 30), r.uniform(30, H - 30), r.uniform(0.3, 0.9) * PX, 6,
                      (0, W, 0, H)) for _ in range(12)]
     put(line_mask((W, H), cracks, 2) * 0.45, (40, 42, 46))
@@ -339,8 +354,24 @@ def paving_walk():
             warm = r.uniform(-2, 3)
             arr[j * T:(j + 1) * T, i * T:(i + 1) * T] = (196 + t + warm, 192 + t, 182 + t - warm)
     m = periodic_noise(r, S, S, power=1.6)
-    arr *= (0.94 + 0.10 * m)[..., None]
+    arr *= (0.92 + 0.16 * m)[..., None]
     arr += ((r.random((S, S)) - 0.5) * 10)[..., None]
+    cracks = []                                                  # 割れ目（タイルの中だけ。目地は通らない）
+    for j in range(8):
+        for i in range(8):
+            if r.random() < 0.25:
+                x0 = i * T + r.uniform(0.2, 0.8) * T
+                y0 = j * T + r.uniform(0.2, 0.8) * T
+                cracks.append(wander(r, x0, y0, r.uniform(0.12, 0.3) * T, 3,
+                                     (i * T + 4, (i + 1) * T - 4, j * T + 4, (j + 1) * T - 4)))
+    arr *= (1 - 0.22 * line_mask((S, S), cracks, 2))[..., None]
+    gm = np.zeros((S, S))                                        # 目地の近くの汚れ（目地の位置は動かさない）
+    for i in range(9):
+        gm[:, max(i * T - 2, 0):min(i * T + 2, S)] = 1
+    for j in range(9):
+        gm[max(j * T - 2, 0):min(j * T + 2, S), :] = 1
+    near = np.asarray(Image.fromarray((gm * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(7))).astype(float) / 255
+    arr *= (1 - 0.12 * near)[..., None]
     grout = (138, 133, 122)
     for i in range(9):                                           # 縦目地（直線、等間隔、幅 4 px）
         arr[:, max(i * T - 2, 0):min(i * T + 2, S)] = grout
@@ -361,6 +392,19 @@ def paving_walk():
         ImageDraw.Draw(img).polygon(poly, fill=255)
         mk = np.asarray(img.filter(ImageFilter.GaussianBlur(1.5))).astype(float) / 255
         blend(arr, mk * r.uniform(0.5, 0.7), (60, 60, 64))
+    for _ in range(14):                                          # 落ち葉（小さく、数枚）
+        cx, cy = r.uniform(30, S - 30, 2)
+        a = r.uniform(0, np.pi)
+        ln = r.uniform(5, 10)
+        wd = ln * r.uniform(0.35, 0.5)
+        col = [(120, 96, 58), (92, 108, 56), (146, 116, 68), (104, 78, 50)][r.integers(0, 4)]
+        t = np.linspace(0, 2 * np.pi, 16)[:-1]
+        poly = [(cx + ln * np.cos(k) * np.cos(a) - wd * np.sin(k) * np.sin(a),
+                 cy + ln * np.cos(k) * np.sin(a) + wd * np.sin(k) * np.cos(a)) for k in t]
+        img = Image.new('L', (S, S), 0)
+        ImageDraw.Draw(img).polygon(poly, fill=255)
+        mk = np.asarray(img.filter(ImageFilter.GaussianBlur(0.6))).astype(float) / 255
+        blend(arr, mk * 0.9, col)
     return to_image(arr)
 
 

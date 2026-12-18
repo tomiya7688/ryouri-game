@@ -34,11 +34,13 @@ function speckle(g, w, h, n, colors, rMin, rMax) {
   g.globalAlpha = 1;
 }
 
-// 画像ファイルを、繰り返し付きのテクスチャにする（sRGB）
-function fileTex(url, rep) {
+// 画像ファイルを、繰り返し付きのテクスチャにする（sRGB）。
+// 開始位置は乱数でずらす（同じ模様の繰り返しが目立たないように）。歩道は目地の向きを保つため x だけずらす
+function fileTex(url, rep, off = [Math.random(), Math.random()]) {
   const t = new THREE.TextureLoader().load(url);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(rep[0], rep[1]);
+  t.offset.set(off[0], off[1]);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
@@ -89,6 +91,31 @@ function overlayMat(map) {
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
 }
+
+// 排水の汚れ（車道の縁の黒い筋）：横長の絵。縁に沿って、長さの違う筋を重ねる
+const drainTex = () => canvasTex(2048, 64, (g, w, h) => {
+  for (let k = 0; k < 70; k++) {
+    let y = rnd(0, h);
+    const len = rnd(80, 700);
+    g.strokeStyle = pick(['#1b1c1f', '#2a2b2e', '#141517']);
+    g.globalAlpha = rnd(0.1, 0.4);
+    g.lineWidth = rnd(1, 4);
+    g.beginPath();
+    g.moveTo(rnd(-40, w), y);
+    for (let x = 0; x < len; x += 14) { y = Math.min(h, Math.max(0, y + rnd(-1.2, 1.2))); g.lineTo(rnd(0, w), y); }
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+});
+
+// 縁石の天端：少し明るい塗り、欠けた所の暗い点
+const kerbTopTex = () => canvasTex(2048, 32, (g, w, h) => {
+  g.fillStyle = 'rgba(236,234,228,0.3)'; g.fillRect(0, 0, w, h);
+  for (let k = 0; k < 50; k++) {
+    g.fillStyle = pick(['rgba(92,90,84,0.5)', 'rgba(120,118,110,0.4)']);
+    g.beginPath(); g.arc(rnd(0, w), rnd(0, h), rnd(1.5, 4), 0, Math.PI * 2); g.fill();
+  }
+});
 
 // 白線：点線は一本ごとに濃さが違い、途切れたものもある（摩耗）。実線は塗りむらのある帯
 function markingTex(dashed) {
@@ -189,6 +216,9 @@ export function dressStreet(world) {
   const road = new THREE.MeshStandardMaterial({ map: fileTex(roadUrl, [16, 1.8 * ROAD_LEN / 9.2]), roughness: 0.97 });
   flatPlane(world, -62, 62, ROAD_N, ROAD_S, 0.03, road);                 // 車道（約6.6m）
   flatPlane(world, -62, 62, ROAD_N, ROAD_S, 0.033, overlayMat(fileTex(roadPatchUrl, [4, ROAD_LEN / 9.2])));
+  // 車道と側溝の境の排水の汚れ（車道側 0.4 m）
+  flatPlane(world, -62, 62, ROAD_N, ROAD_N + 0.4, 0.0395, overlayMat(drainTex()));
+  flatPlane(world, -62, 62, ROAD_S - 0.4, ROAD_S, 0.0395, overlayMat(drainTex()));
 
   // 側溝（コンクリートの樋）と縁石（歩道より 15 cm 高い段）
   const gutterMat = new THREE.MeshStandardMaterial({ color: 0x6a6a66, roughness: 0.9 });
@@ -197,6 +227,8 @@ export function dressStreet(world) {
   const kerbMat = new THREE.MeshStandardMaterial({ color: 0xb9b6ad, roughness: 0.9 });
   block(world, -62, 62, 0, 0.15, KERB_N[0], KERB_N[1], kerbMat);         // 北の縁石
   block(world, -62, 62, 0, 0.15, KERB_S[0], KERB_S[1], kerbMat);         // 南の縁石
+  flatPlane(world, -62, 62, KERB_N[0], KERB_N[1], 0.152, overlayMat(kerbTopTex()));   // 北の縁石の天端
+  flatPlane(world, -62, 62, KERB_S[0], KERB_S[1], 0.152, overlayMat(kerbTopTex()));   // 南の縁石の天端
 
   // 雨水ますの蓋：側溝の上に 8 m おき
   const grate = new THREE.MeshStandardMaterial({ map: grateTex(), roughness: 0.6, metalness: 0.5 });
@@ -216,9 +248,9 @@ export function dressStreet(world) {
   flatPlane(world, -62, 62, ROAD_S - 0.4, ROAD_S - 0.25, 0.036, overlayMat(markingTex(false)));
 
   // 歩道：50 cm 格子の真っ直ぐな舗装（4 m の絵を 31 回、奥行き 3.0 m は 4 m の絵の 0.75 回分）
-  const walkN = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 0.75]), roughness: 0.95 });
+  const walkN = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 0.75], [Math.random(), 0]), roughness: 0.95 });
   flatPlane(world, -62, 62, WALK_N[0], WALK_N[1], 0.03, walkN);        // 北側の歩道（店の前）
-  const walkS = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 0.75]), roughness: 0.95 });
+  const walkS = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 0.75], [Math.random(), 0]), roughness: 0.95 });
   flatPlane(world, -62, 62, WALK_S[0], WALK_S[1], 0.03, walkS);        // 南側の歩道（店の前）
   const tact = new THREE.MeshStandardMaterial({ map: tactileTex([44, 1]), roughness: 0.6 });
   flatPlane(world, -62, 62, KERB_S[1] + 0.05, KERB_S[1] + 0.35, 0.035, tact);   // 点字ブロック（縁石の内側）
