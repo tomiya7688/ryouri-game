@@ -1162,18 +1162,44 @@ def sign_info(b):
     return b
 
 
+ALLEY_W = (1.5, 2.5)     # 路地の幅（m）
+ALLEY_MIN_GAP = 4.0      # 北列と南列の路地の中心どうしの最小距離（同じ x にならないように）
+SHOP_RUN = (2, 3)        # 路地までに並べる店の数（2〜3 店。4 店以上は続けない）
+
+
+def street_row(x_start, x_end, z0, front, side, other_centers):
+    """一列の店を並べ、店と店の間に路地を入れる。店の list と路地の list を返す。
+    other_centers は反対側の列の路地の中心 x。これに近い位置には路地を入れない。"""
+    shops, alleys = [], []
+    x = x_start
+    run, target = 0, random.choice(SHOP_RUN)
+    while x < x_end - 0.01:
+        if run >= target:
+            aw = random.uniform(*ALLEY_W)
+            cx = x + aw / 2
+            fits = x_end - (x + aw) >= 4.5          # 路地の後に店が入る余地がある
+            clear = all(abs(cx - oc) >= ALLEY_MIN_GAP for oc in other_centers)
+            if fits and (clear or run >= 3):
+                alleys.append({'x0': round(x, 3), 'x1': round(x + aw, 3), 'z_side': side})
+                x += aw; run = 0; target = random.choice(SHOP_RUN)
+                continue
+            if fits and run < 3:
+                target = run + 1                     # 反対列とずれるよう、もう1店置いてから入れ直す
+        w = min(random.uniform(4.5, 7.0), x_end - x)
+        shops.append(sign_info({'x0': x, 'z0': z0, 'w': w, 'd': 10, 'floors': random.choice([2, 2, 3, 3, 3, 4]), 'front': front}))
+        x += w; run += 1
+    return shops, alleys
+
+
 def layout():
-    """二列の商店街。向かい合う建物の間は約13m（車道と両側の歩道を含む）。"""
-    rows = []
-    x = 8.0
-    while x < 59.5:
-        w = min(random.uniform(4.5, 7.0), 60 - x)
-        rows.append(sign_info({'x0': x, 'z0': -14.5, 'w': w, 'd': 10, 'floors': random.choice([2, 2, 3, 3, 3, 4]), 'front': '+z'})); x += w
-    x = -60.0
-    while x < 59.5:
-        w = min(random.uniform(4.5, 7.0), 60 - x)
-        rows.append(sign_info({'x0': x, 'z0': 9.0, 'w': w, 'd': 10, 'floors': random.choice([2, 2, 3, 3, 3, 4]), 'front': '-z'})); x += w
-    return rows
+    """二列の商店街。向かい合う建物の間は約13m（車道と両側の歩道を含む）。
+    店と店の間に路地（1.5〜2.5m）を入れる。路地は ALLEYS（グローバル）に入れ、main で書き出す。"""
+    global ALLEYS
+    south, south_alleys = street_row(-60.0, 59.5, 9.0, '-z', 'south', [])
+    north, north_alleys = street_row(8.0, 59.5, -14.5, '+z', 'north',
+                                     [(a['x0'] + a['x1']) / 2 for a in south_alleys])
+    ALLEYS = north_alleys + south_alleys
+    return north + south
 
 
 if ONLY_SHOPHOUSE2:
@@ -1199,4 +1225,7 @@ else:
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'street_buildings.glb'), export_format='GLB', use_selection=False)
     with open(os.path.join(OUT, 'street_layout.json'), 'w', encoding='utf-8') as f:
         json.dump(rows, f, ensure_ascii=False, indent=1)
-    print('exported', len(rows), 'buildings to', OUT)
+    # 路地（次の作業で家の位置に使う）。street_layout.json は配列のままにして world.js の読み込みを変えない
+    with open(os.path.join(OUT, 'street_alleys.json'), 'w', encoding='utf-8') as f:
+        json.dump(ALLEYS, f, ensure_ascii=False, indent=1)
+    print('exported', len(rows), 'buildings,', len(ALLEYS), 'alleys to', OUT)
