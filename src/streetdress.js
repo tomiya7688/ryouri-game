@@ -206,7 +206,11 @@ export function dressStreet(world) {
   // 街の外（北の店の裏、西の端）は草地。砂利の黒い面を見せない。
   // 縁石で街と区切る：北は店の裏の線（z -4.5）、西は街の端（x -62）。駐車場の入口（x -62..-40）は空けておく
   const grass = new THREE.MeshStandardMaterial({ color: 0x5e8a45, roughness: 1 });
-  flatPlane(world, -200, 200, -200, -4.5, -0.02, grass);                // 北の外（店の裏）
+  // 北の店の足元（z -5.0..-4.5）は歩道と同じ舗装の帯にする。店の壁が歩道の縁より奥にあると、
+  // その隙間から草の面が見えて、店の前の緑の筋になるため（草は z -5.0 より外だけ）
+  const apron = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 0.125], [Math.random(), 0]), roughness: 0.95 });
+  flatPlane(world, -62, 62, -5.0, -4.5, 0.03, apron);
+  flatPlane(world, -200, 200, -200, -5.0, -0.02, grass);                // 北の外（店の裏）
   flatPlane(world, -200, -62, -4.5, 200, -0.02, grass);                 // 西の外
   block(world, -62.2, -62, 0, 0.12, -14, 9, curbMaterial());            // 西の縁石（駐車場の西側も含む）
   block(world, -40, 8, 0, 0.12, -4.7, -4.5, curbMaterial());            // 北の縁石（店の裏の線）
