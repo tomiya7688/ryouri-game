@@ -81,13 +81,29 @@ function signPlane(b, i) {
   return plane;
 }
 
+// 窓の部品（ガラス、店内の明かり、レース、桟）。GLB の材質名で判定する。
+// 窓は壁の奥（約 20cm）にあるので、建物の影を受けると真っ黒な平面に見える。
+// そこで影を落とさず、影も受けないようにして、窓が明るいガラスの面として見えるようにする。
+const WINDOW_MATERIALS = new Set(['glass', 'glass_vc', 'win_inner', 'lace', 'frame']);
+
+// 店の中の箱（b○_interior、材質 shop_dark の暗い灰色）。窓越しに見える店内なので、
+// 店内の明かりとして、ほのかな暖色の発光を足す（窓から見たとき、店の中が明るく見える）。
+const INTERIOR_GLOW = [0.42, 0.27, 0.12];
+
 export function loadStreetBuildings(world) {
   for (const b of layout) {
     world.colliders.push({ minX: b.x0, maxX: b.x0 + b.w, minZ: b.z0, maxZ: b.z0 + b.d });
   }
   new GLTFLoader().load(glbUrl, gltf => {
     gltf.scene.traverse(o => {
-      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+      if (!o.isMesh) return;
+      o.castShadow = true; o.receiveShadow = true;
+      if (WINDOW_MATERIALS.has(o.material?.name)) { o.castShadow = false; o.receiveShadow = false; }
+      if (/_interior$/.test(o.name)) {
+        // 材質は店ごとに共有されているので、複製してから発光だけ変える（他の材質には効かない）
+        o.material = o.material.clone();
+        o.material.emissive.setRGB(...INTERIOR_GLOW);
+      }
     });
     world.scene.add(gltf.scene);
     layout.forEach((b, i) => world.scene.add(signPlane(b, i)));
