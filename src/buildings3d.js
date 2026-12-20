@@ -7,6 +7,7 @@ import glbUrl from './assets/models/street_buildings.glb';
 import layout from './assets/models/street_layout.json';
 import housesUrl from './assets/models/street_houses.glb';
 import housesLayout from './assets/models/street_houses.json';
+import nameplatesLayout from './assets/models/street_houses_nameplates.json';
 import propsUrl from './assets/models/street_props.glb';
 import propsLayout from './assets/models/street_props.json';
 import sidewalkUrl from './assets/models/street_sidewalk.glb';
@@ -108,6 +109,7 @@ export function loadStreetBuildings(world) {
     });
     world.scene.add(gltf.scene);
   }, undefined, err => console.error('住宅の読み込みに失敗', err));
+  loadHouseNameplates(world);
   new GLTFLoader().load(glbUrl, gltf => {
     gltf.scene.traverse(o => {
       if (!o.isMesh) return;
@@ -122,6 +124,35 @@ export function loadStreetBuildings(world) {
     world.scene.add(gltf.scene);
     layout.forEach((b, i) => world.scene.add(signPlane(b, i)));
   }, undefined, err => console.error('建物の読み込みに失敗', err));
+}
+
+// 住宅の表札（street_houses_nameplates.json）。白い板に名字を黒で描く。
+const HOUSE_SURNAMES = ['佐藤', '鈴木', '高橋', '田中', '伊藤', '渡辺', '山本', '中村', '小林', '加藤', '吉田', '山田', '佐々木'];
+// 面の法線の向き（PlaneGeometry は +z を向く）と、壁から外へ出す量
+const FACING_ROT = { '+z': 0, '-z': Math.PI, '+x': Math.PI / 2, '-x': -Math.PI / 2 };
+const FACING_OFFSET = { '+z': [0, 1], '-z': [0, -1], '+x': [1, 0], '-x': [-1, 0] };
+
+function loadHouseNameplates(world) {
+  for (const p of nameplatesLayout) {
+    const name = HOUSE_SURNAMES[p.house_index];
+    if (name === undefined) continue;
+    // 面の縦横比（width : height）に合わせた 256 x 288 の白い板。文字は中央に大きく
+    const tex = signCanvas(256, 288, '#ffffff', [name], '#222222',
+      'bold 56px "Noto Sans JP", "Hiragino Sans", sans-serif', 144, 0);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 1);
+    const geo = new THREE.PlaneGeometry(p.width * 0.9, p.height * 0.9);
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
+    const mesh = new THREE.Mesh(geo, mat);
+    const [dx, dz] = FACING_OFFSET[p.facing];
+    const out = 0.01;
+    mesh.position.set(p.x + dx * out, p.y, p.z + dz * out);
+    mesh.rotation.y = FACING_ROT[p.facing];
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    world.scene.add(mesh);
+  }
 }
 
 // 街路樹・植木鉢・野菜の箱（tools/blender/build_props.py）
