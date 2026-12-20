@@ -34,6 +34,7 @@ const WALK_LANE = {                                        // 歩道の中で歩
 };
 const EXIT_Z = { N: -4.0, S: 8.0 };                        // 発生点から歩道に出る z（どちらも歩く帯の中）
 const MAX_STROLL_RETRY = 20;                               // 散歩の行き先の探し直しの上限。超えたら発生点へ戻る
+const STALL_SEC = 15;                                      // この秒数、ほとんど動けなければ（道がない）その場で消す
 const MOUTH_Z = { N: -4.5, S: 9.0 };                       // 店の列の前の線（路地の入口）
 const EXIT_SHIFT = [0, -0.6, 0.6, -1.2, 1.2];              // 出口を横へずらす候補（歩道の小物を避ける）
 
@@ -306,7 +307,7 @@ export class World {
       this.scene.add(p);
       this.walkers.push({
         mesh: p, speed: rand(0.8, 1.6), stage: 'wait', wait: rand(0, 6),
-        home: null, path: [], tripsLeft: 0, idle: 0, retry: 0,
+        home: null, path: [], tripsLeft: 0, idle: 0, retry: 0, still: 0, lastX: 0, lastZ: 0,
       });
     }
   }
@@ -346,22 +347,34 @@ export class World {
     return null;
   }
 
-  // 今いる所から目的の点へ行く経路（点の列）。直線が通れば目的の点だけ。通れなければ、歩く帯の縁の
-  // 中継点を 1 つ挟む（小物を迂回する）。見つからなければ直線のまま
+  // 今いる所から目的の点へ行く経路（点の列）。直線が通れば目的の点だけ。通れなければ、歩く帯の中の
+  // 中継点を 1 つ挟む（小物を迂回する）。中継点は歩く帯の縁と中ほどの z を候補にする。
+  // 見つからなければ null（直線で進むと当たり判定に入るので、呼んだ側で消す）
   routeTo(w, target) {
     const from = w.mesh.position;
     if (this.clearLine(from.x, from.z, target.x, target.z)) return [target];
     const lane = WALK_LANE[w.home.side];
+    const zs = [lane[0], lane[1], (lane[0] + lane[1]) / 2, lane[0] + (lane[1] - lane[0]) / 4, lane[1] - (lane[1] - lane[0]) / 4];   // 元の 2 点を先に調べ、既存の経路を変えない
     const span = Math.abs(target.x - from.x);
     const dir = Math.sign(target.x - from.x) || 1;
     for (let d = 0; d <= span + 0.5; d += 0.5) {
       const x = from.x + dir * d;
-      for (const z of lane) {
+      for (const z of zs) {
         const relay = { x, z };
         if (this.clearLine(from.x, from.z, x, z) && this.clearLine(x, z, target.x, target.z)) return [relay, target];
       }
     }
-    return [target];
+    return null;
+  }
+
+  // 通行人を今の場所から消して、発生点で待たせる（道がないとき・止まったとき）
+  hideWalker(w) {
+    w.mesh.visible = false;
+    w.stage = 'wait';
+    w.wait = rand(3, 10);
+    w.path = [];
+    w.idle = 0;
+    w.still = 0;
   }
 
   // 2 点を結ぶ線が歩けるか（0.1 m ごとに blocked を調べる、余白 0.4 m）
@@ -393,8 +406,13 @@ export class World {
       w.path = [home.exit];
       w.tripsLeft = 2 + Math.floor(rand(0, 3));   // 歩道を歩く回数（2〜4）
       w.retry = 0;
+      w.still = 0; w.lastX = home.x; w.lastZ = home.z;
       return;
     }
+    // 止まっている時間を数える。STALL_SEC 秒ほとんど動けなければ、道がないとみなして消す
+    const px = m.position.x, pz = m.position.z;
+    if (Math.hypot(px - w.lastX, pz - w.lastZ) > 0.05) { w.still = 0; w.lastX = px; w.lastZ = pz; }
+    else if ((w.still = (w.still || 0) + dt) > STALL_SEC) { this.hideWalker(w); return; }
     if (w.idle > 0) { w.idle -= dt; return; }
     if (w.path.length === 0) {
       if (w.stage === 'out') w.stage = 'stroll';
@@ -408,8 +426,10 @@ export class World {
           }
           // 出口へ道が通らない。探し直しの回数が上限に届いたら、発生点へ戻って消える（経路は routeTo で迂回）
           if (++w.retry >= MAX_STROLL_RETRY) {
+            const route = this.routeTo(w, w.home.exit);
+            if (!route) { this.hideWalker(w); return; }   // 出口へ歩ける道がない。当たり判定の中は通らず、消す
             w.stage = 'back';
-            w.path = [...this.routeTo(w, w.home.exit), { x: w.home.x, z: w.home.z }];
+            w.path = [...route, { x: w.home.x, z: w.home.z }];
             return;
           }
           const t = this.pickStroll(w, w.home.exit.x);
@@ -421,9 +441,7 @@ export class World {
         return;
       }
       if (w.stage === 'back') {       // 発生点に戻ったら消える
-        m.visible = false;
-        w.stage = 'wait';
-        w.wait = rand(3, 10);
+        this.hideWalker(w);
         return;
       }
     }
