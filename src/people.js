@@ -13,7 +13,7 @@ const SKIN = [0xf1c7a5, 0xe0a97d, 0xc68642, 0x8d5524, 0xffdbb4];
 const HAIR = [0x1d1a17, 0x2f2118, 0x6b4a2b, 0x9a9a9a, 0xd8d8d8]; // 黒・茶・灰・白髪
 const EYE = 0x2a2420;
 const Y = new THREE.Vector3(0, 1, 0);
-const LEAN = 0.06;     // 上半身の前傾（高さに比例して前へずらす割合。約 3.4 度）
+const LEAN = 0.15;     // 上半身の前傾（高さに比例して前へずらす割合。約 8.5 度。頭の高さで腰から約 0.10 m 前へ）
 const LEAN_Y = 0.97;   // 前傾の支点の高さ（腰）
 
 function mulberry32(seed) {
@@ -236,7 +236,7 @@ function arm(B, s, o) {
   const x = v => s * v * o.sw;
   // 歩き方：前へ出した脚と反対側の腕は前へ振り、もう一方は後ろへ（fw = +1 前、-1 後ろ）
   const fw = s === -o.stride ? 1 : -1;
-  const S = [x(0.19), 1.37, 0], E = [x(0.21), 1.11, 0.02 + 0.03 * fw], W = [x(0.215), 0.875, 0.08 + 0.08 * fw]; // 肘は約 15〜19 度曲がる（前腕は前へ）
+  const S = [x(0.19), 1.37, 0], E = [x(0.21), 1.11, 0.02 + 0.06 * fw], W = [x(0.215), 0.875, 0.08 + 0.14 * fw]; // 腕は前後へ大きく振る（前へ振る腕は肘を曲げ、後ろへ振る腕は伸ばす）
   const upper = o.sleeve === 'none' ? o.skin : o.sleeveCol;   // 上腕
   const lower = o.sleeve === 'long' ? o.sleeveCol : o.skin;   // 前腕
   B.ball(S, 0.062, upper, null, [12, 8]);                  // 肩の丸み
@@ -251,7 +251,7 @@ function leg(B, s, o) {
   const x = v => s * v * o.hw;
   // 歩き方：前へ出す脚（膝と足首を前へ）と、後ろへ引く脚（膝と足首を後ろへ）
   const fwd = s === o.stride;
-  const zK = fwd ? 0.03 : -0.02, zA = fwd ? 0.07 : -0.05;
+  const zK = fwd ? 0.10 : -0.10, zA = fwd ? 0.10 : -0.10;   // 膝と足首は、前へ出す脚では前へ、後ろへ引く脚では後ろへ 0.10 m
   const H = [x(0.09), 0.92, 0], K = [x(0.095), 0.5, zK], A = [x(0.095), 0.09, zA];
   const col = o.legs === 'skin' ? o.skin : o.bottom;
   B.taper(H, K, 0.075, 0.058, col);                         // 腿（膝へ細まり、両端が丸い）
