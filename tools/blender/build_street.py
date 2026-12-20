@@ -1348,6 +1348,7 @@ def house_mats():
         'wall': tinted_mat('h_wall', 'plaster.png'),
         'roof': cmat('h_roof', (0.36, 0.37, 0.39), 0.8),        # 暗い灰色の下地（瓦の段が明るく浮くように）
         'tile': cmat('h_tile', (0.66, 0.67, 0.70), 0.7),        # 明るい灰色の瓦の段（下地との差をはっきり出す）
+        'tile_dark': cmat('h_tile_dark', (0.22, 0.23, 0.26), 0.7),  # 暗い灰色の瓦の段（明るい段と交互に並べ、瓦の列を読ませる）
         'shadow': cmat('h_shadow', (0.14, 0.14, 0.15), 0.9),    # 各段の下の影の線（段の境目）
         'ridge': cmat('h_ridge', (0.10, 0.10, 0.11), 0.7),      # 棟の覆い（尾根の上）：瓦より暗い黒に近い色で、尾根の線を出す
         'fascia': cmat('h_fascia', (0.86, 0.85, 0.80), 0.7),    # 軒先の白っぽい破風板（軒の線を見せる）
@@ -1412,6 +1413,7 @@ def prism_z(z0, z1, profile, material, name='part'):
 def roof_course(name, x0, x1, E, R, sg, k, n, M):
     """瓦の段：斜面（軒の点 E から尾根の点 R まで）を n 段に分け、段ごとに 5 cm 外へ出した薄い板を重ねる。
     横の帯が重なって見え、瓦の筋になる。段の下端には影の線（暗い薄い帯）を付けて、段の境目をはっきりさせる。
+    段は明るい（偶数番）と暗い（奇数番）を交互にし、遠くから瓦の列として読めるようにする。
     sg は斜面の外向き（左の斜面 -1、右の斜面 +1）。"""
     vz, vy = R[0] - E[0], R[1] - E[1]
     L = math.hypot(vz, vy)
@@ -1422,7 +1424,7 @@ def roof_course(name, x0, x1, E, R, sg, k, n, M):
     P1 = (E[0] + vz * t1, E[1] + vy * t1)
     T = 0.05
     prof = [P0, P1, (P1[0] + nz * T, P1[1] + ny * T), (P0[0] + nz * T, P0[1] + ny * T)]
-    tile = s2_uv(prism_x(x0, x1, prof, M['tile'], name))
+    tile = s2_uv(prism_x(x0, x1, prof, M['tile'] if k % 2 == 0 else M['tile_dark'], name))
     # 影の線：段の下端から上へ 8 cm の帯を、段の面より 4 mm 外に置く（段の面と重ならないように）
     Q0 = (P0[0] + uz * 0.08, P0[1] + uy * 0.08)
     e = T + 0.004
