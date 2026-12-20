@@ -95,7 +95,7 @@ const INTERIOR_GLOW = [0.42, 0.27, 0.12];
 
 // 明かりの入った店の 1 階の店内（同じ箱、材質 shop_dark）。店先のガラス越しに、店の中が暖かく光って見えるように、
 // 発光を強くする。窓の奥（b○_interior の窓用の面）は変えない。
-const LIT_INTERIOR_GLOW = [1.0, 0.60, 0.24];
+const LIT_INTERIOR_GLOW = [1.4, 0.45, 0.1];
 
 // 明かりの入った店かどうか。build_street.py の shop_lit と同じ式（店の x0 と z0 だけから決める。乱数は使わない）：
 //   (round(x0 * 10) * 7 + round(z0 * 10) * 13) % 10 < 3   （約 3 割の店が点く。27 店のうち 5 店）
