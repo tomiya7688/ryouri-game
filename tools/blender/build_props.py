@@ -164,50 +164,97 @@ def tree_grate(x, z):
         box((x, cy, z + off), (s - t, h, 0.04), GRATE_IRON)
 
 
+def leaf_cluster(center, spread, n, tones, big=0.0):
+    """葉のかたまり 1 つ。大小の塊を n 個まとめ、下の塊ほど暗い色にする（樹冠の裏側が暗く見える）。
+    tones は濃い→明るいの順に並んだ 3 色。big > 0 のときは最初の 1 個を大きくする。"""
+    dark, mid, light = tones
+    out = []
+    for i in range(n):
+        ox = random.uniform(-spread, spread)
+        oz = random.uniform(-spread, spread)
+        oy = random.uniform(-0.16, 0.14)
+        r = random.uniform(0.16, 0.3)
+        if i == 0 and big > 0:
+            r = big
+        if oy < -0.05:
+            m = dark
+        elif oy < 0.04:
+            m = random.choice((dark, mid))
+        else:
+            m = random.choice((mid, light))
+        cy = max(center[1] + oy, 2.5 + 0.9 * r)     # 塊の下端が歩道から 2.5 m を割らないように（低い小枝の葉を持ち上げる）
+        out.append(canopy_blob((center[0] + ox, cy, center[2] + oz), r, m, subdiv=2))
+    return out
+
+
 def tree(x, z):
-    """街路樹（ケヤキ風）：根元が太く上で細い幹、幹から広がる 5 本の枝、枝の先の葉の塊（大小・濃淡を混ぜる）、
-    葉の奥の影、根元の鉄の蓋。木の高さは約 5 m、樹冠の下端は歩道から 2.5 m 以上。"""
-    # 幹：根元が太く、上へ向かって細くなる。少し曲げて自然な揺らぎを出す
-    tube([(x, 0.0, z), (x + 0.01, 0.9, z), (x - 0.02, 1.9, z + 0.01), (x + 0.03, 2.7, z), (x + 0.05, 3.1, z - 0.02)],
-         [0.3, 0.2, 0.15, 0.11, 0.08], 14, BARK, noise=0.07)
+    """街路樹（ケヤキ風）：根元が張り出し（根張り）、上へ細くなる幹。幹の上部から 5 本の太い枝、
+    その枝からさらに小枝が出る。葉は枝の先ごとに大小の塊のかたまりを置き、3 段の緑で
+    下側を暗くする。根元には鉄の蓋。木の高さは約 5 m、樹冠の下端は歩道から 2.5 m 以上。"""
+    # 幹：根元の張り出し（根張り）から、上へ細くなる。途中で少し曲げて、まっすぐ見えないようにする
+    tube([(x, 0.0, z), (x + 0.01, 0.3, z), (x + 0.0, 0.9, z + 0.01), (x - 0.03, 1.7, z + 0.02),
+          (x - 0.01, 2.4, z), (x + 0.04, 2.9, z - 0.02)],
+         [0.36, 0.24, 0.19, 0.15, 0.12, 0.09], 12, BARK, noise=0.08)
     tree_grate(x, z)
-    tones = random.sample(TREE_TONES, 3)    # この木の葉の 3 段（濃い・中・黄緑）
+    tones = sorted(random.sample(TREE_TONES, 3), key=TREE_TONES.index)   # この木の葉の 3 段（濃い・中・黄緑）
     parts = []
-    # 枝：幹の上部から 5 本、太さを残して見えるようにする
     tips, mids = [], []
+    # 太い枝：幹の上部から 5 本。途中で折れ曲がらせ、先ほど高くする
     for k in range(5):
-        a = (k / 5) * 2 * math.pi + random.uniform(-0.35, 0.35)
-        reach = random.uniform(0.8, 1.2)
-        base_y = random.uniform(2.4, 2.8)
-        tip_y = random.uniform(3.4, 3.8)
-        hx, hz = math.cos(a) * reach, math.sin(a) * reach * 0.8
-        mid = (x + hx * 0.5, (base_y + tip_y) / 2 + 0.08, z + hz * 0.5)
-        tip = (x + hx, tip_y, z + hz)
-        tube([(x, base_y, z), mid, tip], [0.09, 0.05, 0.025], 8, BARK, noise=0.1)
+        a = (k / 5) * 2 * math.pi + random.uniform(-0.3, 0.3)
+        reach = random.uniform(0.85, 1.25)
+        base_y = random.uniform(2.1, 2.6)
+        tip_y = random.uniform(3.5, 3.9)
+        dx, dz = math.cos(a), math.sin(a) * 0.8
+        p0 = (x + dx * 0.05, base_y, z + dz * 0.05)
+        p1 = (x + dx * reach * 0.4, base_y + random.uniform(0.35, 0.5), z + dz * reach * 0.4)
+        p2 = (x + dx * reach * 0.75, (base_y + tip_y) / 2 + 0.2, z + dz * reach * 0.75)
+        tip = (x + dx * reach, tip_y, z + dz * reach)
+        tube([p0, p1, p2, tip], [0.11, 0.07, 0.045, 0.025], 8, BARK, noise=0.1)
         tips.append(tip)
-        mids.append(mid)
-    # 葉の塊：枝の先（大小）、枝の途中、樹冠の楕円の中（ばらつかせて厚みを出す）
-    for tip in tips:
-        parts.append(canopy_blob((tip[0], tip[1] + 0.1, tip[2]), random.uniform(0.38, 0.55), random.choice(tones)))
-        for _ in range(2):
-            off = (random.uniform(-0.3, 0.3), random.uniform(-0.05, 0.2), random.uniform(-0.3, 0.3))
-            parts.append(canopy_blob((tip[0] + off[0], tip[1] + off[1], tip[2] + off[2]), random.uniform(0.2, 0.34), random.choice(tones)))
-    for mid in mids:
-        parts.append(canopy_blob((mid[0], mid[1] + 0.3, mid[2]), random.uniform(0.3, 0.42), random.choice(tones)))
-    cx, cy, cz = x, 3.3, z                  # 樹冠の楕円（横 1.2 m、高さ 0.8 m）の中を埋める
-    for _ in range(30):
+        mids.append((p1, p2, a))
+    # 小枝：太い枝の途中から 1〜2 本ずつ。細く、外と上へ伸ばす
+    for p1, p2, a in mids:
+        for start in (p1, p2):
+            for _ in range(random.choice((1, 2))):
+                b = a + random.uniform(-0.9, 0.9)
+                L = random.uniform(0.3, 0.55)
+                twig_tip = (start[0] + math.cos(b) * L, start[1] + random.uniform(0.15, 0.35), start[2] + math.sin(b) * L * 0.8)
+                twig_mid = ((start[0] + twig_tip[0]) / 2, (start[1] + twig_tip[1]) / 2 + 0.05, (start[2] + twig_tip[2]) / 2)
+                tube([start, twig_mid, twig_tip], [0.035, 0.022, 0.012], 6, BARK, noise=0.12)
+                tips.append(twig_tip)
+    # 葉のかたまり：枝の先は大きめに（大小を混ぜる）、途中の枝には小さめに
+    for i, tip in enumerate(tips):
+        is_main = i < 5
+        n = random.choice((3, 4)) if is_main else 2
+        big = random.uniform(0.4, 0.55) if is_main else 0.0
+        spread = 0.32 if is_main else 0.22
+        parts += leaf_cluster((tip[0], tip[1] + 0.08, tip[2]), spread, n, tones, big=big)
+    for p1, p2, _a in mids:                 # 太い枝の途中にも、少し葉を付ける
+        parts += leaf_cluster((p2[0], p2[1] + 0.25, p2[2]), 0.25, 2, tones)
+    # 樹冠の内側：楕円の中をばらまいて厚みを出す（上は明るく、下は暗い）
+    cx, cy, cz = x, 3.45, z
+    for _ in range(12):
         while True:
             p = Vector((random.uniform(-1, 1), random.uniform(-1, 1), random.uniform(-1, 1)))
             if p.length <= 1:
                 break
-        px, py, pz = cx + p.x * 1.2, cy + p.y * 0.8, cz + p.z * 1.1
-        if py < 3.16:                       # 樹冠の下端は歩道から 2.5 m 以上（塊の下端が 2.5 m を割らないように）
-            py = 3.16
-        parts.append(canopy_blob((px, py, pz), random.uniform(0.2, 0.4), random.choice(tones), subdiv=2))   # 内側は粗くて十分
-    for _ in range(3):                      # 葉のすき間から見える暗い影（樹冠の内側）
-        parts.append(canopy_blob((x + random.uniform(-0.4, 0.4), 3.2, z + random.uniform(-0.4, 0.4)),
-                                 random.uniform(0.26, 0.36), LEAF_SHADOW, subdiv=2))
-    join_objects(parts, 'canopy')
+        px, py, pz = cx + p.x * 1.1, cy + p.y * 0.5, cz + p.z * 0.95
+        py = max(py, 3.0)                   # 樹冠の下端は歩道から 2.5 m 以上
+        m = random.choice((tones[1], tones[2]))
+        parts.append(canopy_blob((px, py, pz), random.uniform(0.22, 0.34), m, subdiv=2))
+    for _ in range(3):                      # 葉のすき間の暗い影（樹冠の下の内側）
+        parts.append(canopy_blob((x + random.uniform(-0.4, 0.4), 3.05, z + random.uniform(-0.4, 0.4)),
+                                 random.uniform(0.22, 0.3), LEAF_SHADOW, subdiv=2))
+    canopy = join_objects(parts, 'canopy')
+    # 最後の保証：葉の頂点が 2.55 m より下に出たら持ち上げる（塊の下端が歩道から 2.5 m を割らないように）
+    m_w, m_inv = canopy.matrix_world.copy(), canopy.matrix_world.inverted()
+    bm = bmesh.new(); bm.from_mesh(canopy.data)
+    for v in bm.verts:
+        w = m_w @ v.co
+        if w.z < 2.55:
+            v.co = m_inv @ Vector((w.x, w.y, 2.55))
+    bm.to_mesh(canopy.data); bm.free()
 
 
 def crate_frame(cx, cy, cz, body):
