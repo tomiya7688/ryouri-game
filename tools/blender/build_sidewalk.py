@@ -257,6 +257,51 @@ for i, (x, z) in enumerate(NOBORI):
     lo, hi = game_bounds([o for o in bpy.data.objects if o not in before])
     print(f'nobori {i} x={x} z={z}: min=({lo[0]:.3f}, {lo[1]:.3f}, {lo[2]:.3f}) max=({hi[0]:.3f}, {hi[1]:.3f}, {hi[2]:.3f})')
 
+# ---- 植え込み（装飾のみ）。歩道の車道側の縁に置く低い箱（コンクリートか木）と、低木・花。----
+# 当たり判定は付けない（JSON の colliders に入れない）。置く場所は src/city.js の街灯・電柱、src/world.js の給油の床、
+# tools/blender/build_street.py の路地（ALLEYS）、src/streetdress.js の点字ブロック（南の縁石の内側 z 6.05〜6.35）から離す。
+CONCRETE = mat('planter_concrete', (0.74, 0.73, 0.70), 0.9)
+SOIL = mat('planter_soil', (0.22, 0.18, 0.14), 1.0)
+LEAF_A = mat('shrub_leaf_a', hex_rgb('#3d6b3a'), 0.9)
+LEAF_B = mat('shrub_leaf_b', hex_rgb('#55803f'), 0.9)
+BLOOM = [mat('bloom_red', hex_rgb('#c0392b'), 0.8), mat('bloom_yellow', hex_rgb('#f1c40f'), 0.8),
+         mat('bloom_pink', hex_rgb('#d27ca7'), 0.8)]
+PLANTER_TOP = 0.45      # 箱の上端の高さ（m）
+
+
+def planter(name, x0, x1, z0, z1, box_m, flowers):
+    """低い箱（JS 座標の x0..x1、z0..z1、高さ 0.45 m）。上に土を入れ、低木（3 株）か花（5 株）を植える。"""
+    cube(x0, x1, 0, PLANTER_TOP, z0, z1, box_m, f'{name}_box')
+    cube(x0 + 0.04, x1 - 0.04, PLANTER_TOP - 0.02, PLANTER_TOP + 0.02, z0 + 0.04, z1 - 0.04, SOIL, f'{name}_soil')
+    w = x1 - x0
+    zc = (z0 + z1) / 2
+    if flowers:
+        for i in range(5):
+            fx = x0 + w * (i + 0.5) / 5
+            ball((fx, PLANTER_TOP + 0.08, zc), 0.1, LEAF_B)                               # 葉の株
+            ball((fx, PLANTER_TOP + 0.2, zc + (0.04 if i % 2 else -0.04)), 0.06, BLOOM[i % 3])  # 花
+    else:
+        for fx, r, m in [(x0 + w * 0.25, 0.26, LEAF_A), ((x0 + x1) / 2, 0.32, LEAF_B), (x0 + w * 0.78, 0.22, LEAF_A)]:
+            ball((fx, PLANTER_TOP + r * 0.8, zc), r, m)                                  # 低木の玉
+
+
+# 北の歩道（z -4.5..-1.5）の車道側の縁（z -2.1..-1.6）。南の歩道（z 6.0..9.0）の車道側の縁（z 6.55..7.05）。
+# x は街灯（x -48,-36,-24,-12, 12,24,36,48）と電柱（北 x -50,-30,-10,10,30,50 は z -3.6、南 x -40,0,20,40 は z 7.4）から 1 m 以上、
+# 路地の口（北 x 27.5〜29.3, 41.6〜44.0、南 x -50〜-48.4, -31.3〜-29.1, -18〜-15.8, 1.9〜4.2, 19.7〜22.1, 34.4〜36.2, 49.2〜51.1）から 1 m 以上、
+# 店の入口の前（北 x -11〜11）と給油の床（南 x -27〜-17）から離す。
+PLANTERS = [
+    ('pl_n1', -44.0, -42.4, -2.1, -1.6, CONCRETE, False),
+    ('pl_n2', -20.6, -19.0, -2.1, -1.6, WOOD, True),
+    ('pl_n3', 31.2, 32.8, -2.1, -1.6, CONCRETE, False),
+    ('pl_n4', 37.4, 39.0, -2.1, -1.6, WOOD, True),
+    ('pl_s1', -46.0, -44.4, 6.55, 7.05, CONCRETE, False),
+    ('pl_s2', -34.6, -33.0, 6.55, 7.05, WOOD, True),
+    ('pl_s3', 5.4, 7.0, 6.55, 7.05, CONCRETE, False),
+    ('pl_s4', 28.0, 29.6, 6.55, 7.05, WOOD, True),
+]
+for name, x0, x1, z0, z1, m, fl in PLANTERS:
+    planter(name, x0, x1, z0, z1, m, fl)
+
 os.makedirs(OUT, exist_ok=True)
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'street_sidewalk.glb'), export_format='GLB', use_selection=False)
