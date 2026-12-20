@@ -1243,7 +1243,7 @@ def layout():
 HOUSE_W, HOUSE_D = 5.5, 7.5          # 間口、奥行き（m）
 HOUSE_FLOORS, HOUSE_STOREY = 2, 2.9  # 2 階建て、階高（m）
 HOUSE_WALL_TOP = HOUSE_FLOORS * HOUSE_STOREY   # 壁の上端 5.8 m
-HOUSE_EAVE = 0.4                     # 軒の張り出し（m）
+HOUSE_EAVE = 0.5                     # 軒の張り出し（m）。破風板（fascia）を軒の先に付ける
 HOUSE_TINT = (1.0, 1.0, 0.94)        # 壁の頂点色：漆喰の画像に掛け、薄いクリーム色にする（店の灰色の壁と区別する）
 ROOF_COURSES = 6                     # 瓦の段の数（斜面 1 面あたり）
 PASSAGE = 2.0                       # 列の端と家の間の横の通路の幅（m）
@@ -1303,8 +1303,11 @@ def house_mats():
     暗い青のガラス、青灰色の雨戸、石の段、白い表札。"""
     return {
         'wall': tinted_mat('h_wall', 'plaster.png'),
-        'roof': cmat('h_roof', (0.55, 0.56, 0.58), 0.8),        # 灰色の瓦（斜面の下地）
-        'tile': cmat('h_tile', (0.68, 0.69, 0.71), 0.8),        # 瓦の段（下地より明るく、段の縁が見えるように）
+        'roof': cmat('h_roof', (0.36, 0.37, 0.39), 0.8),        # 暗い灰色の下地（瓦の段が明るく浮くように）
+        'tile': cmat('h_tile', (0.66, 0.67, 0.70), 0.7),        # 明るい灰色の瓦の段（下地との差をはっきり出す）
+        'shadow': cmat('h_shadow', (0.14, 0.14, 0.15), 0.9),    # 各段の下の影の線（段の境目）
+        'ridge': cmat('h_ridge', (0.30, 0.31, 0.33), 0.7),      # 棟の鬼瓦の代わりの棟覆い（尾根の上）
+        'fascia': cmat('h_fascia', (0.86, 0.85, 0.80), 0.7),    # 軒先の白っぽい破風板（軒の線を見せる）
         'wood': MATS['wood'],
         'glass': house_glass(),
         'shutter': cmat('h_shutter', (0.36, 0.40, 0.42), 0.8),
@@ -1365,21 +1368,30 @@ def prism_z(z0, z1, profile, material, name='part'):
 
 def roof_course(name, x0, x1, E, R, sg, k, n, M):
     """瓦の段：斜面（軒の点 E から尾根の点 R まで）を n 段に分け、段ごとに 5 cm 外へ出した薄い板を重ねる。
-    横の帯が重なって見え、瓦の筋になる。sg は斜面の外向き（左の斜面 -1、右の斜面 +1）。"""
+    横の帯が重なって見え、瓦の筋になる。段の下端には影の線（暗い薄い帯）を付けて、段の境目をはっきりさせる。
+    sg は斜面の外向き（左の斜面 -1、右の斜面 +1）。"""
     vz, vy = R[0] - E[0], R[1] - E[1]
     L = math.hypot(vz, vy)
     nz, ny = sg * vy / L, -sg * vz / L          # 斜面の外向きの法線（上向き）
+    uz, uy = vz / L, vy / L                     # 斜面に沿って上へ向かう単位ベクトル
     t0, t1 = k / n, (k + 1) / n
     P0 = (E[0] + vz * t0, E[1] + vy * t0)
     P1 = (E[0] + vz * t1, E[1] + vy * t1)
     T = 0.05
     prof = [P0, P1, (P1[0] + nz * T, P1[1] + ny * T), (P0[0] + nz * T, P0[1] + ny * T)]
-    return s2_uv(prism_x(x0, x1, prof, M['tile'], name))
+    tile = s2_uv(prism_x(x0, x1, prof, M['tile'], name))
+    # 影の線：段の下端から上へ 8 cm の帯を、段の面より 4 mm 外に置く（段の面と重ならないように）
+    Q0 = (P0[0] + uz * 0.08, P0[1] + uy * 0.08)
+    e = T + 0.004
+    shade = [P0, Q0, (Q0[0] + nz * e, Q0[1] + ny * e), (P0[0] + nz * e, P0[1] + ny * e)]
+    s2_uv(prism_x(x0, x1, shade, M['shadow'], name + '_shadow'))
+    return tile
 
 
 def build_house(h, i, M):
     """2 階建ての住宅 1 軒。部品の名前は b<番号>_ で始める（check_structure.py と同じ番号）。
     壁は 1 階（b<番号>_lower）と 2 階（b<番号>_body_upper）。屋根は切妻（尾根が道と平行）の瓦屋根。
+    屋根：暗い下地、明るい瓦の段（下端に影の線）、棟の覆い、軒先の破風板（軒は HOUSE_EAVE 出す）。
     戻り値は表札の位置（street_houses_nameplates.json の 1 項目。house_index は呼び出し側で付ける）。"""
     x0, z0, w, d = h['x0'], h['z0'], h['w'], h['d']
     x1, z1 = x0 + w, z0 + d
@@ -1396,6 +1408,13 @@ def build_house(h, i, M):
     for k in range(ROOF_COURSES):
         roof_course(f'{tag}_tileL{k}', x0, x1, E_L, R, -1, k, ROOF_COURSES, M)
         roof_course(f'{tag}_tileR{k}', x0, x1, E_R, R, 1, k, ROOF_COURSES, M)
+    # 棟の覆い：尾根の上に載る細い帯（斜面より少し出る）
+    s2_uv(prism_x(x0, x1, [(zm - 0.22, R[1] - 0.10), (zm + 0.22, R[1] - 0.10),
+                           (zm + 0.14, R[1] + 0.09), (zm - 0.14, R[1] + 0.09)], M['ridge'], f'{tag}_ridge'))
+    # 破風板：軒の先端（外側）に付く薄い板（幅 8 cm、軒の高さから上へ 22 cm）
+    for E in (E_L, E_R):
+        ins = 1 if E[0] < zm else -1            # 家の中へ向かう向き
+        box(x0, x1, E[1] - 0.22, E[1] + 0.02, E[0] - 0.06 * ins, E[0] + 0.02 * ins, M['fascia'], f'{tag}_fascia')
     # 窓：2 階に 2 つ、1 階に 2 つ（道に面する壁）。1 階の玄関の両脇を空ける
     for k, (ra, rb) in enumerate([(1.0, 1.7), (3.8, 4.5)]):
         house_window(M, x0 + ra, x0 + rb, 4.1, 4.9, zf, s, f'{tag}_win2_{k}')
