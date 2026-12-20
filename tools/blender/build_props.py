@@ -116,26 +116,35 @@ def tube(path, radii, sides, material, noise=0.0):
     return obj
 
 
-def canopy_blob(center, radius, material, subdiv=3):
-    """葉の塊 1 個。球を基に、ゆるやかなこぶ（低い周波数の凹凹）と細かい揺らぎを入れ、横に長く平たくする。
-    下側は押しつぶして、塊が垂れすぎないようにする。"""
+def leaf_mass(center, radius, top_mat, under_mat, subdiv=2):
+    """葉の層 1 つ。横に長く、上は平ら、縁は切れ込み（ぎざぎざ）のある平たい塊。
+    面の中心が下にある面は under_mat（暗い裏側）、上の面は top_mat にして、上下で色の段差を付ける。"""
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdiv, radius=1.0, location=bl(*center))
     obj = bpy.context.active_object
-    sx, sy, sz = random.uniform(0.9, 1.3), random.uniform(0.55, 0.75), random.uniform(0.9, 1.3)
-    # こぶの位置と大きさを塊ごとに変える（同じ形の塊が並ばないように）
-    lobes = [(Vector((random.uniform(-1, 1), random.uniform(-0.5, 0.5), random.uniform(-1, 1))).normalized(),
-              random.uniform(0.1, 0.26)) for _ in range(4)]
+    sx, sz = random.uniform(0.95, 1.25), random.uniform(0.95, 1.25)
+    sy = random.uniform(0.42, 0.52)                       # 平たくする
+    k, kk = random.choice((4, 5, 6)), random.choice((9, 11))
+    ph0, ph1 = random.uniform(0, 2 * math.pi), random.uniform(0, 2 * math.pi)
     bm = bmesh.new(); bm.from_mesh(obj.data)
     for v in bm.verts:
         n = v.co.normalized()
-        bump = max(amp * max(0.0, n.dot(d)) ** 2 for d, amp in lobes)   # こぶ：向きが近い頂点ほど外へ出る（足し合わせると棘になるので最大値）
-        f = 1.0 + bump + random.uniform(-0.1, 0.1)                   # 葉の縁の細かい揺らぎ（ぎざぎざに見せる）
-        p = Vector((v.co.x * sx, v.co.y * sy, v.co.z * sz)) * f
-        if p.y < 0:
-            p.y *= 0.6
-        v.co = p * radius
+        th = math.atan2(n.z, n.x)
+        rim = 1 - n.y * n.y                               # 縁（水平方向）ほど切れ込みを強く、上下の極はなめらかに
+        # 切れ込み：正の山と、細かい波。-abs で V 字の切れ込みを作る
+        notch = 0.22 * (math.sin(k * th + ph0) - 0.6) * 0.5 + 0.07 * math.sin(kk * th + ph1)
+        f = 1.0 + rim * notch + random.uniform(-0.05, 0.05)
+        yn = n.y * f
+        if yn > 0.6:                                      # 上の面は平ら（高い所を押しつぶす）
+            yn = 0.6 + (yn - 0.6) * 0.1
+        yn = max(yn, -0.8)                                # 下の面も少し平ら
+        y = yn * sy * radius
+        v.co = Vector((n.x * sx * f * radius, y, n.z * sz * f * radius))
     bm.to_mesh(obj.data); bm.free()
-    obj.data.materials.append(material)
+    obj.data.materials.append(top_mat)
+    obj.data.materials.append(under_mat)
+    for poly in obj.data.polygons:
+        cy = sum(obj.data.vertices[i].co.y for i in poly.vertices) / len(poly.vertices)
+        poly.material_index = 1 if cy < -0.25 * radius * sy else 0
     shade_smooth(obj)
     return obj
 
@@ -164,6 +173,15 @@ def tree_grate(x, z):
         box((x, cy, z + off), (s - t, h, 0.04), GRATE_IRON)
 
 
+def layered_cluster(center, r, m, dark, light, subdiv=2):
+    """葉の塊を 2 層に重ねる。下の層は暗い裏側、上の層は明るい上面で、層の段差が見えるようにする。"""
+    x, y, z = center
+    low = leaf_mass((x, y, z), r, m, LEAF_SHADOW, subdiv=subdiv)
+    high = leaf_mass((x + random.uniform(-0.05, 0.05), y + 0.42 * r, z + random.uniform(-0.05, 0.05)),
+                     r * random.uniform(0.6, 0.75), light, dark, subdiv=subdiv)
+    return [low, high]
+
+
 def leaf_cluster(center, spread, n, tones, big=0.0):
     """葉のかたまり 1 つ。大小の塊を n 個まとめ、下の塊ほど暗い色にする（樹冠の裏側が暗く見える）。
     tones は濃い→明るいの順に並んだ 3 色。big > 0 のときは最初の 1 個を大きくする。"""
@@ -183,7 +201,7 @@ def leaf_cluster(center, spread, n, tones, big=0.0):
         else:
             m = random.choice((mid, light))
         cy = max(center[1] + oy, 2.5 + 0.9 * r)     # 塊の下端が歩道から 2.5 m を割らないように（低い小枝の葉を持ち上げる）
-        out.append(canopy_blob((center[0] + ox, cy, center[2] + oz), r, m, subdiv=2))
+        out.extend(layered_cluster((center[0] + ox, cy, center[2] + oz), r, m, dark, light, subdiv=2))
     return out
 
 
@@ -242,10 +260,10 @@ def tree(x, z):
         px, py, pz = cx + p.x * 1.1, cy + p.y * 0.5, cz + p.z * 0.95
         py = max(py, 3.0)                   # 樹冠の下端は歩道から 2.5 m 以上
         m = random.choice((tones[1], tones[2]))
-        parts.append(canopy_blob((px, py, pz), random.uniform(0.22, 0.34), m, subdiv=2))
+        parts.append(leaf_mass((px, py, pz), random.uniform(0.22, 0.34), m, tones[0], subdiv=2))
     for _ in range(3):                      # 葉のすき間の暗い影（樹冠の下の内側）
-        parts.append(canopy_blob((x + random.uniform(-0.4, 0.4), 3.05, z + random.uniform(-0.4, 0.4)),
-                                 random.uniform(0.22, 0.3), LEAF_SHADOW, subdiv=2))
+        parts.append(leaf_mass((x + random.uniform(-0.4, 0.4), 3.05, z + random.uniform(-0.4, 0.4)),
+                              random.uniform(0.22, 0.3), LEAF_SHADOW, LEAF_SHADOW, subdiv=2))
     canopy = join_objects(parts, 'canopy')
     # 最後の保証：葉の頂点が 2.55 m より下に出たら持ち上げる（塊の下端が歩道から 2.5 m を割らないように）
     m_w, m_inv = canopy.matrix_world.copy(), canopy.matrix_world.inverted()
