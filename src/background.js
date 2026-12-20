@@ -12,9 +12,8 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
 // 町並みの帯（x の範囲と z の範囲）。z は北が負。北の帯は歩ける草地に当たるので置かない
-const BANDS = [
-  { z0: 40, z1: 54, x0: -96, x1: 84 },     // 南（南の家の列 z 28、西の店 z 34.4 より奥）
-];
+// 遠くの町並み（far_town.glb）が z ≥ 36 の帯を受け持つので、帯は置かない（重なり防止）。
+const BANDS = [];
 
 // 壁の色（くすんだ色）と屋根の色
 const WALLS = [0xd8d1c2, 0xcdc4b2, 0xbdb6a8, 0xa9a59c, 0xc6b49a, 0x9ea6a8, 0xb9a88f, 0xd5cdbd];
