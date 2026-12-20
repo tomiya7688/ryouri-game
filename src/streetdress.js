@@ -8,6 +8,8 @@ import gravelUrl from './assets/tex/street_gravel.png';
 import roadUrl from './assets/tex/asphalt_road.png';
 import roadPatchUrl from './assets/tex/road_patch.png';
 import walkUrl from './assets/tex/paving_walk.png';
+import yardUrl from './assets/tex/yard_ground.png';
+import yardGravelUrl from './assets/tex/yard_gravel.png';
 
 export { plaster };
 
@@ -62,6 +64,32 @@ export function awningTex(colors) {
     const n = 8, s = w / n;
     for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? colors[0] : colors[1]; g.fillRect(i * s, 0, s, h); }
   });
+}
+
+// 地面の大きな濃淡（頂点色）：数十 m の周期でゆるく明暗が変わる（±8% ほど）。絵の繰り返しを崩す
+function toneFn() {
+  const p = [rnd(0, 6.3), rnd(0, 6.3), rnd(0, 6.3)];
+  return (x, z) => 1 + 0.05 * Math.sin(x * 0.09 + p[0]) * Math.cos(z * 0.07 + p[1]) + 0.035 * Math.sin((x + z) * 0.23 + p[2]);
+}
+
+// 草地の面：4 m ごとに頂点を置き、その頂点に濃淡を入れる（平らな一色にしない）
+function groundPlane(world, x0, x1, z0, z1, y, map) {
+  const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0, Math.max(1, Math.round((x1 - x0) / 4)), Math.max(1, Math.round((z1 - z0) / 4)));
+  const pos = geo.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  const tone = toneFn();
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  for (let i = 0; i < pos.count; i++) {
+    const t = tone(cx + pos.getX(i), cz - pos.getY(i));   // 寝かせた面：ローカル y は世界の -z
+    col[i * 3] = t; col[i * 3 + 1] = t; col[i * 3 + 2] = t;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 1 }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(cx, y, cz);
+  m.receiveShadow = true;
+  world.scene.add(m);
+  return m;
 }
 
 // 平らな面（地面に寝かせた長方形）
@@ -205,13 +233,17 @@ export function dressStreet(world) {
 
   // 街の外（北の店の裏、西の端）は草地。砂利の黒い面を見せない。
   // 縁石で街と区切る：北は店の裏の線（z -4.5）、西は街の端（x -62）。駐車場の入口（x -62..-40）は空けておく
-  const grass = new THREE.MeshStandardMaterial({ color: 0x5e8a45, roughness: 1 });
+  // 草地：8 m の絵（草、黄緑の乾いた草の斑、少しの土）を繰り返し、頂点で大きな濃淡を入れる
+  const grassRep = (x0, x1, z0, z1) => fileTex(yardUrl, [(x1 - x0) / 8, (z1 - z0) / 8]);
   // 北の店の足元（z -5.0..-4.5）は歩道と同じ舗装の帯にする。店の壁が歩道の縁より奥にあると、
   // その隙間から草の面が見えて、店の前の緑の筋になるため（草は z -5.0 より外だけ）
   const apron = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 0.125], [Math.random(), 0]), roughness: 0.95 });
   flatPlane(world, -62, 62, -5.0, -4.5, 0.03, apron);
-  flatPlane(world, -200, 200, -200, -5.0, -0.02, grass);                // 北の外（店の裏）
-  flatPlane(world, -200, -62, -4.5, 200, -0.02, grass);                 // 西の外
+  groundPlane(world, -200, 200, -200, -5.0, -0.02, grassRep(-200, 200, -200, -5.0));   // 北の外（店の裏）
+  groundPlane(world, -200, -62, -4.5, 200, -0.02, grassRep(-200, -62, -4.5, 200));      // 西の外
+  // 西の縁（駐車場の外側）：白っぽい砂利の帯（縁石の外、幅 3.8 m）
+  const gravelEdge = new THREE.MeshStandardMaterial({ map: fileTex(yardGravelUrl, [3.8, 23]), roughness: 1 });
+  flatPlane(world, -66, -62.2, -14, 9, -0.01, gravelEdge);
   block(world, -62.2, -62, 0, 0.12, -14, 9, curbMaterial());            // 西の縁石（駐車場の西側も含む）
   block(world, -40, 8, 0, 0.12, -4.7, -4.5, curbMaterial());            // 北の縁石（店の裏の線）
 

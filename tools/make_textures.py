@@ -408,6 +408,57 @@ def paving_walk():
     return to_image(arr)
 
 
+# --- 商店街の外の地面（住宅地の草地・空き地）---
+# 1024px = 8 m。端がつながる周期ノイズなので、8 m ごとに貼っても継ぎ目が出ない。
+# 草の濃淡、乾いた黄緑のむら、むき出しの土の斑。砂利は土の上だけに少し散らす。
+
+def yard_ground():
+    """草地（大部分は緑）。黄緑の乾いた草の斑が少し、土の斑がごく少し。"""
+    r = np.random.default_rng(20260220)
+    tone = periodic_noise(r, N, N, power=2.2)            # 大きな濃淡
+    patch = periodic_noise(r, N, N, power=1.5)           # 草の密度の斑
+    fine = periodic_noise(r, N, N, power=0.8)            # 細かい草のむら
+    grass = np.array([82, 117, 56], float)
+    dry = np.array([128, 132, 70], float)
+    soil = np.array([104, 88, 64], float)
+    arr = grass[None, None, :] * (0.80 + 0.30 * tone[..., None])
+    arr *= (0.92 + 0.16 * fine)[..., None]
+    q_dry, q_soil = np.quantile(patch, 0.80), np.quantile(patch, 0.96)
+    dm = np.clip((patch - q_dry) / 0.05, 0, 1) * 0.55    # 乾いた草（緑の中の黄緑）
+    arr = arr * (1 - dm[..., None]) + dry * dm[..., None]
+    sm = np.clip((patch - q_soil) / 0.02, 0, 1)          # むき出しの土
+    arr = arr * (1 - sm[..., None]) + soil * (0.9 + 0.2 * fine)[..., None] * sm[..., None]
+    arr += grain(N, 8)[..., None]
+    im = to_image(arr).filter(ImageFilter.GaussianBlur(0.4))
+    arr = np.asarray(im).astype(float)
+    # 砂利：土の上の明るい小石（端がつながるよう、配列の上で作る）
+    stones = (r.random((N, N)) > 0.9985) & (sm > 0.3)
+    arr[stones] = r.uniform(130, 170, (int(stones.sum()), 1)) * np.array([1.0, 0.98, 0.94])
+    return to_image(arr)
+
+
+def yard_gravel():
+    """空き地の砂利（薄い灰色、1024px = 1 m）。小石の大きさと色は少しずつ違う。端がつながる。"""
+    r = np.random.default_rng(20260221)
+    base = np.array([126, 122, 114], float)
+    tone = periodic_noise(r, N, N, power=1.8)
+    arr = base[None, None, :] * (0.78 + 0.4 * tone[..., None])
+    arr += grain(N, 12)[..., None]
+    im = to_image(arr)
+    d = ImageDraw.Draw(im)
+    for _ in range(2600):                                # 小石（端は反対側にも描いて継ぎ目を消す）
+        x, y = int(r.integers(0, N)), int(r.integers(0, N))
+        rad = int(r.integers(2, 7))
+        g = int(r.choice([82, 98, 116, 146, 168]))
+        for dx in (-N, 0, N):
+            for dy in (-N, 0, N):
+                cx, cy = x + dx, y + dy
+                if -rad <= cx < N + rad and -rad <= cy < N + rad:
+                    d.ellipse([cx - rad, cy - rad, cx + rad, cy + int(rad * 0.7)], fill=(g, g - 3, g - 8))
+    return im.filter(ImageFilter.GaussianBlur(0.4))
+
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for name, make in [('asphalt', asphalt), ('paving', paving), ('tactile', tactile),
@@ -422,6 +473,10 @@ def main():
         im.save(path, optimize=True)
         print('wrote', path)
     for name, make in [('asphalt_road', asphalt_road), ('road_patch', road_patch), ('paving_walk', paving_walk)]:
+        path = os.path.join(OUT, name + '.png')
+        make().save(path, optimize=True)
+        print('wrote', path)
+    for name, make in [('yard_ground', yard_ground), ('yard_gravel', yard_gravel)]:
         path = os.path.join(OUT, name + '.png')
         make().save(path, optimize=True)
         print('wrote', path)
