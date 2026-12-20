@@ -1266,7 +1266,8 @@ HOUSE_FLOORS, HOUSE_STOREY = 2, 2.9  # 2 階建て、階高（m）
 HOUSE_WALL_TOP = HOUSE_FLOORS * HOUSE_STOREY   # 壁の上端 5.8 m
 HOUSE_EAVE = 0.5                     # 軒の張り出し（m）。破風板（fascia）を軒の先に付ける
 HOUSE_TINT = (1.0, 1.0, 0.94)        # 壁の頂点色：漆喰の画像に掛け、薄いクリーム色にする（店の灰色の壁と区別する）
-ROOF_COURSES = 6                     # 瓦の段の数（斜面 1 面あたり）
+ROOF_COURSES = 8                     # 瓦の段の数（斜面 1 面あたり）。街の高さから段の筋が読めるように 6 から増やす
+HOUSE_RIDGE = 2.7                    # 棟の高さ（壁の上端から、m）。傾きは約 35 度（以前は約 27 度で、街の高さから屋根が読めなかった）
 PASSAGE = 2.0                       # 列の端と家の間の横の通路の幅（m）
 PATH_GAP = 1.5                       # 路地の奥の家と、列の後ろの壁との間（路地の続き、m）
 NORTH_BACK, NORTH_FRONT = -14.5, -4.5   # 北列の後ろの壁と、道に面する壁（z）
@@ -1327,7 +1328,7 @@ def house_mats():
         'roof': cmat('h_roof', (0.36, 0.37, 0.39), 0.8),        # 暗い灰色の下地（瓦の段が明るく浮くように）
         'tile': cmat('h_tile', (0.66, 0.67, 0.70), 0.7),        # 明るい灰色の瓦の段（下地との差をはっきり出す）
         'shadow': cmat('h_shadow', (0.14, 0.14, 0.15), 0.9),    # 各段の下の影の線（段の境目）
-        'ridge': cmat('h_ridge', (0.30, 0.31, 0.33), 0.7),      # 棟の鬼瓦の代わりの棟覆い（尾根の上）
+        'ridge': cmat('h_ridge', (0.10, 0.10, 0.11), 0.7),      # 棟の覆い（尾根の上）：瓦より暗い黒に近い色で、尾根の線を出す
         'fascia': cmat('h_fascia', (0.86, 0.85, 0.80), 0.7),    # 軒先の白っぽい破風板（軒の線を見せる）
         'wood': MATS['wood'],
         'glass': house_glass(),
@@ -1422,20 +1423,22 @@ def build_house(h, i, M):
     H = HOUSE_WALL_TOP
     house_wall(f'{tag}_lower', x0, x1, 0, HOUSE_STOREY, z0, z1, M)
     house_wall(f'{tag}_body_upper', x0, x1, HOUSE_STOREY, H, z0, z1, M)
-    # 切妻の瓦屋根：軒は前後に HOUSE_EAVE 出し、傾きは約 26 度。斜面は瓦の段（筋）で覆う
+    # 切妻の瓦屋根：軒は前後に HOUSE_EAVE 出し、傾きは約 35 度。斜面は瓦の段（筋）で覆う
     zm = (z0 + z1) / 2
-    E_L, E_R, R = (z0 - HOUSE_EAVE, H - 0.25), (z1 + HOUSE_EAVE, H - 0.25), (zm, H + 1.9)
+    E_L, E_R, R = (z0 - HOUSE_EAVE, H - 0.25), (z1 + HOUSE_EAVE, H - 0.25), (zm, H + HOUSE_RIDGE)
     s2_uv(prism_x(x0, x1, [E_L, R, E_R], M['roof'], f'{tag}_roof'))
     for k in range(ROOF_COURSES):
         roof_course(f'{tag}_tileL{k}', x0, x1, E_L, R, -1, k, ROOF_COURSES, M)
         roof_course(f'{tag}_tileR{k}', x0, x1, E_R, R, 1, k, ROOF_COURSES, M)
-    # 棟の覆い：尾根の上に載る細い帯（斜面より少し出る）
-    s2_uv(prism_x(x0, x1, [(zm - 0.22, R[1] - 0.10), (zm + 0.22, R[1] - 0.10),
-                           (zm + 0.14, R[1] + 0.09), (zm - 0.14, R[1] + 0.09)], M['ridge'], f'{tag}_ridge'))
-    # 破風板：軒の先端（外側）に付く薄い板（幅 8 cm、軒の高さから上へ 22 cm）
+    # 棟の覆い：尾根の上に載る暗い色の帯（瓦の明るい段と、空の明るさの両方に対して際立つ）。
+    # 下端は斜面の中に埋まる位置（側面が斜面から浮かない）
+    s2_uv(prism_x(x0, x1, [(zm - 0.30, R[1] - 0.30), (zm + 0.30, R[1] - 0.30),
+                           (zm + 0.26, R[1] + 0.14), (zm - 0.26, R[1] + 0.14)], M['ridge'], f'{tag}_ridge'))
+    # 破風板：軒の先端（外側）に付く板（幅 8 cm、軒の高さから下へ 22 cm）と、その下の暗い影の線
     for E in (E_L, E_R):
         ins = 1 if E[0] < zm else -1            # 家の中へ向かう向き
         box(x0, x1, E[1] - 0.22, E[1] + 0.02, E[0] - 0.06 * ins, E[0] + 0.02 * ins, M['fascia'], f'{tag}_fascia')
+        box(x0, x1, E[1] - 0.26, E[1] - 0.22, E[0] - 0.08 * ins, E[0] + 0.02 * ins, M['shadow'], f'{tag}_fascia_shadow')
     # 窓：2 階に 2 つ、1 階に 2 つ（道に面する壁）。1 階の玄関の両脇を空ける
     for k, (ra, rb) in enumerate([(1.0, 1.7), (3.8, 4.5)]):
         house_window(M, x0 + ra, x0 + rb, 4.1, 4.9, zf, s, f'{tag}_win2_{k}')
