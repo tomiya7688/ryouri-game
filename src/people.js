@@ -6,13 +6,15 @@
 // 服は 6 種類（ジャケットとジーンズ、シャツとスラックス、浴衣、エプロン、制服、作業服）。
 // 1人ごとに seed から乱数を作り、服・髪・肌・体格をすべてそこから決める。
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const BASE_HEIGHT = 1.70;
 const SKIN = [0xf1c7a5, 0xe0a97d, 0xc68642, 0x8d5524, 0xffdbb4];
 const HAIR = [0x1d1a17, 0x2f2118, 0x6b4a2b, 0x9a9a9a, 0xd8d8d8]; // 黒・茶・灰・白髪
 const EYE = 0x2a2420;
 const Y = new THREE.Vector3(0, 1, 0);
+const LEAN = 0.06;     // 上半身の前傾（高さに比例して前へずらす割合。約 3.4 度）
+const LEAN_Y = 0.97;   // 前傾の支点の高さ（腰）
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -39,6 +41,47 @@ function materialFor(color) {
   return m;
 }
 
+// 上半身の前傾。LEAN_Y より上の頂点を前（+z）へずらす（せん断）。法線も同じ変形に合わせる。
+// 腰より下（脚・骨盤の下半分）はずれないので、脚と胴はつながったまま。
+function leanGeo(geo) {
+  const p = geo.attributes.position, n = geo.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    if (y <= LEAN_Y) continue;
+    p.setZ(i, p.getZ(i) + LEAN * (y - LEAN_Y));
+    if (n) n.setY(i, n.getY(i) - LEAN * n.getZ(i));
+  }
+}
+
+// 回転体の頂点を shape で書き換え、法線を作り直す（継ぎ目の重複頂点をまとめて、継ぎ目に線を出さない）
+function reshape(geo, shape) {
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const v = shape(p.getX(i), p.getY(i), p.getZ(i));
+    p.setXYZ(i, v[0], v[1], v[2]);
+  }
+  geo.deleteAttribute('normal');
+  geo.deleteAttribute('uv');
+  const m = mergeVertices(geo);
+  m.computeVertexNormals();
+  m.setAttribute('uv', new THREE.Float32BufferAttribute(m.attributes.position.count * 2, 2));
+  return m;
+}
+
+// 高さ y の山（中心 c、幅 w）。0〜1
+const bump = (y, c, w) => Math.exp(-(((y - c) / w) ** 2));
+
+// 上半身の形。前（z>0）は胸で張り、腰でくびれる（fk は前面の厚みの増減の割合）。
+// 肩は外へ行くほど少し下がる（なで肩の傾き）。頂点の数は変えない。
+function torsoShape(fk) {
+  return (x, y, z) => {
+    const rad = Math.hypot(x, z);
+    const ramp = Math.min(1, Math.max(0, (y - 1.25) / 0.12));
+    const drop = rad > 0.02 ? 0.025 * (x / rad) ** 2 * ramp : 0;
+    return [x, y - drop, z > 0 ? z * (1 + fk(y)) : z];
+  };
+}
+
 // 部品を色ごとに集め、最後に色ごとに1メッシュへまとめる
 class Body {
   constructor() { this.buckets = new Map(); }
@@ -47,6 +90,7 @@ class Body {
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(...pos), quat || new THREE.Quaternion(), new THREE.Vector3(...(scale || [1, 1, 1])));
     geo.applyMatrix4(m);
+    leanGeo(geo);
     let list = this.buckets.get(color);
     if (!list) this.buckets.set(color, list = []);
     list.push(geo);
@@ -75,8 +119,11 @@ class Body {
   }
 
   // 回転体。pts は [半径, 高さ] を下から上へ並べる（足もとが y=0 の座標）
-  lathe(pts, color, scale, seg = 20) {
-    this.put(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg), color, [0, 0, 0], null, scale);
+  // shape（任意）は頂点の位置を書き換える関数。胸・肩の形を作るために使う
+  lathe(pts, color, scale, seg = 20, shape = null) {
+    let geo = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+    if (shape) geo = reshape(geo, shape);
+    this.put(geo, color, [0, 0, 0], null, scale);
   }
 
   build() {
@@ -103,6 +150,14 @@ const HEAD_S = [0.74, 1, 0.9];
 const HEAD_P = [[0, 1.488], [0.03, 1.494], [0.055, 1.508], [0.074, 1.526], [0.088, 1.546], [0.099, 1.567],
   [0.106, 1.592], [0.109, 1.618], [0.106, 1.645], [0.101, 1.67], [0.094, 1.69], [0.072, 1.704], [0.04, 1.712], [0, 1.7135]];
 const HEAD_TOP = 1.7135;
+// 高さ y での断面の半径（回転体の断面 pts を線形に補間）
+function profileR(pts, y) {
+  for (let i = 1; i < pts.length; i++) {
+    const [r1, y1] = pts[i];
+    if (y <= y1) { const [r0, y0] = pts[i - 1]; return r0 + (r1 - r0) * (y - y0) / (y1 - y0); }
+  }
+  return 0;
+}
 // 高さ y での断面の半径（HEAD_P を線形に補間）
 function headR(y) {
   for (let i = 1; i < HEAD_P.length; i++) {
@@ -179,7 +234,9 @@ function hand(B, s, W, skin) {
 // 肩幅（o.sw）で腕の付け根と手を横へ動かす
 function arm(B, s, o) {
   const x = v => s * v * o.sw;
-  const S = [x(0.19), 1.37, 0], E = [x(0.21), 1.11, 0.02], W = [x(0.215), 0.875, 0.08]; // 肘は約 15〜19 度曲がる（前腕は前へ）
+  // 歩き方：前へ出した脚と反対側の腕は前へ振り、もう一方は後ろへ（fw = +1 前、-1 後ろ）
+  const fw = s === -o.stride ? 1 : -1;
+  const S = [x(0.19), 1.37, 0], E = [x(0.21), 1.11, 0.02 + 0.03 * fw], W = [x(0.215), 0.875, 0.08 + 0.08 * fw]; // 肘は約 15〜19 度曲がる（前腕は前へ）
   const upper = o.sleeve === 'none' ? o.skin : o.sleeveCol;   // 上腕
   const lower = o.sleeve === 'long' ? o.sleeveCol : o.skin;   // 前腕
   B.ball(S, 0.062, upper, null, [12, 8]);                  // 肩の丸み
@@ -192,15 +249,18 @@ function arm(B, s, o) {
 // 腰幅（o.hw）で脚の付け根と足を横へ動かす
 function leg(B, s, o) {
   const x = v => s * v * o.hw;
-  const H = [x(0.09), 0.92, 0], K = [x(0.095), 0.5, 0], A = [x(0.095), 0.09, 0];
+  // 歩き方：前へ出す脚（膝と足首を前へ）と、後ろへ引く脚（膝と足首を後ろへ）
+  const fwd = s === o.stride;
+  const zK = fwd ? 0.03 : -0.02, zA = fwd ? 0.07 : -0.05;
+  const H = [x(0.09), 0.92, 0], K = [x(0.095), 0.5, zK], A = [x(0.095), 0.09, zA];
   const col = o.legs === 'skin' ? o.skin : o.bottom;
   B.taper(H, K, 0.075, 0.058, col);                         // 腿（膝へ細まり、両端が丸い）
   B.ball(K, 0.056, col, null, [12, 8]);                     // 膝
-  B.ball([x(0.095), 0.49, 0.04], 0.026, col, [1, 0.8, 0.6], [8, 6]); // 膝の皿（前へ少し出る段差）
+  B.ball([x(0.095), 0.49, 0.04 + zK], 0.026, col, [1, 0.8, 0.6], [8, 6]); // 膝の皿（前へ少し出る段差）
   B.taper(K, A, 0.056, 0.046, col);                         // すね
-  B.ball([x(0.095), 0.3, -0.012], 0.062, col, [1, 1.2, 1], [12, 8]); // ふくらはぎ（後ろへ膨らむ）
-  if (o.legs === 'pants') B.put(new THREE.CylinderGeometry(0.058, 0.058, 0.03, 16, 1), col, [x(0.095), 0.12, 0]); // ズボンの裾（すねより一段広い）
-  B.ball([x(0.095), 0.036, 0.035], 0.05, o.shoe, [0.95, 0.72, 2.2], [10, 7]); // 靴（丸いつま先と踵）
+  B.ball([x(0.095), 0.3, -0.012 + (zK + zA) / 2], 0.062, col, [1, 1.2, 1], [12, 8]); // ふくらはぎ（後ろへ膨らむ）
+  if (o.legs === 'pants') B.put(new THREE.CylinderGeometry(0.058, 0.058, 0.03, 16, 1), col, [x(0.095), 0.12, zA]); // ズボンの裾（すねより一段広い）
+  B.ball([x(0.095), 0.036, 0.035 + zA], 0.05, o.shoe, [0.95, 0.72, 2.2], [10, 7]); // 靴（丸いつま先と踵）
 }
 
 // 胴の回転体。下半身（腰〜股）と上半身（胴〜肩）を別の色にして、腰のあたりで服の段差が出る
@@ -220,16 +280,20 @@ function hemBand(B, o, col) {
 }
 
 // 上着の衿（V字の折り返し）
-function lapels(B, col, y, z = 0.113) {
+function lapels(B, col, y, z) {
   for (const s of [-1, 1]) B.box([0.045, 0.2, 0.012], [s * 0.062, y, z], col, rot(s * 0.3));
 }
 
 function figure(B, o) {
   const f = o.female;
   const sx = f ? 1.35 : 1.55, sz = f ? 0.78 : 0.8;
+  const prof = f ? UPPER_F : UPPER_M;
+  const fk = y => 0.07 * bump(y, 1.27, 0.12) - 0.05 * bump(y, 1.08, 0.07); // 前面の厚みの増減（胸で出て、腰で引く）
+  // 前面の厚みの変化（m）。服の前面の飾りは、この分だけ前後に動かして胴の面から浮かせない
+  o.dz = y => sz * profileR(prof, y) * fk(y);
   if (!o.robe) {
     B.lathe(f ? PELVIS_F : PELVIS_M, o.bottom, [sx * o.hw, 1, sz]);       // 下半身（ズボン・スカート）。腰幅は hw
-    B.lathe(f ? UPPER_F : UPPER_M, o.top, [sx * o.sw, 1, sz]);            // 上半身（服の色）。肩幅は sw
+    B.lathe(prof, o.top, [sx * o.sw, 1, sz], 20, torsoShape(fk));         // 上半身（服の色）。肩幅は sw。胸・腰・肩の傾き
     for (const s of [-1, 1]) leg(B, s, o);
   }
   // 首と頭。頭は断面（HEAD_P）の回転体で、顔の目・鼻・口は表面（faceZ）の上に置く
@@ -273,11 +337,11 @@ const OUTFITS = [
       const top = pickR(R, [0x2f3e4e, 0x5b4a3a, 0x3d4a2e, 0x333333, 0x7a2e2e]);
       return { top, sleeveCol: top, sleeve: 'long', bottom: pickR(R, [0x2b4a73, 0x31527f, 0x3a4e66]), shoe: pickR(R, [0x2a1d14, 0x111111]), legs: 'pants',
         extra: (B, o) => {
-          for (const s of [-1, 1]) B.box([0.03, 0.15, 0.012], [s * 0.02, 1.3, 0.11], 0xf2f2ee, rot(-s * 0.2)); // 中のシャツの V 字
+          for (const s of [-1, 1]) B.box([0.03, 0.15, 0.012], [s * 0.02, 1.3, 0.11 + o.dz(1.3)], 0xf2f2ee, rot(-s * 0.2)); // 中のシャツの V 字
           collar(B, 0xf2f2ee);
-          lapels(B, shade(top, 0.8), 1.3);                                // 上着の衿
+          lapels(B, shade(top, 0.8), 1.3, 0.113 + o.dz(1.3));             // 上着の衿
           hemBand(B, o, shade(top, 0.7));                                 // 上着の裾の帯
-          B.ball([0, 1.14, 0.118], 0.01, 0x1a1a1a);                       // ボタン
+          B.ball([0, 1.14, 0.118 + o.dz(1.14)], 0.01, 0x1a1a1a);          // ボタン
         } };
     },
   },
@@ -286,12 +350,12 @@ const OUTFITS = [
       const top = pickR(R, [0xf4f4f0, 0xd9eaf7, 0xf6e9d7, 0xcfe3cf, 0xffffff]);
       const tie = R() < 0.5 ? pickR(R, [0x8b1e1e, 0x1f3b63, 0x3b3b3b]) : null;
       return { top, sleeveCol: top, sleeve: R() < 0.5 ? 'long' : 'short', bottom: pickR(R, [0x3a3a40, 0x6b6257, 0x4a4f5c, 0x2f2f2f, 0x8a7d6b]), shoe: pickR(R, [0x2a1d14, 0x111111]), legs: 'pants',
-        extra: (B) => {
+        extra: (B, o) => {
           collar(B, 0xffffff);
           B.put(new THREE.CylinderGeometry(0.135, 0.135, 0.028, 20, 1), 0x222222, [0, 0.97, 0], null, [1.6, 1, 0.84]); // ベルト
           if (tie) {
-            B.box([0.035, 0.2, 0.02], [0, 1.3, 0.112], tie);
-            B.box([0.05, 0.04, 0.03], [0, 1.4, 0.113], tie);              // 結び目
+            B.box([0.035, 0.2, 0.02], [0, 1.3, 0.112 + o.dz(1.3)], tie);
+            B.box([0.05, 0.04, 0.03], [0, 1.4, 0.113 + o.dz(1.4)], tie);  // 結び目
           }
         } };
     },
@@ -316,8 +380,8 @@ const OUTFITS = [
       const top = pickR(R, [0xf5f5f5, 0xa8d5e2, 0x6fa3c7]);
       const apron = pickR(R, [0xf2efe6, 0x3b3b3b, 0x9c3b2e, 0x2e6b3a]);
       return { top, sleeveCol: top, sleeve: R() < 0.5 ? 'long' : 'short', bottom: pickR(R, [0x2b2b2b, 0x3a3530, 0x4c4032]), shoe: 0x111111, legs: 'pants',
-        extra: (B) => {
-          B.box([0.22, 0.22, 0.018], [0, 1.22, 0.113], apron);            // 胸当て
+        extra: (B, o) => {
+          B.box([0.22, 0.22, 0.018], [0, 1.22, 0.113 + o.dz(1.22)], apron); // 胸当て
           B.box([0.3, 0.46, 0.018], [0, 0.9, 0.112], apron);             // 前掛けの裾
           B.put(new THREE.CylinderGeometry(0.146, 0.146, 0.012, 20, 1), apron, [0, 1.0, 0], null, [1.55, 1, 0.82]); // 腰の紐
           B.box([0.07, 0.05, 0.03], [0, 1.0, -0.15], apron);             // 紐の結び（後ろ）
@@ -333,9 +397,9 @@ const OUTFITS = [
         extra: (B, o) => {
           collar(B, 0xf4f4f4);                                            // 白い襟
           hemBand(B, o, shade(navy, 0.7));                                // 上着の裾の帯
-          lapels(B, shade(navy, 0.8), 1.3);                               // ブレザーの衿
-          B.box([0.035, 0.18, 0.02], [0, 1.3, 0.112], tie);               // 胸のリボン・ネクタイ
-          B.ball([0, 1.15, 0.116], 0.009, 0xd8d0b8);                      // ボタン
+          lapels(B, shade(navy, 0.8), 1.3, 0.113 + o.dz(1.3));            // ブレザーの衿
+          B.box([0.035, 0.18, 0.02], [0, 1.3, 0.112 + o.dz(1.3)], tie);   // 胸のリボン・ネクタイ
+          B.ball([0, 1.15, 0.116 + o.dz(1.15)], 0.009, 0xd8d0b8);         // ボタン
           if (o.female) B.put(new THREE.CylinderGeometry(0.19, 0.22, 0.42, 16, 1), 0x2a2f4a, [0, 0.76, 0], null, [1, 1, 0.75]); // 膝丈のスカート
         } };
     },
@@ -347,9 +411,9 @@ const OUTFITS = [
       const capCol = R() < 0.4 ? pickR(R, [0x2a2a2a, 0x3b5b7a, 0xa8a27a]) : null;
       return { top: inner, sleeveCol: inner, sleeve: R() < 0.5 ? 'long' : 'short', bottom: over, shoe: 0x2a1d14, legs: 'pants', cap: capCol,
         extra: (B, o) => {
-          B.box([0.24, 0.22, 0.03], [0, 1.2, 0.12], over);                // 胸当て
+          B.box([0.24, 0.22, 0.03], [0, 1.2, 0.12 + o.dz(1.2)], over);    // 胸当て
           hemBand(B, o, shade(over, 0.75));                               // 作業服の裾の帯
-          B.box([0.08, 0.07, 0.012], [0.06, 1.12, 0.137], shade(over, 0.8)); // ポケット
+          B.box([0.08, 0.07, 0.012], [0.06, 1.12, 0.137 + o.dz(1.12)], shade(over, 0.8)); // ポケット
           B.box([0.04, 0.2, 0.03], [-0.09, 1.33, 0.1], over);             // 肩ひも
           B.box([0.04, 0.2, 0.03], [0.09, 1.33, 0.1], over);
           for (const s of [-1, 1]) B.put(new THREE.CylinderGeometry(0.066, 0.066, 0.022, 16, 1, true), 0xd9c24a, [s * 0.095 * o.hw, 0.27, 0]); // 膝下の反射テープ（黄色の帯）
@@ -380,6 +444,7 @@ export function createPerson() {
   const height = BASE_HEIGHT * (0.97 + R() * 0.06); // 1.65〜1.75 m
   o.sw = 0.93 + R() * 0.14;                          // 肩幅（±7%）
   o.hw = 0.94 + R() * 0.12;                          // 腰幅（±6%）
+  o.stride = o.sw >= 1 ? 1 : -1;                     // 前へ出す脚の側（乱数は使わず、肩幅から決める）
   const B = new Body();
   figure(B, o);
   const g = B.build();
