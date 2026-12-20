@@ -89,8 +89,9 @@ WOOD = mat('wood', (0.54, 0.42, 0.28), 0.9)
 FRAME = {k: mat('bike_' + k, hex_rgb(v), 0.45, 0.25) for k, v in
          {'blue': '#2b5f8a', 'red': '#b8422e', 'black': '#2a2a2a'}.items()}
 
-# 実物の寸法（シティサイクルの目安）: 車輪直径 0.66m、ホイールベース 1.0m、サドル高 0.85m、ハンドル高 1.05m
+# 実物の寸法（シティサイクル）: 車輪直径 0.66m、ホイールベース 1.0m、ハンドル高 1.0m、後ろに荷台（リアキャリア）
 WHEEL_R = 0.33
+BAR_Y = 1.0                 # ハンドルの中央の高さ（地面から）
 HUB_Y = WHEEL_R             # 車輪の中心の高さ（地面から）。中心の高さ = 半径 なので、タイヤの下端が y=0 に触れる
 
 
@@ -123,8 +124,8 @@ def bicycle(x, z, frame_mat, basket=False):
     bb = (x - 0.05, HUB_Y + 0.02, z)          # ボトムブラケット（ペダル軸の中心）
     seat_top = (x - 0.18, 0.9, z)             # シートチューブの上端
     head_bot = (x + 0.4, 0.84, z)             # ヘッドチューブの下
-    head_top = (x + 0.42, 1.0, z)             # ヘッドチューブの上
-    bar = (x + 0.36, 1.1, z)                  # ハンドルの中央（ステムの先）
+    head_top = (x + 0.42, 0.96, z)            # ヘッドチューブの上
+    bar = (x + 0.36, BAR_Y, z)                # ハンドルの中央（ステムの先）
     wheel(*rear)
     wheel(*front)
     # フレーム（ダイヤモンド型）
@@ -137,9 +138,20 @@ def bicycle(x, z, frame_mat, basket=False):
     tube(head_bot, front, 0.013, STEEL)                     # フロントフォーク
     tube(head_top, bar, 0.016, STEEL)                       # ステム
     # ハンドル：ステムの先に横棒。棒の両端にグリップを、棒の端から後ろへ伸ばす
-    tube((bar[0], 1.1, z - 0.27), (bar[0], 1.1, z + 0.27), 0.013, STEEL)
+    tube((bar[0], BAR_Y, z - 0.27), (bar[0], BAR_Y, z + 0.27), 0.013, STEEL)
     for sz in (-1, 1):
-        tube((bar[0], 1.1, z + sz * 0.27), (x + 0.22, 1.1, z + sz * 0.27), 0.02, RUBBER)
+        tube((bar[0], BAR_Y, z + sz * 0.27), (x + 0.22, BAR_Y, z + sz * 0.27), 0.02, RUBBER)
+    # リアキャリア（荷台）：後輪の上（高さ 0.72m）の枠。後ろの端は後輪の軸の上、前の端はシートの下へ支えを渡す
+    rk_y = 0.72
+    for sz in (-1, 1):
+        tube((x - 0.74, rk_y, z + sz * 0.12), (x - 0.28, rk_y, z + sz * 0.12), 0.012, STEEL)
+        tube((x - 0.28, rk_y, z + sz * 0.12), (x - 0.18, 0.9, z), 0.01, STEEL)
+        tube((x - 0.74, rk_y, z + sz * 0.12), (x - 0.5, 0.66, z), 0.01, STEEL)
+    for xx in (x - 0.74, x - 0.28):
+        tube((xx, rk_y, z - 0.12), (xx, rk_y, z + 0.12), 0.012, STEEL)
+    for k in range(1, 4):
+        xx = x - 0.74 + 0.46 * k / 4
+        tube((xx, rk_y, z - 0.12), (xx, rk_y, z + 0.12), 0.006, STEEL)
     # サドルとシートポスト
     tube(seat_top, (x - 0.22, 0.98, z), 0.014, STEEL)
     cube(x - 0.36, x - 0.1, 0.97, 1.01, z - 0.07, z + 0.07, SADDLE)
@@ -167,14 +179,19 @@ def bicycle(x, z, frame_mat, basket=False):
         # カゴの取り付け：後ろの下角をフォークの上へ、後ろの上角をハンドルの棒へ
         tube(pb[0], head_bot, 0.005, STEEL)
         tube(pb[3], head_bot, 0.005, STEEL)
-        tube(pt[0], (bar[0], 1.1, z - 0.27), 0.005, STEEL)
-        tube(pt[3], (bar[0], 1.1, z + 0.27), 0.005, STEEL)
+        tube(pt[0], (bar[0], BAR_Y, z - 0.27), 0.005, STEEL)
+        tube(pt[3], (bar[0], BAR_Y, z + 0.27), 0.005, STEEL)
 
 
 def bin_can(x, z, m):
-    """プラのゴミ箱：箱と、箱より一回り大きい暗い色のフタ。"""
-    cube(x - 0.25, x + 0.25, 0.0, 0.8, z - 0.25, z + 0.25, m)
-    cube(x - 0.28, x + 0.28, 0.8, 0.84, z - 0.28, z + 0.28, BIN_LID)
+    """日本の街のゴミ箱（幅 0.6m、高さ 0.9m）：本体（幅 0.58m、高さ 0 - 0.78m）、
+    本体より少し大きい暗い色のフタ（0.78 - 0.9m）、フタの手前の上に投入口のフラップ（傾いた暗い板）。"""
+    cube(x - 0.29, x + 0.29, 0.0, 0.78, z - 0.25, z + 0.25, m)
+    cube(x - 0.3, x + 0.3, 0.78, 0.9, z - 0.27, z + 0.27, BIN_LID)
+    # フラップ：フタの手前の縁から斜めに下がる板（投入口の蓋）。手前の面の外へ少し出す
+    flap = cube(x - 0.2, x + 0.2, 0.8, 0.86, z - 0.28, z - 0.27, BIN_LID)
+    flap.rotation_mode = 'XYZ'
+    flap.rotation_euler = (math.radians(-20), 0, 0)
 
 
 def aboard(idx, x, z):
@@ -245,7 +262,10 @@ for x, z, k, basket in BICYCLES:
     lo, hi = game_bounds(new)
     print(f'bicycle x={x} z={z} {k}: min=({lo[0]:.4f}, {lo[1]:.4f}, {lo[2]:.4f}) max=({hi[0]:.4f}, {hi[1]:.4f}, {hi[2]:.4f})')
 for x, z, m in BINS:
+    before = set(bpy.data.objects)
     bin_can(x, z, m)
+    lo, hi = game_bounds([o for o in bpy.data.objects if o not in before])
+    print(f'bin x={x} z={z}: min=({lo[0]:.3f}, {lo[1]:.3f}, {lo[2]:.3f}) max=({hi[0]:.3f}, {hi[1]:.3f}, {hi[2]:.3f})')
 for i, (x, z) in enumerate(ABOARDS):
     before = set(bpy.data.objects)
     aboard(i, x, z)
