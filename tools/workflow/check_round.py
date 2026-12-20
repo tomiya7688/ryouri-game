@@ -57,12 +57,16 @@ def main(path):
         m = t.get("model", "")
         counts[m] = counts.get(m, 0) + 1
     total = sum(counts.values())
+    warnings = []
     for m, limit in LIMITS.items():
         share = counts.get(m, 0) / total
         if share > limit:
-            errors.append(
-                f"{m} の割合が上限を超えます（{counts.get(m,0)}/{total} = {share:.1%}、上限 {limit:.0%}）"
-            )
+            msg = f"{m} の割合が上限を超えます（{counts.get(m,0)}/{total} = {share:.1%}、上限 {limit:.0%}）"
+            # sonnet と opus は厳密に止める。haiku は、残りを埋めるために別モデルを使わせないため警告のみ。
+            if m == "haiku":
+                warnings.append(msg)
+            else:
+                errors.append(msg)
     for m in counts:
         if m not in LIMITS:
             errors.append(f"未知のモデル: {m}")
@@ -72,7 +76,9 @@ def main(path):
         for e in errors:
             print(" -", e)
         return 1
-    print(f"OK: {len(tasks)} 作業。担当ファイルの重なりはありません。使用割合も上限内です（{counts}）。全部まとめて出してください。")
+    for w in warnings:
+        print("注意:", w)
+    print(f"OK: {len(tasks)} 作業。担当ファイルの重なりはありません。sonnet と opus は上限内です（{counts}）。全部まとめて出してください。")
     return 0
 
 
