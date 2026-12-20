@@ -10,6 +10,7 @@ import roadPatchUrl from './assets/tex/road_patch.png';
 import walkUrl from './assets/tex/paving_walk.png';
 import yardUrl from './assets/tex/yard_ground.png';
 import yardGravelUrl from './assets/tex/yard_gravel.png';
+import { dressBackground } from './background.js';
 
 export { plaster };
 
@@ -306,4 +307,7 @@ export function dressStreet(world) {
   }
 
   // 店先の小物（店の前の歩道）
+
+  // 街の外の遠くの地面の濃淡と町並み（src/background.js）。当たり判定は付けない
+  dressBackground(world);
 }
