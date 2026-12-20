@@ -91,12 +91,12 @@
  },
  {
   "house_index": 10,
-  "x": 6.03,
+  "x": -8.48,
   "y": 1.525,
-  "z": -7.44,
-  "width": 0.38,
+  "z": -4.47,
+  "width": 0.4,
   "height": 0.45,
-  "facing": "+x"
+  "facing": "+z"
  },
  {
   "house_index": 11,

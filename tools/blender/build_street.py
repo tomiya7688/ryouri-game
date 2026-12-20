@@ -1250,6 +1250,9 @@ PASSAGE = 2.0                       # 列の端と家の間の横の通路の幅
 PATH_GAP = 1.5                       # 路地の奥の家と、列の後ろの壁との間（路地の続き、m）
 NORTH_BACK, NORTH_FRONT = -14.5, -4.5   # 北列の後ろの壁と、道に面する壁（z）
 SOUTH_FRONT, SOUTH_BACK = 9.0, 19.0     # 南列の道に面する壁と、後ろの壁（z）
+PLAYER_SHOP_X0 = -6.0                   # プレイヤーの店の箱の西の面（src/world.js の block(-6, 6, ..., -14, -4)）
+PLAYER_SHOP_MARGIN = 0.5                # 店の箱から家までの余白（m）
+NORTH_WEST_X0 = PLAYER_SHOP_X0 - PLAYER_SHOP_MARGIN - HOUSE_W   # 北列の西の端の家：店の箱の西側（x0 = -12.0）
 
 
 def house_layout(rows, alleys):
@@ -1276,12 +1279,18 @@ def house_layout(rows, alleys):
     # 列の両端：列の端から PASSAGE の横の通路を空けて、玄関を通路に向ける（道側の壁は列と同じ線）
     ends = [
         (n_hi + PASSAGE, NORTH_FRONT - D, '+z', 'west'),    # 北列の東の端：玄関は西の壁（通路側）
-        (n_lo - PASSAGE - W, NORTH_FRONT - D, '+z', 'east'),  # 北列の西の端：玄関は東の壁
+        (NORTH_WEST_X0, NORTH_FRONT - D, '+z', 'front'),     # 北列の西の端：店の箱の西側へ移し、玄関は道（歩道）に面する壁
         (s_lo - PASSAGE - W, SOUTH_FRONT, '-z', 'east'),     # 南列の西の端
         (s_hi + PASSAGE, SOUTH_FRONT, '-z', 'west'),         # 南列の東の端
     ]
     for x0, z0, front, door_side in ends:
         zc = z0 + D / 2
+        if door_side == 'front':
+            # 店の箱の西側の家：玄関は道（歩道）に面する壁（+z）の中央。路地の奥の家と同じ作り（door: 'front'）
+            zf = z0 + D if front == '+z' else z0
+            houses.append({'x0': round(x0, 3), 'z0': round(z0, 3), 'w': W, 'd': D, 'floors': HOUSE_FLOORS,
+                           'front': front, 'entrance': {'x': round(x0 + W / 2, 3), 'z': round(zf, 3)}, 'door': 'front'})
+            continue
         xs = x0 if door_side == 'west' else x0 + W       # 玄関の壁の x
         houses.append({'x0': round(x0, 3), 'z0': round(z0, 3), 'w': W, 'd': D, 'floors': HOUSE_FLOORS,
                        'front': front, 'entrance': {'x': round(xs, 3), 'z': round(zc, 3)}, 'door': 'side',
