@@ -187,6 +187,15 @@ def tone(c, R):
 GLASS_TOP, GLASS_BOT = (0.90, 0.94, 0.95), (0.24, 0.30, 0.34)   # ガラス：上は空の映り込み（明るい）、下は暗い
 INNER_TOP, INNER_BOT = (1.00, 0.80, 0.50), (0.40, 0.25, 0.12)   # 店内の明かり：上が暖色、下は暗い
 LACE_TOP, LACE_BOT = (0.97, 0.96, 0.92), (0.80, 0.78, 0.72)     # レースのカーテン
+# 明かりの入った店（shop_lit）の窓：店内は暖色で強く光り、レースとガラスは暖色に染まって半透明に（明かりを隠さない）
+LIT_INNER_TOP, LIT_INNER_BOT = (1.00, 0.90, 0.66), (0.80, 0.52, 0.26)
+LIT_LACE_TOP, LIT_LACE_BOT = (1.00, 0.84, 0.56), (0.92, 0.62, 0.34)
+LIT_GLASS_TOP, LIT_GLASS_BOT = (1.00, 0.86, 0.62), (0.70, 0.46, 0.24)
+
+
+def shop_lit(b):
+    """明かりの入った店かどうか。店の x0 と z0 だけから決める（乱数は使わない）。約 3 割の店が点く。"""
+    return (int(round(b['x0'] * 10)) * 7 + int(round(b['z0'] * 10)) * 13) % 10 < 3
 AC_BASE, AC_DIRT = (0.80, 0.82, 0.84), (0.40, 0.37, 0.33)       # 室外機：新しい色と、汚れの色
 
 
@@ -230,6 +239,10 @@ MATS.update({
     'win_inner': vc_mat('win_inner', 0.9, emit=(0.50, 0.30, 0.12)),
     'lace': vc_mat('lace', 0.95, alpha=0.6),
     'ac_dirty': vc_mat('ac_dirty', 0.6),
+    # 明かりの入った店の窓（shop_lit）だけが使う材質
+    'win_inner_lit': vc_mat('win_inner_lit', 0.9, emit=(0.90, 0.56, 0.22)),
+    'lace_lit': vc_mat('lace_lit', 0.95, alpha=0.4),
+    'glass_lit': vc_mat('glass_lit', 0.05, alpha=0.45, emit=(0.34, 0.22, 0.08)),
 })
 
 
@@ -351,15 +364,22 @@ def ac_unit(name, xr, yr, zr, face, sg, Q):
             box(x0 + 0.06, x1 - 0.06, yy, yy + 0.03, F - sg * 0.005, F + sg * 0.02, grille, name + '_grille')
 
 
-def window(idx, ax, a0, a1, y0, y1, face, s, R, style='mixed', kind=None):
+def window(idx, ax, a0, a1, y0, y1, face, s, R, style='mixed', kind=None, lit=False):
     """2階以上の窓 1 つ。開口は body_boxes で壁に空いていて、窓の面は壁面から RECESS だけ奥にある。
     枠（幅と厚みは窓ごとに変える）、ガラス（上が明るく下が暗い頂点色＝映り込み、桟入り）、
     店内の明かり（暖色の面、ガラスの後ろ）、レースのカーテン（ガラスと室内の間）を作る。
     ax と face は壁の向き（'z' の壁は face が z、'x' の壁は face が x）、s は外向き（+1 か -1）、
     a0〜a1 は壁に沿う範囲。kind を省くと style から決める（R は建物ごとの乱数）。
     style: sash（上下 2 段）、sliding（引き違い）、shutter（雨戸が多い）、mixed（混ぜる）。
-    窓ごとの細部（枠の幅、室内の色、レースの有無）は Q で決める。R は kind にだけ使い、配置の乱数の順番を変えない。"""
+    窓ごとの細部（枠の幅、室内の色、レースの有無）は Q で決める。R は kind にだけ使い、配置の乱数の順番を変えない。
+    lit が真なら、明かりの入った店の窓：店内・レース・ガラスを暖色の材質にする（乱数は増やさない）。偽なら従来どおり。"""
     Q = random.Random(9973 * (idx + 1) + int(round(a0 * 100)) * 31 + int(round(y0 * 100)) * 7)
+    if lit:
+        inner_m, glass_m, lace_m = MATS['win_inner_lit'], MATS['glass_lit'], MATS['lace_lit']
+        in_top, in_bot, gl_top, gl_bot, lc_top, lc_bot = LIT_INNER_TOP, LIT_INNER_BOT, LIT_GLASS_TOP, LIT_GLASS_BOT, LIT_LACE_TOP, LIT_LACE_BOT
+    else:
+        inner_m, glass_m, lace_m = MATS['win_inner'], MATS['glass_vc'], MATS['lace']
+        in_top, in_bot, gl_top, gl_bot, lc_top, lc_bot = INNER_TOP, INNER_BOT, GLASS_TOP, GLASS_BOT, LACE_TOP, LACE_BOT
 
     def P(o):
         return face + s * o
@@ -394,26 +414,26 @@ def window(idx, ax, a0, a1, y0, y1, face, s, R, style='mixed', kind=None):
     k_in = Q.uniform(0.85, 1.0)                    # 店ごとではなく窓ごとの明るさ
 
     def inner_fn(v):                               # 店内の明かり：上が暖色、下が暗い
-        return tuple(c * k_in for c in lerp3(INNER_BOT, INNER_TOP, (v.z - gy0) / (gy1 - gy0)))
+        return tuple(c * k_in for c in lerp3(in_bot, in_top, (v.z - gy0) / (gy1 - gy0)))
 
-    def glass_fn(v):                               # ガラス：上は空の映り込み（明るい）、下は暗い
-        return lerp3(GLASS_BOT, GLASS_TOP, (v.z - gy0) / (gy1 - gy0))
+    def glass_fn(v):                               # ガラス：上は空の映り込み（明るい）、下は暗い（明かりの店は暖色）
+        return lerp3(gl_bot, gl_top, (v.z - gy0) / (gy1 - gy0))
 
     # 店内の明かり：窓の後ろ（ガラスより奥）の暖色の面。暗い箱の代わり
-    B(ga0, ga1, gy0, gy1, R_, R_ + 0.01, MATS['win_inner'], 'interior', inner_fn)
+    B(ga0, ga1, gy0, gy1, R_, R_ + 0.01, inner_m, 'interior', inner_fn)
     if kind == 'sash':
         # 上げ下げ窓：横の桟（中央）で上下 2 段のガラス、縦の桟を段ごとの中央に
         mid = (y0 + y1) / 2
-        B(ga0, ga1, mid + 0.02, gy1, G0, G1, MATS['glass_vc'], 'glassU', glass_fn)
-        B(ga0, ga1, gy0, mid - 0.02, G0, G1, MATS['glass_vc'], 'glassD', glass_fn)
+        B(ga0, ga1, mid + 0.02, gy1, G0, G1, glass_m, 'glassU', glass_fn)
+        B(ga0, ga1, gy0, mid - 0.02, G0, G1, glass_m, 'glassD', glass_fn)
         B(ga0, ga1, mid - 0.02, mid + 0.02, R_, R_ + 0.05, MATS['frame'], 'transom')
         mx = (ga0 + ga1) / 2
         B(mx - 0.015, mx + 0.015, gy0, gy1, R_ + 0.01, R_ + 0.04, MATS['frame'], 'muntin')
     elif kind in ('alu', 'alu_curtain'):
         # 引き違いのガラス 2 枚（中央にレール、上の段の下に横の桟）
         mid = (a0 + a1) / 2
-        B(ga0, mid - 0.02, gy0, gy1, G0, G1, MATS['glass_vc'], 'glassL', glass_fn)
-        B(mid + 0.02, ga1, gy0, gy1, G0, G1, MATS['glass_vc'], 'glassR', glass_fn)
+        B(ga0, mid - 0.02, gy0, gy1, G0, G1, glass_m, 'glassL', glass_fn)
+        B(mid + 0.02, ga1, gy0, gy1, G0, G1, glass_m, 'glassR', glass_fn)
         B(mid - 0.02, mid + 0.02, gy0, gy1, R_, R_ + 0.05, frame, 'rail')
         yy = gy0 + (gy1 - gy0) * 0.78
         B(ga0, ga1, yy - 0.015, yy + 0.015, R_ + 0.01, R_ + 0.04, frame, 'muntin')
@@ -423,8 +443,8 @@ def window(idx, ax, a0, a1, y0, y1, face, s, R, style='mixed', kind=None):
         lx0, lx1 = (ga0, ga0 + lw) if Q.random() < 0.5 else (ga1 - lw, ga1)
 
         def lace_fn(v):
-            return lerp3(LACE_BOT, LACE_TOP, (v.z - gy0) / (gy1 - gy0))
-        B(lx0, lx1, gy0, gy1, R_ + 0.011, R_ + 0.016, MATS['lace'], 'lace', lace_fn)
+            return lerp3(lc_bot, lc_top, (v.z - gy0) / (gy1 - gy0))
+        B(lx0, lx1, gy0, gy1, R_ + 0.011, R_ + 0.016, lace_m, 'lace', lace_fn)
     if kind == 'closed':
         # 雨戸を閉めた状態：窓いっぱいの横すじの板（壁面の前）と、上の戸袋
         sh = cmat(f'shut{idx}', R.choice(SHUTTER), 0.7)
@@ -434,7 +454,7 @@ def window(idx, ax, a0, a1, y0, y1, face, s, R, style='mixed', kind=None):
         slats_face(ax, face, s, a0 - 0.05, a1 + 0.05, y1 + 0.06, y1 + 0.2, 0.12, 0.07, sh, f'b{idx}_boxslat')
     elif kind == 'open':
         # 雨戸を開けた状態：ガラスが見え、戸が両脇に畳まれている（横すじ付き）
-        B(ga0, ga1, gy0, gy1, G0, G1, MATS['glass_vc'], 'glass', glass_fn)
+        B(ga0, ga1, gy0, gy1, G0, G1, glass_m, 'glass', glass_fn)
         sh = cmat(f'shut{idx}', R.choice(SHUTTER), 0.7)
         B(a0 - 0.34, a0 - 0.06, y0, y1, 0.0, 0.05, sh, 'shutterL')
         B(a1 + 0.06, a1 + 0.34, y0, y1, 0.0, 0.05, sh, 'shutterR')
@@ -664,14 +684,14 @@ def side_openings(z0, d, floors):
     return out
 
 
-def side_wall(idx, tag, xf, nx, z0, d, floors, h, zf, s, W):
+def side_wall(idx, tag, xf, nx, z0, d, floors, h, zf, s, W, lit=False):
     """通りから見える側面の壁に、窓（雨戸を閉めた窓と、ガラスの窓）、室外機、雨樋（縦の管）、メーターを付ける。
     窓の開口は body_boxes で壁に空けてある。xf は壁の面の x、nx は外向き（-1 か +1）。W は側面の乱数。"""
     for (za, zq, y0, y1) in side_openings(z0, d, floors):
         if W.random() < 0.4:
-            window(idx, 'x', za, zq, y0, y1, xf, nx, W, kind='closed')
+            window(idx, 'x', za, zq, y0, y1, xf, nx, W, kind='closed', lit=lit)
         else:
-            window(idx, 'x', za, zq, y0, y1, xf, nx, W, kind='alu')
+            window(idx, 'x', za, zq, y0, y1, xf, nx, W, kind='alu', lit=lit)
     # 室外機：通りから遠い端に、2 階以上の壁へ（約半分の階）
     zac = z0 + 0.2 if s > 0 else z0 + d - 0.95
     for k in range(1, floors):
@@ -704,6 +724,7 @@ def building(b, idx, rows):
     S = random.Random(4001 * (idx + 1) + 29)     # 店先の型（店先だけが使う）
     W = random.Random(6007 * (idx + 1) + 41)     # 側面の壁（側面だけが使う）
     tag = f'b{idx}'
+    lit = shop_lit(b)                            # 明かりの入った店の窓（窓の材質だけが変わる。乱数は使わない）
     x0, z0, w, d, floors, front = b['x0'], b['z0'], b['w'], b['d'], b['floors'], b['front']
     h = floors * 3.1 + 0.5
     s = 1 if front == '+z' else -1
@@ -864,7 +885,7 @@ def building(b, idx, rows):
         y0 = k * 3.1 + up['base']; y1 = y0 + up['hgt']
         for c in range(cols):
             wx0 = x0 + c * cw + cw * (1 - up['frac']) / 2; wx1 = wx0 + cw * up['frac']
-            window(idx, 'z', wx0, wx1, y0, y1, zf, s, R, up['wstyle'])
+            window(idx, 'z', wx0, wx1, y0, y1, zf, s, R, up['wstyle'], lit=lit)
             if arch == 'lattice':
                 lattice(idx, wx0, wx1, y0, y1, zf, s)
             if up['rail'] and c % 2 == 0:
@@ -913,9 +934,9 @@ def building(b, idx, rows):
     # 通りに見える側面（隣と接していない面）に窓や室外機を付ける
     left_open, right_open = exposed_sides(b, rows)
     if left_open:
-        side_wall(idx, tag, x0, -1, z0, d, floors, h, zf, s, W)
+        side_wall(idx, tag, x0, -1, z0, d, floors, h, zf, s, W, lit)
     if right_open:
-        side_wall(idx, tag, x0 + w, 1, z0, d, floors, h, zf, s, W)
+        side_wall(idx, tag, x0 + w, 1, z0, d, floors, h, zf, s, W, lit)
     merge_building(idx)
 
 
