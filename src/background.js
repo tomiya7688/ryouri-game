@@ -1,7 +1,8 @@
 // 街の遠くの背景：地面の遠くの濃淡と、遠くの町並み（低い箱の列）。
 // 当たり判定は付けない（world.colliders に入れない）。置く場所は街の外だけ：
-//   北の帯 z -56..-40（店の裏・家の列 z -23.5 より奥。店の屋根より高く見える距離）、
 //   南の帯 z 40..54（南の家の列 z 28 より奥）、地面の濃淡は街の外の北・南・西。
+//   北の帯は置かない：z -56..-40 は海の縁の当たり判定（z -180..-60.5）より手前の草地で、
+//   当たり判定がないので歩けてしまう。
 //   車道・歩道・店・家・路地の帯・農場の手前には置かない。
 // 建物は箱と三角の屋根だけ（頂点色、1 帯で 1 メッシュ）。影は落とさない。霧（world.scene.fog）で遠くほど空の色になる。
 import * as THREE from 'three';
@@ -10,9 +11,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
-// 町並みの帯（x の範囲と z の範囲）。z は北が負
+// 町並みの帯（x の範囲と z の範囲）。z は北が負。北の帯は歩ける草地に当たるので置かない
 const BANDS = [
-  { z0: -56, z1: -40, x0: -96, x1: 76 },   // 北（店の裏・家の列の奥。魚市場 x 88 より西）
   { z0: 40, z1: 54, x0: -96, x1: 84 },     // 南（南の家の列 z 28、西の店 z 34.4 より奥）
 ];
 
@@ -114,6 +114,6 @@ export function dressBackground(world) {
     groundPatch(world, rnd(-160, -100), rnd(-60, 60), rnd(15, 30), pick(PATCH_COLORS), rnd(0.12, 0.25));
   }
 
-  // 町並み：北と南の帯（当たり判定なし）
+  // 町並み：南の帯（当たり判定なし）
   for (const band of BANDS) world.scene.add(bandMesh(band));
 }
