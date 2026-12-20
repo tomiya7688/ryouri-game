@@ -132,8 +132,8 @@ def reseed(seed):
 # 1024px = 1 m。Blender 側は UV が m 単位なので、scale 1 で 1 m に 1 枚。
 # 色は docs/reference/specs/shophouse2.md の基準色を sRGB に直した値（Blender の 8bit PNG は sRGB として読む）。
 
-def shophouse_mortar():
-    """クリーム色のモルタル壁。細かい粒、0.25 m ごとの薄い目地、上から流れる汚れ、下 1/3 の黒ずみ。"""
+def shophouse_mortar_arr():
+    """風化前のクリーム色のモルタル壁（float 配列）。細かい粒、0.25 m ごとの薄い目地、上から流れる汚れ、下 1/3 の黒ずみ。"""
     reseed(20260201)
     base = np.array([220, 210, 186], float)                  # 仕様の (0.86, 0.82, 0.72) 相当
     m = fractal_noise(N, octaves=(6, 24, 96))
@@ -156,7 +156,58 @@ def shophouse_mortar():
     # 下 1/3 の黒ずみ（足元の汚れ）。0.67 から 1.0 へ、最大 22% 暗く
     dirt = np.clip((np.arange(N) / N - 0.67) / 0.33, 0, 1)[:, None] * 0.22
     arr *= (1 - dirt)[..., None]
-    return to_image(arr)
+    return arr
+
+
+def weather_mortar(arr, k=1.0):
+    """モルタルの風化。0.25 m の 1 枚ごとの色のずれ、サッシの下（0.25 m・0.75 m）から垂れる濃い流れ、
+    細いひび、欠けた所（明るい露出と暗い濡れ）。k は風化の濃さ（0 で何もしない）。
+    乱数は 20260101 の専用の生成器を使い、風化前の絵の乱数列（20260201）には触らない。"""
+    wr = np.random.default_rng(20260101)
+    arr = arr.copy()
+    # 色のずれ：0.25 m（256 px）の 1 枚ごとに明るさと暖かさを少しずらす。目地の位置は動かさない。
+    T = 256
+    cells = N // T
+    bright = wr.uniform(-0.025, 0.025, (cells, cells)) * k
+    warm = wr.uniform(-0.02, 0.02, (cells, cells)) * k
+    arr *= np.kron(1 + bright, np.ones((T, T)))[..., None]
+    arr[..., 0] *= 1 + np.kron(warm, np.ones((T, T)))
+    arr[..., 2] *= 1 - np.kron(warm, np.ones((T, T)))
+    # 流れ：サッシの下から下へ。濃く、途切れながら垂れる（0.25 m と 0.75 m の高さ）
+    streak = np.zeros((N, N))
+    for sill in (int(N * 0.25), int(N * 0.75)):
+        for _ in range(8):
+            x = int(wr.integers(0, N - 8)); w = int(wr.integers(2, 6))
+            L = min(int(wr.integers(N // 10, N // 3)), N - sill)
+            fade = np.linspace(0.45, 0.0, L) * float(wr.uniform(0.5, 1.0))
+            fade = fade * (0.6 + 0.4 * wr.random(L))            # 途切れ（縦方向にむら）
+            streak[sill:sill + L, x:x + w] = np.maximum(streak[sill:sill + L, x:x + w], fade[:, None])
+    streak = np.asarray(Image.fromarray((streak * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.5))).astype(float) / 255
+    arr *= (1 - k * streak)[..., None]
+    # 細いひび（短く、曲がりながら）
+    cracks = [wander(wr, float(wr.uniform(40, N - 40)), float(wr.uniform(40, N - 40)),
+                     float(wr.uniform(25, 70)), 5, (0, N, 0, N)) for _ in range(30)]
+    arr *= (1 - k * 0.4 * line_mask((N, N), cracks, 2))[..., None]
+    # 欠けた所：不規則な丸い斑。多くは明るく露出し、少しは暗く濡れる
+    for _ in range(18):
+        cx, cy = wr.uniform(0, N, 2)
+        rad = float(wr.uniform(6, 22))
+        ang = np.linspace(0, 2 * np.pi, 11)[:-1]
+        rr = rad * wr.uniform(0.6, 1.2, 10)
+        poly = [(cx + rr[q] * np.cos(ang[q]), cy + rr[q] * np.sin(ang[q])) for q in range(10)]
+        img = Image.new('L', (N, N), 0)
+        ImageDraw.Draw(img).polygon(poly, fill=255)
+        mk = np.asarray(img.filter(ImageFilter.GaussianBlur(1.2))).astype(float) / 255
+        if wr.random() < 0.7:
+            blend(arr, mk * float(wr.uniform(0.25, 0.4)) * k, (236, 230, 214))
+        else:
+            blend(arr, mk * float(wr.uniform(0.2, 0.35)) * k, (150, 140, 122))
+    return arr
+
+
+def shophouse_mortar():
+    """風化したクリーム色のモルタル壁（1024 px = 1 m）。風化は weather_mortar を参照。"""
+    return to_image(weather_mortar(shophouse_mortar_arr()))
 
 
 def shophouse_roof():
@@ -210,15 +261,16 @@ def street_gravel():
     return to_image(arr)
 
 
-def shophouse_mortar_tints(base_im):
+def shophouse_mortar_tints():
     """モルタルの色違い 2 種（商店街の壁の色のばらつき）。建物ごとに 3 種のどれかを使う（GLB の画像は 3 枚まで）。
-    元の絵の縦すじ（流れ汚れ）は、ぼかした明るさからの差を 0.3 倍にして弱める。
-    これで「板や段ボール」に見える縦の筋が消え、塗装したモルタルの一様な面に近づく。
+    風化前の絵の縦すじは、ぼかした明るさからの差を 0.3 倍にして弱める（「板や段ボール」に見える筋を消す）。
+    そのうえで風化を弱め（k=0.6）て掛けるので、流れ・ひび・欠けは残る。
     warm は薄いクリーム寄り、grey は青みのグレー。"""
-    base = base_im.convert('RGB')
+    base = to_image(shophouse_mortar_arr())
     arr = np.asarray(base).astype(float)
     low = np.asarray(base.filter(ImageFilter.GaussianBlur(24))).astype(float)
     soft = low + (arr - low) * 0.3                           # 細かいすじとむらを 3 割に
+    soft = weather_mortar(soft, k=0.6)
     tints = {'warm': (1.02, 0.98, 0.92), 'grey': (0.86, 0.90, 0.96)}
     return {k: to_image(soft * np.array(v)[None, None, :]) for k, v in tints.items()}
 
@@ -468,7 +520,7 @@ def main():
         path = os.path.join(OUT, name + '.png')
         make().save(path, optimize=True)
         print('wrote', path)
-    for key, im in shophouse_mortar_tints(shophouse_mortar()).items():
+    for key, im in shophouse_mortar_tints().items():
         path = os.path.join(OUT, 'shophouse_mortar_%s.png' % key)
         im.save(path, optimize=True)
         print('wrote', path)
