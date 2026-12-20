@@ -54,6 +54,50 @@ function merged(list) {
   return g;
 }
 
+// 頂点色つきのジオメトリを組み立てる（法線つき・非インデックス）。テクスチャを使わず、色の差で見せる
+class VC {
+  constructor() { this.pos = []; this.nor = []; this.col = []; this.k = 0; }
+  tri(a, b, c, n, col) {
+    for (const p of [a, b, c]) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.nor.push(n[0], n[1], n[2]);
+      this.col.push(col.r, col.g, col.b);
+    }
+  }
+  // 四角形（a→b→c→d の順）。out は外向きの向き。外を向くように巻き順を決める
+  quad(a, b, c, d, hex, out, jitter = 0.94 + 0.12 * hashRand(++this.k)) {
+    const col = new THREE.Color(hex).multiplyScalar(jitter);
+    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let n = norm([e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]);
+    let v = [a, b, c, d];
+    if (n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0) { v = [a, d, c, b]; n = n.map(x => -x); }
+    this.tri(v[0], v[1], v[2], n, col);
+    this.tri(v[0], v[2], v[3], n, col);
+  }
+  // 直方体（外向きの面すべて）
+  box(x0, x1, y0, y1, z0, z1, hex) {
+    const A = [x0, y0, z0], B = [x1, y0, z0], C = [x1, y0, z1], D = [x0, y0, z1];
+    const E = [x0, y1, z0], F = [x1, y1, z0], G = [x1, y1, z1], H = [x0, y1, z1];
+    this.quad(E, F, G, H, hex, [0, 1, 0]);
+    this.quad(A, B, C, D, hex, [0, -1, 0]);
+    this.quad(A, B, F, E, hex, [0, 0, -1]);
+    this.quad(D, C, G, H, hex, [0, 0, 1]);
+    this.quad(A, E, H, D, hex, [-1, 0, 0]);
+    this.quad(B, C, G, F, hex, [1, 0, 0]);
+  }
+  // 水平の四角形（中心でなく範囲で指定）
+  flat(x0, x1, z0, z1, y, hex) {
+    this.quad([x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], hex, [0, 1, 0]);
+  }
+  geo() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
+    return g;
+  }
+}
+
 function add(world, geo, material, { shadow = true } = {}) {
   const m = new THREE.Mesh(geo, material);
   m.castShadow = shadow;
@@ -107,7 +151,7 @@ function corrugatedTex() {
 function makeMaterials() {
   const tile = roofTile([1, 1]);
   return {
-    ground: mat(0x7d9c52, { roughness: 1 }),
+    vc: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
     lane: mat(0xa89c7e, { roughness: 1 }),
     plaster: mat(0xf2ead6, { roughness: 0.95 }),
     wood: mat(0x8c6a48, { roughness: 0.95 }),
@@ -120,9 +164,6 @@ function makeMaterials() {
     tank: mat(0x5f7f96, { roughness: 0.5, metalness: 0.3 }),
     bark: mat(0x6b4f33),
     leaves: [mat(0x3f7d3a), mat(0x5a8f3f), mat(0x2f6b3a)],
-    soil: mat(0x6e5235, { roughness: 1 }),
-    ridge: mat(0x8a6a48, { roughness: 1 }),
-    crop: mat(0x4f8f3a),
     bank: mat(0x7a6544, { roughness: 1 }),
     water: mat(0x23332b, { roughness: 0.08, metalness: 0.2 }),
     rice: mat(0x7fa33a),
@@ -148,6 +189,15 @@ function farmhouse(world, M, { x0, z0, front, wall }) {
   add(world, merged([face(cx - 4.4, cx - 2.2, 1.0, 2.2, 0.12), face(cx + 2.2, cx + 4.4, 1.0, 2.2, 0.12)]), M.glass);
   add(world, face(cx - 0.6, cx + 0.6, 0, 2.2, 0.12), M.dark);      // 玄関の戸
   add(world, face(x0 + 0.5, x0 + w - 0.5, 0, 0.3, 1.2), M.wood);   // 縁側
+  // 細部（頂点色）：石の基礎、軒の板、棟の瓦、玄関前の踏み石
+  const T = new VC();
+  T.box(x0 - 0.06, x0 + w + 0.06, 0, 0.35, z0 - 0.06, z0 + d + 0.06, 0x8f8a80);
+  T.box(x0 - 0.8, x0 + w + 0.8, h - 0.28, h - 0.02, z0 - 0.8, z0 - 0.66, 0x4a3a2c);      // 軒の板（手前）
+  T.box(x0 - 0.8, x0 + w + 0.8, h - 0.28, h - 0.02, z0 + d + 0.66, z0 + d + 0.8, 0x4a3a2c); // 軒の板（奥）
+  T.box(x0 - 0.8, x0 + w + 0.8, h + 2.2 - 0.04, h + 2.2 + 0.16, cz - 0.22, cz + 0.22, 0x3d3f42); // 棟瓦
+  const za = s > 0 ? zF + 1.2 : zF - 2.0, zb = s > 0 ? zF + 2.0 : zF - 1.2;
+  T.box(cx - 0.9, cx + 0.9, 0, 0.16, za, zb, 0x9c968a);
+  add(world, T.geo(), M.vc);
 }
 
 // 小屋：板張りの箱とトタン屋根
@@ -233,27 +283,78 @@ function paddy(world, M) {
 }
 
 // 畑：耕した土、うね、野菜の列（歩ける。畑の東側は防風林）
+// 区画は 4列×3行。区画の中は畝（うね）の筋を縦に並べ、区画ごとに裸の土・キャベツ・若い麦の列を変える。
+// 畝と溝の色は頂点色で付ける（テクスチャは使わない）。
 function field(world, M) {
-  const F = FIELD;
-  add(world, flat(F.x1 - F.x0, F.z1 - F.z0, (F.x0 + F.x1) / 2, 0.02, (F.z0 + F.z1) / 2), M.soil);
-  const ridges = [], crops = [];
-  for (let i = 0; i < 11; i++) {
-    const z = F.z0 + 2 + i * 2.6;
-    ridges.push(box(F.x0, F.x1, 0.02, 0.24, z - 0.45, z + 0.45));
-    for (let j = 0; j < 20; j++) {
-      const x = F.x0 + 2 + j * 2.5;
-      crops.push(box(x - 0.35, x + 0.35, 0.24, 0.6, z - 0.35, z + 0.35));
+  const F = FIELD, V = new VC();
+  const PATH = 0.6, COLS = 4, ROWS = 3;   // 畦道の幅、区画の列数と行数
+  const pw = (F.x1 - F.x0 - PATH * (COLS - 1)) / COLS;
+  const ph = (F.z1 - F.z0 - PATH * (ROWS - 1)) / ROWS;
+  V.flat(F.x0, F.x1, F.z0, F.z1, 0.01, 0x6e6a45);          // 畦道（乾いた草の色）
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const x0 = F.x0 + c * (pw + PATH), z0 = F.z0 + r * (ph + PATH);
+    const kind = Math.floor(hashRand(400 + r * COLS + c) * 3);   // 0 裸の土、1 キャベツ、2 若い麦
+    V.flat(x0, x0 + pw, z0, z0 + ph, 0.02, 0x5b4430);             // 溝（暗い土）
+    const n = Math.round(ph / 0.8), step = ph / n;
+    for (let i = 0; i < n; i++) {
+      const zc = z0 + (i + 0.5) * step;
+      V.box(x0, x0 + pw, 0.02, 0.1, zc - step * 0.36, zc + step * 0.36, 0x8d6d4c); // 畝（明るい土）
+      if (kind === 1) {
+        for (let x = x0 + 0.6; x < x0 + pw - 0.4; x += 0.9) {
+          V.box(x - 0.24, x + 0.24, 0.1, 0.4, zc - 0.24, zc + 0.24, i % 2 ? 0x4e7f34 : 0x5f8f3e);
+        }
+      } else if (kind === 2) {
+        V.box(x0 + 0.1, x0 + pw - 0.1, 0.1, 0.2, zc - 0.12, zc + 0.12, 0x7aa64a);
+      }
     }
   }
-  add(world, merged(ridges), M.ridge);
-  add(world, merged(crops), M.crop);
+  add(world, V.geo(), M.vc);
+}
+
+// 地面：緑の濃淡を頂点色で付けた平面（草むらの斑）
+function groundMesh(world, M) {
+  const g = new THREE.PlaneGeometry(GROUND.w, GROUND.d, 110, 64);
+  g.rotateX(-Math.PI / 2);
+  g.translate(GROUND.cx, 0, GROUND.cz);
+  const p = g.attributes.position, cols = new Float32Array(p.count * 3);
+  const dark = new THREE.Color(0x7d9c52), light = new THREE.Color(0x8fa85e), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i);
+    const t = 0.5 + 0.5 * Math.sin(x * 0.07 + z * 0.05) * Math.cos(z * 0.11);
+    c.copy(dark).lerp(light, t).multiplyScalar(0.95 + 0.1 * hashRand(i + 7));
+    cols.set([c.r, c.g, c.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  return add(world, g, M.vc, { shadow: false });
+}
+
+// 道ばたの無人販売所（農産物の箱を台に並べ、縞の日よけ）。農産物直売所（districts.js）とは別の場所に置く
+const STALL = { x0: 470, x1: 478, z0: 19.8, z1: 22.4 };
+function roadsideStall(world, M) {
+  const S = STALL, T = new VC();
+  const wood = 0x9a6b3f, dark = 0x5a4a3a;
+  for (const x of [S.x0, S.x1 - 0.14]) for (const z of [S.z0, S.z1 - 0.14]) T.box(x, x + 0.14, 0, 2.4, z, z + 0.14, wood);
+  T.box(S.x0 + 0.2, S.x1 - 0.2, 0.8, 0.9, 20.5, 21.5, 0xb9885a);            // 台の天板
+  for (const x of [S.x0 + 0.3, S.x1 - 0.4]) T.box(x, x + 0.1, 0, 0.8, 20.6, 21.4, dark); // 台の脚
+  const crates = [0xd9472f, 0x4f8f3a, 0xf28a2e, 0xeedcae];
+  crates.forEach((col, i) => {
+    const x = S.x0 + 0.4 + i * 1.9;
+    T.box(x, x + 1.5, 0.9, 1.2, 20.6, 21.4, 0xb08a5c);                      // 木箱
+    T.box(x + 0.08, x + 1.42, 1.2, 1.28, 20.68, 21.32, col);                // 野菜（箱の上）
+  });
+  for (let i = 0; i < 4; i++) {                                              // 縞の日よけ
+    const x = S.x0 - 0.2 + i * 2.1;
+    T.box(x, x + 2.1, 2.4, 2.56, S.z0 - 0.2, S.z1 + 0.2, i % 2 ? 0xc8473a : 0xf4f1e8);
+  }
+  T.box(S.x0 + 0.14, S.x1 - 0.14, 1.9, 2.2, S.z0 + 0.02, S.z0 + 0.08, 0x2e7d32); // 看板（前の柱の間に渡す）
+  add(world, T.geo(), M.vc);
 }
 
 export function buildRural(world) {
   const M = makeMaterials();
 
   // 地面（草地）と農道（砂利。中央線はない）
-  add(world, flat(GROUND.w, GROUND.d, GROUND.cx, 0, GROUND.cz), M.ground, { shadow: false });
+  groundMesh(world, M);
   add(world, box(LANE.x0, LANE.x1, 0, 0.03, LANE.z0, LANE.z1), M.lane, { shadow: false });
 
   field(world, M);
@@ -262,6 +363,7 @@ export function buildRural(world) {
   for (const h of HOUSES) farmhouse(world, M, h);
   for (const s of SHEDS) shed(world, M, s);
   watertank(world, M, TANK.x, TANK.z);
+  roadsideStall(world, M);
 
   // 防風林：畑の北側の列と、畑の東側の列（幹の位置に細長い当たり判定を置く）
   const trees = [];
