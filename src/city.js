@@ -1,7 +1,7 @@
 // 街の見た目。参考：東京の下町の商店街（谷中・高円寺あたりの低層の店舗兼住宅）。
 // 建物は Blender の GLB（buildings3d.js）。ここは街路樹、街灯、電柱と電線、駐車車両などを置く。
 import * as THREE from 'three';
-import { awningTex, plaster, dressParkingLot, ROAD_N, ROAD_S } from './streetdress.js';
+import { awningTex, plaster, ROAD_N, ROAD_S } from './streetdress.js';
 import { loadStreetBuildings, loadStreetProps, loadSidewalkProps } from './buildings3d.js';
 
 
@@ -59,10 +59,104 @@ function addParked(world, x, z, color) {
   return car;
 }
 
-// 駐車場の白線（ベイ）の位置。北の西側（x -62..-40、z -14..-5）に 4 台分。道には入らない
+// 駐車場（北の西側の空き地）。x -62..-40、z -14..-5。道（z -1.05 より南）と歩道（z -4.5 より南）には入らない。
+// streetdress.js の草地の切り抜き（x -62..-40）と同じ範囲。
 const LOT = { x0: -62, x1: -40, z0: -14, z1: -5 };
-const BAY_X = [-56, -53.5, -51, -48.5, -46];
-const BAY_TOP = -13, BAY_BOT = -6;
+const LOT_LINE_X = [-59, -56.5, -54, -51.5, -49, -46.5, -44];   // 白線（区画の境。2.5 m 間隔、6 区画）
+const LOT_TOP = -13, LOT_BOT = -6;                              // 白線の奥（北）と手前（南）
+const LOT_STOP_Z = -12.25;                                      // 車止め（車の先端から 0.5 m）
+// 駐車中の車（区画の中央。車体の長さは z 方向で白線と平行。空きの区画もある）
+const LOT_CARS = [[-57.75, 0xecf0f1], [-52.75, 0xc0392b], [-47.75, 0x2e86c1], [-45.25, 0x7f8c8d]];
+
+function lotAsphaltTex() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#4a4d52';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1400; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(20,20,22,0.35)' : 'rgba(130,132,136,0.25)';
+    g.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2, 1 + Math.random() * 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set((LOT.x1 - LOT.x0) / 4, (LOT.z1 - LOT.z0) / 4);   // 絵 1 枚 = 4 m
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+// 駐車場の看板（青地に白の P と「駐車場」）。道の側（南）を向く
+function lotSignTex() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 192;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1f5fa8';
+  g.fillRect(0, 0, 256, 192);
+  g.strokeStyle = '#ffffff'; g.lineWidth = 8;
+  g.strokeRect(10, 10, 236, 172);
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 110px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('P', 128, 82);
+  g.font = 'bold 34px sans-serif';
+  g.fillText('駐車場', 128, 152);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// 駐車場：アスファルトの床、白線（区画）、縁石、車止め、看板、駐車中の車
+function buildParkingLot(world) {
+  const s = world.scene;
+  const cx = (LOT.x0 + LOT.x1) / 2, cz = (LOT.z0 + LOT.z1) / 2;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(LOT.x1 - LOT.x0, LOT.z1 - LOT.z0),
+    new THREE.MeshStandardMaterial({ map: lotAsphaltTex(), roughness: 0.95 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(cx, 0.03, cz);
+  floor.receiveShadow = true;
+  s.add(floor);
+
+  // 白線と車止め・縁石は箱で作る（床の絵の線は遠くで消えるため）
+  const paint = new THREE.MeshStandardMaterial({ color: 0xf2f1ea, roughness: 0.8 });
+  const box = (x0, x1, y0, y1, z0, z1, mat, shadow = true) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), mat);
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    m.castShadow = shadow; m.receiveShadow = true;
+    s.add(m);
+    return m;
+  };
+  for (const x of LOT_LINE_X) box(x - 0.06, x + 0.06, 0.03, 0.05, LOT_TOP, LOT_BOT, paint, false);
+  box(LOT_LINE_X[0] - 0.06, LOT_LINE_X[LOT_LINE_X.length - 1] + 0.06, 0.03, 0.05, LOT_TOP - 0.06, LOT_TOP + 0.06, paint, false);
+
+  // 縁石：北・東・南（南は入口を 2 m あける）。西は街の縁石（streetdress.js）
+  const curb = new THREE.MeshStandardMaterial({ color: 0xb9b6ad, roughness: 0.9 });
+  box(LOT.x0, LOT.x1, 0, 0.12, LOT.z0 - 0.12, LOT.z0 + 0.02, curb);
+  box(LOT.x1 - 0.02, LOT.x1 + 0.12, 0, 0.12, LOT.z0, LOT.z1, curb);
+  box(LOT.x0, -43.5, 0, 0.12, LOT.z1 - 0.02, LOT.z1 + 0.12, curb);
+  box(-41.5, LOT.x1, 0, 0.12, LOT.z1 - 0.02, LOT.z1 + 0.12, curb);
+
+  // 車止め：区画ごと、車の先端の前（北）に 1 本
+  for (const [bx] of LOT_CARS) box(bx - 0.7, bx + 0.7, 0, 0.12, LOT_STOP_Z - 0.1, LOT_STOP_Z + 0.1, curb);
+
+  // 看板：青い板を支柱で立てる（板は道の側＝南を向く）
+  const sx = -40.9, sz = -5.9;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 2.8, 8),
+    new THREE.MeshStandardMaterial({ color: 0x59606a, metalness: 0.6, roughness: 0.5 }));
+  pole.position.set(sx, 1.4, sz);
+  pole.castShadow = true;
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.8),
+    new THREE.MeshStandardMaterial({ map: lotSignTex(), roughness: 0.6, side: THREE.DoubleSide }));
+  board.position.set(sx, 2.4, sz + 0.04);
+  s.add(pole, board);
+  world.colliders.push({ minX: sx - 0.12, maxX: sx + 0.12, minZ: sz - 0.12, maxZ: sz + 0.12 });
+
+  // 駐車中の車（車体の長さは z 方向＝白線と平行。車の中心は区画の中央 z -9.5）
+  for (const [bx, color] of LOT_CARS) {
+    const car = world.makeCar(color);
+    car.position.set(bx, 0, -9.5);
+    world.colliders.push({ minX: bx - 1.0, maxX: bx + 1.0, minZ: -11.6, maxZ: -7.4 });
+  }
+}
 
 export function buildCity(world) {
   const s = world.scene;
@@ -111,11 +205,6 @@ export function buildCity(world) {
   addParked(world, 14, parkZ, 0x1f3a5f);
   addParked(world, 30, parkZ, 0xa04000);
 
-  // 駐車場（西側・北の空き地）：アスファルトの床と白線（4 ベイ）。道路には入らない
-  dressParkingLot(world, LOT.x0, LOT.x1, LOT.z0, LOT.z1, BAY_X, BAY_TOP, BAY_BOT);
-  // 駐車場の中の 2 台（ベイの中心。長さは z 方向、道の向きと直角）
-  for (const bx of [-54.75, -49.75]) {
-    const car = world.makeCar(bx < -52 ? 0xc0392b : 0x2e86c1);
-    car.position.set(bx, 0, -9.5);
-  }
+  // 駐車場（西側・北の空き地）。道路と歩道には入らない
+  buildParkingLot(world);
 }
