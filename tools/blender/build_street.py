@@ -315,6 +315,27 @@ def dirt_fn(y0, y1, ph):
     return fn
 
 
+def boxes_overlap(a, b, eps=0.005):
+    """箱 (x0, x1, y0, y1, z0, z1) どうしが重なるか。接しているだけなら重ならない。"""
+    return all(a[i] < b[i + 1] - eps and b[i] < a[i + 1] - eps for i in (0, 2, 4))
+
+
+def storefront_keepout(x0, w, zf, s, hand_box):
+    """1 階の店先のうち、2 階以上の室外機が重なってはいけない部分（外へ出ている看板、庇、手書きの板）。
+    看板の文字板は JS 側で作る（buildings3d.js の signPlane）。その位置は GROUND+0.12〜0.72、壁から 0.34 m 出る。"""
+    def zr(a, b):
+        return (min(zf + s * a, zf + s * b), max(zf + s * a, zf + s * b))
+    ax0, ax1 = x0 + 0.05, x0 + w - 0.05
+    boxes = [
+        (x0 + 0.15, x0 + w - 0.15, GROUND + 0.1, GROUND + 0.7) + zr(-0.05, 0.30),   # 看板帯（壁の板）
+        (x0 + 0.3, x0 + w - 0.3, GROUND + 0.12, GROUND + 0.72) + zr(0.0, 0.34),     # 看板の文字板（JS）
+        (ax0, ax1, 2.52, 3.12) + zr(0.0, 0.87),                                      # 庇（布と金属の横棒）
+    ]
+    if hand_box is not None:
+        boxes.append(hand_box)
+    return boxes
+
+
 def ac_unit(name, xr, yr, zr, face, sg, Q):
     """室外機：汚れの頂点色の箱と、道に面する表（face は 'x' か 'z'、sg は外向き +1 か -1）の格子の筋（横の細い板 5 本）。"""
     x0, x1 = xr; y0, y1 = yr; z0, z1 = zr
@@ -819,11 +840,13 @@ def building(b, idx, rows):
         box(bx + 0.03, bx + 0.05, bb - 0.05, bb - 0.02, zf, zs1 - 0.1, tr, f'{tag}_bladeArmBottom')
         box(bx, bx + bt_w, bb + 0.1, bt - 0.1, zf, zf + s * 0.04, tr, f'{tag}_bladePlate')
     # 手書きの看板（横長の板）：屋根の下の帯に、幅と色を変えて付ける。文字は白の線で書く
+    hand_box = None
     if R.random() < 0.75:
         bw = R.uniform(0.8, max(0.9, w - 0.6))
         bx0 = x0 + R.uniform(0.2, max(0.25, w - bw - 0.2))
         hb = mat(f'{tag}_hand', R.choice(SIGN_PANEL), 0.8)
         box(bx0, bx0 + bw, 5.72, 6.08, zf, zf + s * 0.04, hb, f'{tag}_handboard')
+        hand_box = (bx0, bx0 + bw, 5.72, 6.08, zf, zf + s * 0.04)
         cx = bx0 + 0.12
         for _ in range(R.randint(2, 4)):
             sw = R.uniform(0.08, 0.14)
@@ -834,6 +857,9 @@ def building(b, idx, rows):
     # 2階以上：窓（枠を壁から出し、ガラスは 2 cm 奥へ）。下から 2 階の窓台の高さに合わせる
     cols = up['cols']
     cw = w / cols
+    # 室外機が重なってはいけない店先の部品（看板、庇、手書きの板）。室外機の置き場所の判定に使う
+    keep = storefront_keepout(x0, w, zf, s, hand_box)
+    placed_ac = []
     for k in range(1, floors):
         y0 = k * 3.1 + up['base']; y1 = y0 + up['hgt']
         for c in range(cols):
@@ -844,8 +870,19 @@ def building(b, idx, rows):
             if up['rail'] and c % 2 == 0:
                 mini_rail(idx, wx0, wx1, y0, zf, s)
             if R.random() < 0.3 and not (k == 1 and balcony):
-                ac_unit(f'{tag}_ac', (wx1 - 0.6, wx1 - 0.05), (y0 - 0.7, y0 - 0.2), sorted((zf - s * 0.05, zf + s * 0.55)),
-                        'z', s, random.Random(7003 * (idx + 1) + int(round(wx1 * 100)) + int(round(y0 * 100))))
+                # 室外機は窓の真下に付ける。同じ列の 1 階上の窓の下も候補にし、どちらも店先の部品や他の室外機と重なるなら付けない
+                zr = sorted((zf - s * 0.05, zf + s * 0.55))
+                seed = random.Random(7003 * (idx + 1) + int(round(wx1 * 100)) + int(round(y0 * 100)))
+                cands = [y0]
+                if k + 1 < floors:
+                    cands.append((k + 1) * 3.1 + up['base'])
+                for yw in cands:
+                    xr, yr = (wx1 - 0.6, wx1 - 0.05), (yw - 0.7, yw - 0.2)
+                    ab = (xr[0], xr[1], yr[0], yr[1], zr[0], zr[1])
+                    if not any(boxes_overlap(ab, p) for p in keep + placed_ac):
+                        ac_unit(f'{tag}_ac', xr, yr, zr, 'z', s, seed)
+                        placed_ac.append(ab)
+                        break
     # トタンの店：横のリブ（波の筋）を正面の上の壁に
     if arch == 'corrugated':
         slats(x0, x0 + w, GROUND, h, zf, s, 0.5, cmat('rib', (0.36, 0.39, 0.41), 0.5, 0.45), f'{tag}_rib')
