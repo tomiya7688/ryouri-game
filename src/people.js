@@ -75,8 +75,8 @@ class Body {
   }
 
   // 回転体。pts は [半径, 高さ] を下から上へ並べる（足もとが y=0 の座標）
-  lathe(pts, color, scale) {
-    this.put(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 20), color, [0, 0, 0], null, scale);
+  lathe(pts, color, scale, seg = 20) {
+    this.put(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg), color, [0, 0, 0], null, scale);
   }
 
   build() {
@@ -97,37 +97,61 @@ function hatDome(B, r, color) {
   B.put(new THREE.SphereGeometry(r, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), color, [0, 1.59, 0], null, [0.7, 1, 0.86]);
 }
 
-// 髪の殻。頭の球（半径 0.11、同じ比率の楕円）の外側へ薄く沿わせる。
-// theta は頭頂（0）から下へ数えた角度（0〜π の比）。phi の +z（前）は π/2 で、前だけ生え際の隙間を空ける。
-const HAIR_R = 0.123;
-// 殻の一部。gap は正面の隙間（中心から片側の角度、ラジアン）。0 なら全周
-function scalp(B, r, color, t0, t1, gap = 0) {
-  const phiStart = gap ? Math.PI / 2 + gap : 0;
-  const phiLength = gap ? Math.PI * 2 - 2 * gap : Math.PI * 2;
-  B.put(new THREE.SphereGeometry(r, 18, 10, phiStart, phiLength, t0 * Math.PI, (t1 - t0) * Math.PI),
-    color, [0, 1.59, 0], null, [0.7, 1, 0.86]);
+// 頭の断面。[半径, 高さ] を下（あご先）から上（頭頂）へ並べる。HEAD_S で横と奥行きを縮めて楕円の頭にする。
+// 下あごは幅を保って前へ張り、頬の下でくびれ、額と頭頂へ丸く細まる。
+const HEAD_S = [0.74, 1, 0.9];
+const HEAD_P = [[0, 1.488], [0.03, 1.494], [0.055, 1.508], [0.074, 1.526], [0.088, 1.546], [0.099, 1.567],
+  [0.106, 1.592], [0.109, 1.618], [0.106, 1.645], [0.101, 1.67], [0.094, 1.69], [0.072, 1.704], [0.04, 1.712], [0, 1.7135]];
+const HEAD_TOP = 1.7135;
+// 高さ y での断面の半径（HEAD_P を線形に補間）
+function headR(y) {
+  for (let i = 1; i < HEAD_P.length; i++) {
+    const [r1, y1] = HEAD_P[i];
+    if (y <= y1) { const [r0, y0] = HEAD_P[i - 1]; return r0 + (r1 - r0) * (y - y0) / (y1 - y0); }
+  }
+  return 0;
+}
+// 頭の表面の前側の z（x の位置。楕円の断面に沿う）。目・鼻・口をこの面の上に置くために使う
+function faceZ(x, y) {
+  const r = headR(y), q = x / (HEAD_S[0] * r);
+  return HEAD_S[2] * r * Math.sqrt(Math.max(0, 1 - q * q));
 }
 
-// 髪の形。bald は無し、buzz は短い刈り（耳の上まで）、short は前髪つき（耳の上まで）、
-// bob はあご下まで、long は肩まで、bun は後ろで結う。
-// 頭頂は全周を覆い、側頭部と後ろは耳の上から後頭部へ回り込ませる（帽子のように頭頂だけを乗せない）。
+// 髪は頭の断面（HEAD_P）に一定の厚みで沿わせた回転体の殻にする。別の丸い椀（ドーム）にしない。
+const HAIR_T = 0.006;                // 髪の厚み（頭の表面からの距離。頭と髪の間に隙間を作らない）
+const HAIRLINE = 1.665;               // 前の生え際（額の上）。横の生え際は下の band で作る
+// 殻の一部。y0〜y1 の高さで、phi0 から phiLen の角度だけ覆う（phi=0 が前、π が後ろ）
+function shell(B, color, t, y0, y1, phi0, phiLen, seg = 14) {
+  const ys = [y0];
+  for (const [, y] of HEAD_P) if (y > y0 && y < y1) ys.push(y);
+  ys.push(y1);
+  const pts = ys.map(y => new THREE.Vector2(headR(y) + t, y));
+  if (y1 >= HEAD_TOP) pts.push(new THREE.Vector2(0, HEAD_TOP + t)); // 頭頂は閉じる
+  B.put(new THREE.LatheGeometry(pts, seg, phi0, phiLen), color, [0, 0, 0], null, HEAD_S);
+}
+
+// 髪の形。bald は無し、buzz は短い刈り（耳の上まで、薄い）、short は前髪つき（耳の上まで）、
+// bob はあご下まで、long は肩まで（後ろに垂れる髪の塊）、bun は後ろで結う。
+// 頭頂は全周を覆い、前の生え際は額の上（HAIRLINE）、横と後ろは耳の上から後頭部へ回り込む。
 function hair(B, style, color) {
   if (style === 'bald') return;
-  const r = style === 'buzz' ? 0.117 : HAIR_R;
-  scalp(B, r, color, 0, 0.36);                                             // 頭頂（全周）
-  if (style === 'buzz') { scalp(B, r, color, 0.36, 0.46, 0.8); return; }
-  // 側頭部と後ろ（耳の上から。bob と long と bun は後頭部の下まで回す）
-  const low = style === 'short' ? 0.46 : 0.66;
-  scalp(B, r, color, 0.36, low, 0.8);
-  // 前髪（額の上に反る薄い殻の縁）
-  B.put(new THREE.SphereGeometry(r, 14, 4, Math.PI / 2 - 0.85, 1.7, 0.36 * Math.PI, 0.08 * Math.PI),
-    color, [0, 1.59, 0], null, [0.7, 1, 0.86]);
-  if (style === 'short' || style === 'bob') return;
+  const GAP = 0.8;                                    // 前の生え際の隙間（前から片側の角度）
+  const t = style === 'buzz' ? 0.003 : HAIR_T;
+  const crownLow = style === 'buzz' ? 1.645 : HAIRLINE;
+  shell(B, color, t, crownLow, HEAD_TOP, 0, Math.PI * 2);                  // 頭頂（全周）
+  const low = { buzz: 1.60, short: 1.60, bun: 1.56, bob: 1.52, long: 1.52 }[style];
+  shell(B, color, t, low, crownLow, GAP, Math.PI * 2 - 2 * GAP);          // 側頭部と後ろ
+  if (style === 'buzz') return;
+  if (style === 'short' || style === 'bob') {
+    shell(B, color, t + 0.002, 1.645, 1.672, -0.6, 1.2, 8);                // 前髪（額に少しかかる）
+  }
   if (style === 'long') {
-    // 背中へ垂れる髪（頭の後ろに沿う薄い筒。肩の上まで）
-    B.put(new THREE.CylinderGeometry(0.125, 0.125, 0.42, 18, 1, true, 0.84, 4.6), color, [0, 1.42, 0], null, [0.7, 1, 0.95]);
+    // 背中へ垂れる髪（後ろ半分の塊。頭の後ろに沿って肩の上まで）
+    const pts = [[0.095, 1.42], [0.1, 1.48], [headR(1.52) + 0.008, 1.52], [headR(1.6) + 0.008, 1.6], [headR(1.66) + 0.008, 1.66]];
+    B.put(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 14, Math.PI - 1.25, 2.5),
+      color, [0, 0, 0], null, [HEAD_S[0], 1, HEAD_S[2] * 1.02]);
   } else if (style === 'bun') {
-    B.ball([0, 1.74, -0.06], 0.05, color);                                 // まとめ髪（後ろの丸い束）
+    B.ball([0, 1.7, -0.075], 0.046, color);                                // まとめ髪（後ろの丸い束）
   }
 }
 
@@ -208,24 +232,30 @@ function figure(B, o) {
     B.lathe(f ? UPPER_F : UPPER_M, o.top, [sx * o.sw, 1, sz]);            // 上半身（服の色）。肩幅は sw
     for (const s of [-1, 1]) leg(B, s, o);
   }
-  // 首と頭。頭は楕円体（幅 0.154・高さ 0.22・奥行 0.19）、目は約 0.064 m 離す
+  // 首と頭。頭は断面（HEAD_P）の回転体で、顔の目・鼻・口は表面（faceZ）の上に置く
   B.put(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 12, 1), o.warm, [0, 1.48, 0]);   // 首（下の肌の色）
-  B.ball([0, 1.595, -0.004], 0.11, o.skin, [0.72, 0.99, 0.88], [16, 11]);              // 頭蓋（丸い頭頂と後頭部）
-  B.ball([0, 1.556, 0.012], 0.09, o.warm, [0.94, 0.62, 0.9], [12, 8]);                 // 下あご（横に張った四角い顎。下の肌の色）
-  for (const s of [-1, 1]) B.ball([s * 0.058, 1.585, 0.02], 0.036, o.skin, [0.8, 1, 0.85], [8, 6]); // 頬（顔の横の丸み）
-  // 顔。目は前面の頭の表面より少し出す。眉の下の骨の出っ張り・眉・鼻すじ・鼻先・小鼻・口の線
-  B.ball([0, 1.618, 0.08], 0.017, o.skin, [2.6, 0.45, 0.6], [10, 6]);                  // 眉の骨（額の下の横の出っ張り）
+  B.lathe(HEAD_P, o.skin, HEAD_S, 14);                                                    // 頭（頭蓋・頬・あご）
+  // 下あご（顎の線より下を下の肌の色で覆う。少し外へ出して段差で顎の線を出す）
+  B.lathe([1.488, 1.494, 1.508, 1.526].map(y => [headR(y) + 0.0015, y]), o.warm, HEAD_S, 14);
+  for (const s of [-1, 1]) B.ball([s * 0.058, 1.578, 0.022], 0.03, o.skin, [0.85, 1, 0.85], [8, 6]); // 頬骨（横の張り）
+  // 眉の骨（目の上の出っ張り。目の上に影を作る）
+  B.ball([0, 1.618, faceZ(0, 1.618) - 0.0072], 0.017, o.skin, [2.6, 0.45, 0.6], [10, 6]);
   for (const s of [-1, 1]) {
-    B.ball([s * 0.032, 1.6, 0.084], 0.0095, 0xf2efe8, [1.15, 0.8, 0.35], [8, 5]);      // 白目（平たい円盤）
-    B.ball([s * 0.032, 1.6, 0.0885], 0.0055, EYE, [1, 1, 0.3], [8, 5]);                // 黒目（虹彩）
-    B.ball([s * 0.034, 1.602, 0.0905], 0.0017, 0xffffff, [1, 1, 0.3], [4, 3]);         // 目の光（小さい白い点）
+    // 目。くぼみ（肌より少し暗い楕円）の中に白目・黒目を置き、上まぶたを被せる
+    const ex = s * 0.032, ey = 1.6, ez = faceZ(ex, ey);
+    B.ball([ex, ey + 0.001, ez - 0.004], 0.0125, o.warm, [1.3, 0.85, 0.45], [8, 5]);   // くぼみ（目の回りの影）
+    B.ball([ex, ey, ez - 0.002], 0.0095, 0xf2efe8, [1.15, 0.8, 0.35], [8, 5]);         // 白目（くぼみの中）
+    B.ball([ex, ey, ez + 0.0005], 0.0055, EYE, [1, 1, 0.3], [8, 5]);                   // 黒目（虹彩）
+    B.ball([ex + s * 0.002, ey + 0.002, ez + 0.0022], 0.0017, 0xffffff, [1, 1, 0.3], [4, 3]); // 目の光
+    B.ball([ex, ey + 0.0078, ez], 0.0105, o.skin, [1.45, 0.4, 0.55], [8, 5]);          // 上まぶた（黒目の上の縁だけを覆う）
+    // 眉（眉の骨の上に乗せる細い楕円）
+    B.ball([ex, 1.632, faceZ(ex, 1.632) - 0.001], 0.0075, o.hairCol, [2.2, 0.55, 0.6], [6, 4]);
   }
-  for (const s of [-1, 1]) B.ball([s * 0.032, 1.628, 0.088], 0.0075, o.hairCol, [2, 0.6, 0.7], [6, 4]); // 眉（細い楕円）
   B.ball([0, 1.59, 0.093], 0.0125, o.skin, [0.75, 2.4, 0.9], [6, 5]);                  // 鼻すじ（目の間から下へ）
-  B.ball([0, 1.563, 0.101], 0.0105, o.skin, [1, 0.9, 1], [6, 5]);                      // 鼻先
-  for (const s of [-1, 1]) B.ball([s * 0.005, 1.556, 0.098], 0.0032, shade(o.skin, 0.6), null, [4, 3]); // 小鼻の影
-  B.box([0.032, 0.0045, 0.008], [0, 1.537, 0.093], 0x6b3a36);                         // 口の線
-  B.ball([0, 1.527, 0.088], 0.006, 0xa35f5a, [1.8, 0.55, 0.6], [6, 4]);                 // 下くちびるの丸み
+  B.ball([0, 1.563, 0.098], 0.0105, o.skin, [1, 0.9, 1], [6, 5]);                      // 鼻先
+  for (const s of [-1, 1]) B.ball([s * 0.005, 1.556, 0.09], 0.0032, shade(o.skin, 0.6), null, [4, 3]); // 小鼻の影
+  B.box([0.032, 0.0045, 0.008], [0, 1.537, faceZ(0, 1.537) + 0.001], 0x6b3a36);        // 口の線（表面の上）
+  B.ball([0, 1.527, faceZ(0, 1.527) + 0.005], 0.006, 0xa35f5a, [1.8, 0.55, 0.6], [6, 4]); // 下くちびるの丸み
   for (const s of [-1, 1]) B.ball([s * 0.08, 1.58, 0], 0.024, o.skin, [0.45, 1, 0.7], [8, 6]); // 耳（楕円体）
   for (const s of [-1, 1]) arm(B, s, o);
   if (o.cap) {
