@@ -1,13 +1,13 @@
 {
-  "round": "2026-12-20-r9",
+  "round": "2026-12-20-r10",
   "tasks": [
-    {"name": "店の1階の店先を、店内が見える開いた形にする（形の変更）", "model": "haiku", "files": ["tools/blender/build_street.py"]},
-    {"name": "北側の電柱の電線と、駐車場の車の数", "model": "haiku", "files": ["src/city.js"]},
-    {"name": "通行人の胴と歩く姿勢", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "遠くの町並みの色と屋根の見た目", "model": "haiku", "files": ["tools/blender/build_far_town.py"]},
-    {"name": "地面の遠景の濃淡と草地", "model": "haiku", "files": ["src/streetdress.js"]},
-    {"name": "通行人の数と歩く間隔（当たり判定の処理は変えない）", "model": "haiku", "files": ["src/world.js"]},
-    {"name": "歩道の縁の植え込み（装飾のみ、当たり判定なし）", "model": "haiku", "files": ["tools/blender/build_sidewalk.py"]},
-    {"name": "田舎の地区の見た目", "model": "haiku", "files": ["src/rural.js"]}
+    {"name": "通行人の前傾と歩幅を、はっきり歩く姿に大きくする", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "止まりすぎの数え方を揃える検証スクリプト（コードは変えない）", "model": "haiku", "files": ["tools/sim/stall_check.cjs"]},
+    {"name": "夜の店の明かりを、店先の外から見えるように調整する", "model": "haiku", "files": ["src/buildings3d.js"]},
+    {"name": "街路樹の葉を、板状の葉の塊にして実物の樹冠に近づける", "model": "haiku", "files": ["tools/blender/build_props.py"]},
+    {"name": "歩道を塞いでいる街灯と自販機を、歩道の外へ動かす（当たり判定の数は変えない）", "model": "haiku", "files": ["src/city.js"]},
+    {"name": "店の2階の瓦屋根の段を、遠くからも読めるように濃淡を付ける", "model": "haiku", "files": ["tools/blender/build_street.py"]},
+    {"name": "自分の店の看板とのれんの見え方を、通りの高さで読めるように大きさを揃える", "model": "haiku", "files": ["src/shopfront.js"]},
+    {"name": "田舎の地区の木の列と生け垣を足す", "model": "haiku", "files": ["src/rural.js"]}
   ]
 }
