@@ -37,6 +37,8 @@ const MAX_STROLL_RETRY = 20;                               // 散歩の行き先
 const STALL_SEC = 15;                                      // この秒数、ほとんど動けなければ（道がない）その場で消す
 const MOUTH_Z = { N: -4.5, S: 9.0 };                       // 店の列の前の線（路地の入口）
 const EXIT_SHIFT = [0, -0.6, 0.6, -1.2, 1.2];              // 出口を横へずらす候補（歩道の小物を避ける）
+const WALKER_COUNT = 16;                                   // 通行人の人数（街が空に見えないように、10 人から増やす）
+const SPAWN_GAP = 3;                                       // 発生点から 3 m 以内に歩いている通行人がいれば、その発生点は使わない（固まらないように）
 
 function spawnAt(x, z, side, kind, door = null) {
   return { x, z, side, kind, door, exit: { x, z: EXIT_Z[side] } };
@@ -118,7 +120,7 @@ export class World {
     dressStreet(this);
     this.buildShop();
     this.buildFarm();
-    this.buildWalkers(10);
+    this.buildWalkers(WALKER_COUNT);
     applyLook(this);   // 接地の影・壁の汚れ・庇の退色（src/look.js）
   }
 
@@ -318,12 +320,18 @@ export class World {
     for (let t = 0; t < 30; t++) {
       const s = this.spawnPoints[Math.floor(Math.random() * this.spawnPoints.length)];
       if (s.door && !this.frontClear(s.door)) continue;   // 玄関の前 1.2 m が空いていない家は使わない
+      if (this.walkerNear(s)) continue;                    // 歩いている人が近くにいる発生点は使わない
       for (const dx of EXIT_SHIFT) {
         const exit = { x: s.exit.x + dx, z: s.exit.z };
         if (this.clearLine(s.x, s.z, exit.x, exit.z)) return { ...s, exit };
       }
     }
     return null;
+  }
+
+  // 発生点の近く（SPAWN_GAP m 以内）に、今歩いている通行人がいるか
+  walkerNear(p) {
+    return this.walkers.some(o => o.mesh.visible && Math.hypot(o.mesh.position.x - p.x, o.mesh.position.z - p.z) < SPAWN_GAP);
   }
 
   // 玄関から外へ 0.5〜1.2 m の所が、当たり判定に当たらないか
