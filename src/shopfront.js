@@ -327,12 +327,33 @@ export function buildShopExterior(world) {
   box(s, -1.17, 1.17, 2.1, 2.14, -3.88, -3.84, woodMat, false);   // 暖簾の竿（暖簾の幅に合わせて伸ばす）
 
   // ガラス戸（2枚）と戸の枠。ガラスは見た目だけで、入口は歩ける
-  const glassL = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.1, 0.03), glassMat);
+  // ガラスは暖かい色のすりガラス。各戸に細い木の桟（縦5本・横2本）、下に真鍮の蹴込み板、各戸に真鍮の引き手2つ。
+  // 当たり判定には入れない（box は見た目だけ）。戸の位置・大きさ・暖簾は変えない
+  const frostMat = new THREE.MeshStandardMaterial({ color: 0xf3dcae, emissive: 0xffc27a, emissiveIntensity: 0.18, transparent: true, opacity: 0.72, roughness: 0.85, metalness: 0, depthWrite: false });
+  const muntinMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 0.8 });   // 細い木の桟（ガラスの前）
+  const brassMat = new THREE.MeshStandardMaterial({ color: 0xc9a24a, roughness: 0.35, metalness: 0.75 });
+  const glassL = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.1, 0.03), frostMat);
   glassL.position.set(-0.52, 1.05, -3.97);
   const glassR = glassL.clone();
   glassR.position.set(0.52, 1.05, -3.97);
   s.add(glassL, glassR);
   for (const x of [-1.0, 0.0, 1.0]) box(s, x - 0.03, x + 0.03, 0, 2.12, -4.0, -3.9, frameMat, false);
+  for (const [x0, x1] of [[-1.0, -0.04], [0.04, 1.0]]) {
+    // 桟：戸の幅を6等分する縦の桟（5本）と、横の桟（2本）。ガラスの外側（道側）に薄く出す
+    const step = (x1 - x0) / 6;
+    for (let k = 1; k < 6; k++) {
+      const x = x0 + step * k;
+      box(s, x - 0.009, x + 0.009, 0.28, 2.1, -3.955, -3.925, muntinMat, false);
+    }
+    for (const y of [0.7, 1.4]) box(s, x0, x1, y - 0.009, y + 0.009, -3.955, -3.925, muntinMat, false);
+    // 蹴込み板（下の真鍮の板。戸の下端）
+    box(s, x0 + 0.03, x1 - 0.03, 0.03, 0.26, -3.915, -3.885, brassMat, false);
+  }
+  // 引き手（真鍮の棒。各戸の合わせ目の近くに、暖簾の下・腰の高さ）
+  for (const x of [-0.12, 0.12]) {
+    box(s, x - 0.012, x + 0.012, 0.74, 0.92, -3.868, -3.848, brassMat, false);
+    for (const y of [0.77, 0.89]) box(s, x - 0.008, x + 0.008, y - 0.008, y + 0.008, -3.9, -3.868, brassMat, false);
+  }
 
   // おしながき（入口の右の壁。位置は以前のまま）
   box(s, 1.46, 2.94, 0.85, 2.05, -3.97, -3.92, woodMat);
