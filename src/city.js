@@ -23,35 +23,10 @@ function addLamp(world, x, z) {
   world.colliders.push({ minX: x - 0.15, maxX: x + 0.15, minZ: z - 0.15, maxZ: z + 0.15 });
 }
 
-// 電柱と電線（電線は道の上を渡す）
-function addUtilityPoles(world, z, xs) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 1 });
-  for (const x of xs) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 8, 8), mat);
-    pole.position.set(x, 4, z);
-    pole.castShadow = true;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.12, 0.12), mat);
-    arm.position.set(x, 7.2, z);
-    arm.castShadow = true;
-    world.scene.add(pole, arm);
-    world.colliders.push({ minX: x - 0.2, maxX: x + 0.2, minZ: z - 0.2, maxZ: z + 0.2 });
-  }
-  const pts = [];
-  for (let i = 0; i < xs.length - 1; i++) {
-    for (const dz of [-0.6, 0, 0.6]) {
-      pts.push(new THREE.Vector3(xs[i], 7.1, z + dz), new THREE.Vector3(xs[i + 1], 7.1, z + dz));
-    }
-  }
-  if (pts.length) {
-    const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x222222 }));
-    world.scene.add(line);
-  }
-}
-
-// 電線を張る電柱の列（南の歩道の外側）。柱と当たり判定は addUtilityPoles と同じ（柱の位置は変えない）。
+// 電線を張る電柱の列（歩道の外側。南と北の両方で使う）。柱の位置と当たり判定は変えない（柱 1 本に当たり判定 1 つ）。
 // 腕木は道と直角（z 方向）に渡し、がいし（3本）から電線を吊る。電線は隣の柱どうしを結び、中央で約 0.3 m たるむ。
 // 電線の高さは 6.7 m 以上（柱の頂部 8 m、腕木 7.2 m、電線の端 7.05 m、中央のたるみ後 6.75 m）。当たり判定は付けない。
-function addDistributionLine(world, z, xs) {
+function addDistributionLine(world, z, xs, { transformer = false } = {}) {
   const wood = new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 1 });
   const ceramic = new THREE.MeshStandardMaterial({ color: 0xd9d4c7, roughness: 0.4 });
   const wire = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.7 });
@@ -77,11 +52,13 @@ function addDistributionLine(world, z, xs) {
     world.colliders.push({ minX: x - 0.2, maxX: x + 0.2, minZ: z - 0.2, maxZ: z + 0.2 });
   }
 
-  // 柱の 1 本（中央の x 0）に変圧器の箱。柱の南側に付け、高さは約 5.4〜6.2 m（頭より上）
-  const tx = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.4), metal);
-  tx.position.set(0, 5.8, z + 0.3);
-  tx.castShadow = true;
-  world.scene.add(tx);
+  // 柱の 1 本（中央の x 0）に変圧器の箱（南の列だけ）。柱の南側に付け、高さは約 5.4〜6.2 m（頭より上）
+  if (transformer) {
+    const tx = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.4), metal);
+    tx.position.set(0, 5.8, z + 0.3);
+    tx.castShadow = true;
+    world.scene.add(tx);
+  }
 
   // 電線（隣の柱どうし。各相 3 本、中央で SAG だけ下がる放物線＝懸垂線の近似）
   for (let i = 0; i < xs.length - 1; i++) {
@@ -116,8 +93,8 @@ const LOT = { x0: -62, x1: -40, z0: -14, z1: -5 };
 const LOT_LINE_X = [-59, -56.5, -54, -51.5, -49, -46.5, -44];   // 白線（区画の境。2.5 m 間隔、6 区画）
 const LOT_TOP = -13, LOT_BOT = -6;                              // 白線の奥（北）と手前（南）
 const LOT_STOP_Z = -12.25;                                      // 車止め（車の先端から 0.5 m）
-// 駐車中の車（区画の中央。車体の長さは z 方向で白線と平行。空きの区画もある）
-const LOT_CARS = [[-57.75, 0xecf0f1], [-52.75, 0xc0392b], [-47.75, 0x2e86c1], [-45.25, 0x7f8c8d]];
+// 駐車中の車（区画の中央。車体の長さは z 方向で白線と平行。空きの区画は -50.25 の 1 つ）
+const LOT_CARS = [[-57.75, 0xecf0f1], [-55.25, 0x27ae60], [-52.75, 0xc0392b], [-47.75, 0x2e86c1], [-45.25, 0x7f8c8d]];
 
 function lotAsphaltTex() {
   const c = document.createElement('canvas');
@@ -233,11 +210,11 @@ export function buildCity(world) {
   // 北側の街灯は店の入口の前（x -10〜10）を空ける
   for (let lx = -48; lx <= 48; lx += 12) if (Math.abs(lx) > 10) addLamp(world, lx, -1.9);
 
-  // 電柱と電線（歩道の店の側と、向こう側）
-  addUtilityPoles(world, -3.6, [-50, -30, -10, 10, 30, 50]);
+  // 電柱と電線（北の歩道の外側。南と同じ腕木・がいし・3 本の電線）
+  addDistributionLine(world, -3.6, [-50, -30, -10, 10, 30, 50]);
   // 南の歩道の通路（z 6.0..9.0、x -30..-14）をふさぐので、x -20 の電柱は置かない。
   // 歩道の外（南は建物の壁 z 9.0、北は縁石・側溝）へ動かすと、電線（配列どうしを z 一定で結ぶ）が柱から離れるため外した。
-  addDistributionLine(world, 7.4, [-40, 0, 20, 40]);
+  addDistributionLine(world, 7.4, [-40, 0, 20, 40], { transformer: true });
 
   // 自販機：南の歩道の外側の縁（z 9.0）に背を付ける。奥行き 0.8 なので z 8.2〜9.0。
   // 縁石側の点字ブロック（z 6.05〜6.35）から 1.85 m 空くので、歩く幅は 1.2 m 以上残る。
