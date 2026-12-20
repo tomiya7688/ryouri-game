@@ -201,14 +201,14 @@ export function buildCity(world) {
   // 街路樹・植木鉢・野菜の箱は Blender の GLB
   loadStreetProps(world);
   loadSidewalkProps(world);
-  // 街灯は歩道の縁石（車道側）から 0.4 m 内側に立てる（歩道の真ん中に立たない）。
-  // 南の縁石は z 6.0（歩道の北端）→ 6.4。北の縁石は z -1.5（歩道の南端）→ -1.9。
+  // 街灯は歩道の車道側の縁（歩く帯の外側）に立てる。歩く帯（WALK_LANE）は歩道の縁から 0.5 m 内側なので、
+  // 柱の足元（当たり判定 ±0.15）は歩く帯に入らない。
+  // 南の歩道の車道側の縁は z 6.0（縁石の天端）。北の歩道の車道側の縁は z -1.5。
   // 当たり判定は addLamp が柱の位置に付けるので、位置と一緒に動く。
-  // ガソリンスタンドの横（x -24）の街灯だけ、歩道の中（z 6.4）から縁石の上（z 5.85、歩道の北端 z 6.0 の外）へ動かす。
-  // 歩道に残すと、給油機（z 7.7〜9.0）との間の歩く幅を狭めるため。柱と灯の見た目は他の街灯と同じ。
-  for (let lx = -48; lx <= 48; lx += 12) addLamp(world, lx, lx === -24 ? 5.85 : 6.4);
+  // ガソリンスタンドの横（x -24）の街灯だけ、縁石の上（z 5.85）に立てる（給油機との間の歩く幅を残すため）。柱と灯の見た目は他の街灯と同じ。
+  for (let lx = -48; lx <= 48; lx += 12) addLamp(world, lx, lx === -24 ? 5.85 : 6.0);
   // 北側の街灯は店の入口の前（x -10〜10）を空ける
-  for (let lx = -48; lx <= 48; lx += 12) if (Math.abs(lx) > 10) addLamp(world, lx, -1.9);
+  for (let lx = -48; lx <= 48; lx += 12) if (Math.abs(lx) > 10) addLamp(world, lx, -1.5);
 
   // 電柱と電線（北の歩道の外側。南と同じ腕木・がいし・3 本の電線）
   addDistributionLine(world, -3.6, [-50, -30, -10, 10, 30, 50]);
@@ -216,14 +216,14 @@ export function buildCity(world) {
   // 歩道の外（南は建物の壁 z 9.0、北は縁石・側溝）へ動かすと、電線（配列どうしを z 一定で結ぶ）が柱から離れるため外した。
   addDistributionLine(world, 7.4, [-40, 0, 20, 40], { transformer: true });
 
-  // 自販機：南の歩道の外側の縁（z 9.0）に背を付ける。奥行き 0.8 なので z 8.2〜9.0。
-  // 縁石側の点字ブロック（z 6.05〜6.35）から 1.85 m 空くので、歩く幅は 1.2 m 以上残る。
+  // 自販機：南の歩道の車道側の縁（z 6.0）に背を付ける。奥行き 0.8 なので z 5.2〜6.0（縁石の上・車道の縁）。
+  // 歩く帯（z 6.5〜8.5）と点字ブロック（z 6.05〜6.35）には入らない。
   for (const vx of [17, -9]) {
     const v = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.8), new THREE.MeshStandardMaterial({ color: pick([0x2e86c1, 0xc0392b, 0xecf0f1]), roughness: 0.4 }));
-    v.position.set(vx, 0.9, 8.6);
+    v.position.set(vx, 0.9, 5.6);
     v.castShadow = true;
     s.add(v);
-    world.colliders.push({ minX: vx - 0.45, maxX: vx + 0.45, minZ: 8.2, maxZ: 9.0 });
+    world.colliders.push({ minX: vx - 0.45, maxX: vx + 0.45, minZ: 5.2, maxZ: 6.0 });
   }
 
   // 駐車中の車：南の車道の端（車道の南の縁から 0.5 m 内側）。車体は道と平行
