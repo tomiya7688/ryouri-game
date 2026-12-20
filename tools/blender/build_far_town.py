@@ -1,4 +1,6 @@
 """遠景の町（プレイ範囲の外に置く、遠くの建物の箱）を Blender で作り、glTF(GLB) と配置の JSON を書き出す。
+2 階建て以上の建物には窓の帯（暗い横長の帯）を付け、屋根は切妻・寄棟・陸屋根（パラペット）から選ぶ。
+中くらいの距離には背の高い建物を混ぜる。
 
 実行: blender -b --factory-startup --python tools/blender/build_far_town.py -- <出力フォルダ>
 座標はゲームと同じ（x 横、y 高さ、z 奥行き）。Blender 内では Blender の X = x、Blender の Y = -z、Blender の Z = y に置く。
@@ -7,11 +9,12 @@
 配置の決まり：
 - すべての箱は、プレイ範囲（|x| <= 60 かつ |z| <= 30）の外にあり、さらに余白を取る。
   東西の帯は |x| >= 72、南北の帯は |z| >= 36。
+- 屋根の軒の出（0.3 m）と窓の帯の出（0.06 m）を含めても、プレイ範囲に入らないことを書き出し前に確かめる。
 - 店（street_layout.json）、家（street_houses.json）、路地（street_alleys.json）、車道とは重ならない。
   これらは |x| <= 67 かつ |z| <= 28 の内側にしか無いため、帯の外に置けば重ならない。
 - 乱数はシードを固定する（再実行で同じ町になる）。
 
-出力: far_town.glb（箱の本体と屋根）、far_town.json（箱の一覧。x0, z0, w, d は床の範囲、h は壁の高さ。床は y = 0）。
+出力: far_town.glb（箱の本体、屋根、窓の帯）、far_town.json（箱の一覧。x0, z0, w, d は床の範囲、h は壁の高さ。床は y = 0）。
 """
 import bpy, bmesh, json, math, os, random, sys
 
@@ -22,7 +25,12 @@ random.seed(20260101)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
-# 遠景の色（くすんだクリーム、灰、茶。彩度を抑える）
+PLAY_X, PLAY_Z = 60.0, 30.0     # プレイ範囲の半分の大きさ（|x| <= 60, |z| <= 30）
+OVERHANG = 0.3                  # 屋根の軒の出
+BAND_OUT = 0.06                 # 窓の帯を壁から出す量
+FLOOR_H = 3.2                   # 1 階の高さ
+
+# 遠景の色（くすんだクリーム、灰、茶、淡い緑。彩度を抑える）
 PALETTE = [
     (0.84, 0.80, 0.70),   # クリーム
     (0.78, 0.74, 0.64),   # 薄いクリーム
@@ -30,8 +38,12 @@ PALETTE = [
     (0.56, 0.54, 0.52),   # 濃い灰
     (0.58, 0.46, 0.36),   # 茶
     (0.48, 0.38, 0.30),   # 濃い茶
+    (0.66, 0.71, 0.61),   # 淡い緑
+    (0.58, 0.64, 0.55),   # くすんだ緑
 ]
 ROOF_COLORS = [(0.30, 0.28, 0.27), (0.36, 0.26, 0.20), (0.40, 0.38, 0.36)]
+WINDOW_COLOR = (0.24, 0.24, 0.25)   # 窓の帯（暗い）
+PARAPET_COLOR = (0.62, 0.61, 0.59)
 
 _IMAGES = {}
 
@@ -74,9 +86,15 @@ def plaster_mat():
     return _MATS[key]
 
 
-def make_mesh(name, verts, faces, material):
+def bl(p):
+    """ゲームの座標 (x, z, y) を Blender の座標 (x, -z, y) に直す。"""
+    return (p[0], -p[1], p[2])
+
+
+def build(name, verts, faces, material):
+    """ゲームの座標の頂点と面から、1 つのメッシュを作る。"""
     me = bpy.data.meshes.new(name)
-    me.from_pydata(verts, [], faces)
+    me.from_pydata([bl(v) for v in verts], [], faces)
     bm = bmesh.new(); bm.from_mesh(me)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])   # 外向きの法線にそろえる
     bm.to_mesh(me); bm.free()
@@ -86,20 +104,10 @@ def make_mesh(name, verts, faces, material):
     return obj
 
 
-def box(x0, x1, y0, y1, z0, z1, material, name='part'):
-    """ゲームの座標（x, y 高さ, z）で直方体を作る。寸法は min/max の全長で渡す。"""
-    xa, xb = sorted([x0, x1]); ya, yb = sorted([y0, y1]); za, zb = sorted([z0, z1])
-    # Blender: X = x, Y = -z, Z = y
-    verts = [(xa, -za, ya), (xb, -za, ya), (xb, -zb, ya), (xa, -zb, ya),
-             (xa, -za, yb), (xb, -za, yb), (xb, -zb, yb), (xa, -zb, yb)]
-    faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
-    return make_mesh(name, verts, faces, material)
-
-
 def uv_box(obj, tile=3.0):
     """箱の UV を、面の向きごとに投影して入れる（1 枚の絵を約 tile m ごとに繰り返す）。"""
     me = obj.data
-    uv = me.uv_layers.new(name='UVMap')
+    me.uv_layers.new(name='UVMap')
     bm = bmesh.new(); bm.from_mesh(me)
     lay = bm.loops.layers.uv.verify()
     for f in bm.faces:
@@ -116,35 +124,88 @@ def uv_box(obj, tile=3.0):
     bm.to_mesh(me); bm.free()
 
 
-def gable(xa, xb, za, zb, y, rh, material, name='roof'):
-    """切妻屋根（三角柱）。長い方向に棟を通す。床の面（y）から rh 高く。少し軒を出す。"""
-    o = 0.3
+def merge(*parts):
+    """(頂点, 面) の組を続けて 1 つにまとめる。"""
+    verts, faces = [], []
+    for v, f in parts:
+        off = len(verts)
+        verts += v
+        faces += [tuple(i + off for i in face) for face in f]
+    return verts, faces
+
+
+def box_pts(x0, x1, y0, y1, z0, z1):
+    """ゲームの座標で直方体の頂点と面。寸法は min/max の全長で渡す。"""
+    xa, xb = sorted([x0, x1]); ya, yb = sorted([y0, y1]); za, zb = sorted([z0, z1])
+    verts = [(xa, za, ya), (xb, za, ya), (xb, zb, ya), (xa, zb, ya),
+             (xa, za, yb), (xb, za, yb), (xb, zb, yb), (xa, zb, yb)]
+    faces = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    return verts, faces
+
+
+def gable_pts(xa, xb, za, zb, y, rh):
+    """切妻屋根（三角柱）。長い方向に棟を通す。床の面（y）から rh 高く。軒を出す。"""
+    o = OVERHANG
     xa, xb, za, zb = xa - o, xb + o, za - o, zb + o
     if xb - xa >= zb - za:
         zc = (za + zb) / 2
         tri = [(za, y), (zc, y + rh), (zb, y)]          # (z, y)
-        verts = [(xa, -z, yy) for z, yy in tri] + [(xb, -z, yy) for z, yy in tri]
+        verts = [(xa, z, yy) for z, yy in tri] + [(xb, z, yy) for z, yy in tri]
     else:
         xc = (xa + xb) / 2
         tri = [(xa, y), (xc, y + rh), (xb, y)]          # (x, y)
-        verts = [(x, -za, yy) for x, yy in tri] + [(x, -zb, yy) for x, yy in tri]
+        verts = [(x, za, yy) for x, yy in tri] + [(x, zb, yy) for x, yy in tri]
     faces = [(0, 1, 2), (5, 4, 3)]                      # 両端の三角
-    for i in range(3):                                  # 辺ごとの面（底の辺 2→0 も面になる）
+    for i in range(3):                                  # 辺ごとの面
         j = (i + 1) % 3
         faces.append((i, j, 3 + j, 3 + i))
-    return make_mesh(name, verts, faces, material)
+    return verts, faces
 
 
-def flat_top(x0, x1, z0, z1, y, rh, material, name='parapet'):
-    """陸屋根の立ち上がり（パラペット）。ごく低い箱を屋上の縁に乗せる。"""
+def hip_pts(xa, xb, za, zb, y, rh):
+    """寄棟屋根。短い辺の幅の半分の所から棟が出る。短すぎる箱は方形屋根（ピラミッド）にする。"""
+    o = OVERHANG
+    xa, xb, za, zb = xa - o, xb + o, za - o, zb + o
+    if xb - xa >= zb - za:
+        p0, p1, q0, q1, swap = xa, xb, za, zb, False
+    else:
+        p0, p1, q0, q1, swap = za, zb, xa, xb, True
+    S = q1 - q0
+    L = p1 - p0
+    qc = (q0 + q1) / 2
+    pc = (p0 + p1) / 2
+    if L - S < 0.2:
+        pv = [(p0, q0, y), (p1, q0, y), (p1, q1, y), (p0, q1, y), (pc, qc, y + rh)]
+        faces = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
+    else:
+        hd = S / 2
+        pv = [(p0, q0, y), (p1, q0, y), (p1, q1, y), (p0, q1, y),
+              (p0 + hd, qc, y + rh), (p1 - hd, qc, y + rh)]
+        faces = [(0, 1, 5, 4), (1, 2, 5), (2, 3, 4, 5), (3, 0, 4)]
+    verts = [((q, p, yy) if swap else (p, q, yy)) for p, q, yy in pv]
+    return verts, faces
+
+
+def parapet_pts(x0, x1, z0, z1, y, rh):
+    """陸屋根の立ち上がり（パラペット）。ごく低い箱 4 枚を屋上の縁に乗せる。"""
     t = 0.25
-    parts = [
-        box(x0, x1, y, y + rh, z0, z0 + t, material, name),
-        box(x0, x1, y, y + rh, z1 - t, z1, material, name),
-        box(x0, x0 + t, y, y + rh, z0, z1, material, name),
-        box(x1 - t, x1, y, y + rh, z0, z1, material, name),
-    ]
-    return parts
+    return merge(
+        box_pts(x0, x1, y, y + rh, z0, z0 + t),
+        box_pts(x0, x1, y, y + rh, z1 - t, z1),
+        box_pts(x0, x0 + t, y, y + rh, z0, z1),
+        box_pts(x1 - t, x1, y, y + rh, z0, z1),
+    )
+
+
+def band_pts(x0, x1, z0, z1, y0, y1):
+    """窓の帯。4 面の外側に薄い箱を付ける（角は空ける）。"""
+    o, m = BAND_OUT, 0.5
+    return merge(
+        box_pts(x0 + m, x1 - m, y0, y1, z0 - o, z0),
+        box_pts(x0 + m, x1 - m, y0, y1, z1, z1 + o),
+        box_pts(x0 - o, x0, y0, y1, z0 + m, z1 - m),
+        box_pts(x1, x1 + o, y0, y1, z0 + m, z1 - m),
+    )
 
 
 def overlaps_play_area_margin(x0, z0, w, d):
@@ -162,6 +223,11 @@ PITCH = 11.0
 blocks = []
 
 
+# 配置（place）の乱数は元のシードと同じ順に引く。見た目の乱数（style）は別の種を使い、
+# 置く場所と棟数を変えないようにする。
+style = random.Random(20260102)
+
+
 def cell_block(cx, cz):
     if random.random() < 0.15:
         return None
@@ -170,12 +236,22 @@ def cell_block(cx, cz):
     x0 = cx + random.uniform(0.0, PITCH - w - 1.5)
     z0 = cz + random.uniform(0.0, PITCH - d - 1.5)
     floors = random.choice([2, 2, 3, 3, 3, 4, 4, 5, 6])
-    h = floors * 3.2 + random.uniform(0.0, 0.6)
+    h = floors * FLOOR_H + random.uniform(0.0, 0.6)
     roof = random.choice(['gable', 'gable', 'flat'])
-    color_i = random.randrange(len(PALETTE))
+    color_i = random.randrange(6)
     plaster = random.random() < 0.25
+    # ここから見た目の決め方（style の乱数）
+    # プレイ範囲からの距離（おおよそ）。中くらいの距離には背の高い建物を混ぜる
+    gap = max(abs(x0 + w / 2) - PLAY_X, abs(z0 + d / 2) - PLAY_Z)
+    if 20.0 <= gap <= 50.0 and style.random() < 0.35:
+        floors = style.choice([7, 8, 9, 10])
+        h = floors * FLOOR_H + style.uniform(0.0, 0.6)
+    if roof == 'gable' and style.random() < 0.45:
+        roof = 'hip'
+    if style.random() < 0.3:
+        color_i = style.choice([6, 7])          # 淡い緑
     return dict(x0=round(x0, 3), z0=round(z0, 3), w=round(w, 3), d=round(d, 3),
-                h=round(h, 3), roof=roof, color=color_i, plaster=plaster)
+                h=round(h, 3), floors=floors, roof=roof, color=color_i, plaster=plaster)
 
 
 def add_strip(xs, zs):
@@ -198,25 +274,51 @@ add_strip([-72.0 + PITCH * i for i in range(13)], [-36.0 - PITCH * (j + 1) for j
 # 念のため、帯の外のものは捨てる（余白の確認）
 blocks = [b for b in blocks if overlaps_play_area_margin(b['x0'], b['z0'], b['w'], b['d'])]
 
-# 材料（色ごと、屋根ごと）
+# 組み立て（色ごと、屋根ごと）
 for i, b in enumerate(blocks):
     x0, z0, w, d, h = b['x0'], b['z0'], b['w'], b['d'], b['h']
+    x1, z1 = x0 + w, z0 + d
     if b['plaster']:
         body = plaster_mat()
     else:
         body = solid_mat('wall_%d' % b['color'], PALETTE[b['color']])
-    obj = box(x0, x0 + w, 0.0, h, z0, z0 + d, body, 'far_block_%03d' % i)
+    obj = build('far_block_%03d' % i, *box_pts(x0, x1, 0.0, h, z0, z1), body)
     if b['plaster']:
         uv_box(obj)
+
+    rc = ROOF_COLORS[i % len(ROOF_COLORS)]
     if b['roof'] == 'gable':
-        rc = ROOF_COLORS[i % len(ROOF_COLORS)]
-        rh = min(w, d) * 0.35
-        gable(x0, x0 + w, z0, z0 + d, h, rh, solid_mat('roof_%d' % (i % len(ROOF_COLORS)), rc, 0.8),
-              'far_roof_%03d' % i)
+        v, f = gable_pts(x0, x1, z0, z1, h, min(w, d) * 0.35)
+        build('far_roof_%03d' % i, v, f, solid_mat('roof_%d' % (i % len(ROOF_COLORS)), rc, 0.8))
+    elif b['roof'] == 'hip':
+        v, f = hip_pts(x0, x1, z0, z1, h, min(w, d) * 0.3)
+        build('far_hip_%03d' % i, v, f, solid_mat('roof_%d' % (i % len(ROOF_COLORS)), rc, 0.8))
     else:
-        # 陸屋根：縁の立ち上がり（低い箱 4 枚）
-        flat_top(x0, x0 + w, z0, z0 + d, h, 0.6, solid_mat('parapet', (0.62, 0.61, 0.59)),
-                 'far_parapet_%03d' % i)
+        v, f = parapet_pts(x0, x1, z0, z1, h, 0.6)
+        build('far_parapet_%03d' % i, v, f, solid_mat('parapet', PARAPET_COLOR))
+
+    # 窓の帯：3 階以上の建物の、2 階から上の各階に 1 本ずつ（屋根の下には付けない）
+    if b['floors'] >= 3:
+        bands = [(k * FLOOR_H + 1.0, k * FLOOR_H + 2.2) for k in range(1, b['floors'])
+                 if k * FLOOR_H + 2.2 <= h - 0.2]
+        if bands:
+            v, f = merge(*[band_pts(x0, x1, z0, z1, y0, y1) for y0, y1 in bands])
+            build('far_window_%03d' % i, v, f, solid_mat('window', WINDOW_COLOR, 0.7))
+
+# 配置の確認：軒の出と窓の帯を含めても、プレイ範囲に入らないことを確かめる
+viol = 0
+min_gap = 1e9
+for b in blocks:
+    ex0, ex1 = b['x0'] - OVERHANG, b['x0'] + b['w'] + OVERHANG
+    ez0, ez1 = b['z0'] - OVERHANG, b['z0'] + b['d'] + OVERHANG
+    dx = max(ex0 - PLAY_X, -PLAY_X - ex1, 0.0)
+    dz = max(ez0 - PLAY_Z, -PLAY_Z - ez1, 0.0)
+    if dx == 0.0 and dz == 0.0:
+        viol += 1
+    min_gap = min(min_gap, math.hypot(dx, dz))
+print('play-area overlap count:', viol, ' min gap to play area (with eaves): %.2f m' % min_gap)
+if viol:
+    raise RuntimeError('far block overlaps the play area')
 
 bpy.ops.object.select_all(action='SELECT')
 os.makedirs(OUT, exist_ok=True)
@@ -227,7 +329,8 @@ out_blocks = [{'x0': b['x0'], 'z0': b['z0'], 'w': b['w'], 'd': b['d'], 'h': b['h
 with open(os.path.join(OUT, 'far_town.json'), 'w', encoding='utf-8') as f:
     json.dump(out_blocks, f, ensure_ascii=False, indent=1)
 
-print('exported', len(blocks), 'far blocks to', OUT)
+tall = sum(1 for b in blocks if b['floors'] >= 7)
+print('exported', len(blocks), 'far blocks to', OUT, '(tall 7+ floors:', tall, ')')
 # 境界の確認（ゲームの座標に直して、全体の範囲を出す）
 allv = []
 for o in bpy.data.objects:
