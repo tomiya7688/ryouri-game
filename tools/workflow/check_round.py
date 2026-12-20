@@ -11,9 +11,13 @@
 終了コード 0 = 出してよい。1 = 出す前に計画を直す。
 """
 import json
+import os
 import sys
 
 TARGET = 8
+# 使用割合の上限（全サブエージェント起動数に対する割合）
+LIMITS = {"haiku": 0.95, "sonnet": 0.04, "opus": 0.01}
+LEDGER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent_ledger.json")
 
 
 def main(path):
@@ -45,12 +49,30 @@ def main(path):
             else:
                 owner[p] = t.get("name")
 
+    # 使用割合の確認（台帳の累計 + この計画）
+    with open(LEDGER, encoding="utf-8") as f:
+        ledger = json.load(f)
+    counts = dict(ledger.get("counts", {}))
+    for t in tasks:
+        m = t.get("model", "")
+        counts[m] = counts.get(m, 0) + 1
+    total = sum(counts.values())
+    for m, limit in LIMITS.items():
+        share = counts.get(m, 0) / total
+        if share > limit:
+            errors.append(
+                f"{m} の割合が上限を超えます（{counts.get(m,0)}/{total} = {share:.1%}、上限 {limit:.0%}）"
+            )
+    for m in counts:
+        if m not in LIMITS:
+            errors.append(f"未知のモデル: {m}")
+
     if errors:
         print("NG: 出す前に計画を直してください")
         for e in errors:
             print(" -", e)
         return 1
-    print(f"OK: {len(tasks)} 作業。担当ファイルの重なりはありません。全部まとめて出してください。")
+    print(f"OK: {len(tasks)} 作業。担当ファイルの重なりはありません。使用割合も上限内です（{counts}）。全部まとめて出してください。")
     return 0
 
 

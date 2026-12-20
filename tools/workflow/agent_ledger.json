@@ -1,0 +1,5 @@
+{
+  "note": "サブエージェントの起動数の累計（モデル別）。check_round.py は「台帳の累計 + この計画」で割合を見る。起動した後に record_launch.py で台帳へ足す。この台帳を作る前の起動（すべて haiku）は数えていない。sonnet と opus は、この台帳ができてから一度も使っていない。",
+  "limits": {"haiku": 0.95, "sonnet": 0.04, "opus": 0.01},
+  "counts": {"haiku": 0, "sonnet": 0, "opus": 0}
+}

@@ -76,6 +76,13 @@ Claude-Session: https://claude.ai/code/session_01XBdQUHqirsgwTtaJ3gcFDh
 モデル名は、コミットメッセージやリポジトリの成果物に書きません（この2行の attribution を除く）。
 
 ## 並列数（目安）
+### 使用割合（必ず守る）
+
+- 上限は haiku 95%、sonnet 4%、opus 1%（起動したサブエージェントの数に対する割合）。
+- `tools/workflow/check_round.py` が、台帳の累計と今回の計画を合わせて割合を見る。上限を超えると NG になる。
+- sonnet と opus は、この割合の中で、非常に複雑な設計や判断が必要なときだけ使う。割合の上限に収まらないときは使えない。
+- 起動したら、必ず `python3 tools/workflow/record_launch.py <モデル> <起動数>` で台帳に記録する。記録は起動した後に行う。
+
 ### 出す前の検査（必須）
 
 1. 作業の計画を `tools/workflow/round.json` に書く（作業名、モデル、担当ファイル）。
