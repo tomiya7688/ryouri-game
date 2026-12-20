@@ -91,7 +91,48 @@ const WINDOW_MATERIALS = new Set(['glass', 'glass_vc', 'win_inner', 'lace', 'fra
 
 // 店の中の箱（b○_interior、材質 shop_dark の暗い灰色）。窓越しに見える店内なので、
 // 店内の明かりとして、ほのかな暖色の発光を足す（窓から見たとき、店の中が明るく見える）。
+// 発光は全部の店ではなく、店の位置から決まる約 3 軒に 1 軒だけ（Math.random は使わない）。
 const INTERIOR_GLOW = [0.42, 0.27, 0.12];
+
+// 店の位置（x0, z0）から決まる、0 以上 1 未満の値。同じ位置なら毎回同じ値になる。
+function posHash(x, z) {
+  let h = Math.imul(Math.round(x * 100) | 0, 374761393) ^ Math.imul(Math.round(z * 100) | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+// 位置の値が小さい順に並べ、先頭の約 3 分の 1 を明かりのある店にする（店の数に対して割合が正確になる）
+const LIT_SHOPS = new Set(
+  layout.map((b, i) => [posHash(b.x0, b.z0), i])
+    .sort((p, q) => p[0] - q[0])
+    .slice(0, Math.round(layout.length / 3))
+    .map(p => p[1]));
+function isLitShop(i) { return LIT_SHOPS.has(i); }
+
+// ガラスの面に、上が明るく下が暗い反射の濃淡を頂点色で付ける（形は変えない）。
+// 頂点色を持たない glass にも付け、glass_vc は元の頂点色に掛ける。
+const GLASS_SHADE_BOTTOM = 0.72;
+const GLASS_SHADE_TOP = 1.22;
+function addGlassGradient(mesh) {
+  const geo = mesh.geometry;
+  const pos = geo.attributes.position;
+  const old = geo.attributes.color;
+  geo.computeBoundingBox();
+  const { min, max } = geo.boundingBox;
+  const span = Math.max(max.y - min.y, 1e-6);
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = (pos.getY(i) - min.y) / span;
+    const k = GLASS_SHADE_BOTTOM + (GLASS_SHADE_TOP - GLASS_SHADE_BOTTOM) * t;
+    col[i * 3] = (old ? old.getX(i) : 1) * k;
+    col[i * 3 + 1] = (old ? old.getY(i) : 1) * k;
+    col[i * 3 + 2] = (old ? old.getZ(i) : 1) * k;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  // 材質は面ごとに複製して、頂点色を使う（他の面の材質には効かない）
+  mesh.material = mesh.material.clone();
+  mesh.material.vertexColors = true;
+}
 
 export function loadStreetBuildings(world) {
   for (const b of layout) {
@@ -115,7 +156,9 @@ export function loadStreetBuildings(world) {
       if (!o.isMesh) return;
       o.castShadow = true; o.receiveShadow = true;
       if (WINDOW_MATERIALS.has(o.material?.name)) { o.castShadow = false; o.receiveShadow = false; }
-      if (/_interior$/.test(o.name)) {
+      if (o.material?.name === 'glass' || o.material?.name === 'glass_vc') addGlassGradient(o);
+      const m = /^b(\d+)_interior$/.exec(o.name);
+      if (m && layout[+m[1]] && isLitShop(+m[1])) {
         // 材質は店ごとに共有されているので、複製してから発光だけ変える（他の材質には効かない）
         o.material = o.material.clone();
         o.material.emissive.setRGB(...INTERIOR_GLOW);
