@@ -12,5 +12,5 @@
 - 少なすぎるほうが問題。並列の数を絞って、作業が遅れないようにする。
 - 担当ファイルが重なる作業は並列にせず、順番に出す。
 - 詳細は `docs/workflow.md` の「並列数」を参照。
-- 使用割合は haiku 95%、sonnet 4%、opus 1%。sonnet と opus は、検査で上限内と確認できたときだけ使う。起動したら `record_launch.py` で台帳に記録する。
+- 使用割合は、sonnet 4%、opus 1% を厳密に守る（超えないように検査で止める）。haiku 95% は目安。sonnet と opus は、検査で上限内と確認できたときだけ使う。起動したら `record_launch.py` で台帳に記録する。
 - サブエージェントを出す前に、必ず `python3 tools/workflow/check_round.py tools/workflow/round.json` を実行し、OK になってから出す（8つ未満は理由が必要）。

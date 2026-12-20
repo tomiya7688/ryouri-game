@@ -78,8 +78,8 @@ Claude-Session: https://claude.ai/code/session_01XBdQUHqirsgwTtaJ3gcFDh
 ## 並列数（目安）
 ### 使用割合（必ず守る）
 
-- 上限は haiku 95%、sonnet 4%、opus 1%（起動したサブエージェントの数に対する割合）。
-- `tools/workflow/check_round.py` が、台帳の累計と今回の計画を合わせて割合を見る。上限を超えると NG になる。
+- 割合は、起動したサブエージェントの数に対して数える。sonnet は 4%、opus は 1% が上限で、厳密に守る。haiku 95% は目安。
+- `tools/workflow/check_round.py` が、台帳の累計と今回の計画を合わせて割合を見る。sonnet と opus が上限を超えると NG になる。haiku は超えても注意を出すだけ。
 - sonnet と opus は、この割合の中で、非常に複雑な設計や判断が必要なときだけ使う。割合の上限に収まらないときは使えない。
 - 起動したら、必ず `python3 tools/workflow/record_launch.py <モデル> <起動数>` で台帳に記録する。記録は起動した後に行う。
 
