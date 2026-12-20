@@ -76,6 +76,15 @@ Claude-Session: https://claude.ai/code/session_01XBdQUHqirsgwTtaJ3gcFDh
 モデル名は、コミットメッセージやリポジトリの成果物に書きません（この2行の attribution を除く）。
 
 ## 並列数（目安）
+### 出す前の検査（必須）
+
+1. 作業の計画を `tools/workflow/round.json` に書く（作業名、モデル、担当ファイル）。
+2. `python3 tools/workflow/check_round.py tools/workflow/round.json` を実行する。
+3. 結果が NG なら、計画を直す。OK になるまでサブエージェントを出さない。
+4. OK の計画の作業を、そろえて全部出す（1つずつ小出しにしない）。
+
+目安の8つに足りない場合は、`shortfall_reason` に理由を書く。理由なしで少なく出すのは規則違反。
+
 
 - 並列で進める作業の目安は **8つ**。目安なので、超えてもよい。
 - 少なすぎるほうが問題。並列の数を絞って作業を遅らせない。

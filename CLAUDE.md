@@ -12,3 +12,4 @@
 - 少なすぎるほうが問題。並列の数を絞って、作業が遅れないようにする。
 - 担当ファイルが重なる作業は並列にせず、順番に出す。
 - 詳細は `docs/workflow.md` の「並列数」を参照。
+- サブエージェントを出す前に、必ず `python3 tools/workflow/check_round.py tools/workflow/round.json` を実行し、OK になってから出す（8つ未満は理由が必要）。
