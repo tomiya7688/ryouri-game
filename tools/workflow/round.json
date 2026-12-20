@@ -1,13 +1,13 @@
 {
-  "round": "2026-12-20-r8",
+  "round": "2026-12-20-r9",
   "tasks": [
-    {"name": "屋根を通りの高さから読めるようにする", "model": "haiku", "files": ["tools/blender/build_street.py"]},
-    {"name": "通行人の頭の形", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "北の背景の帯を遊べる範囲の外へ出す", "model": "haiku", "files": ["src/background.js"]},
-    {"name": "店先の1階の明かり（通りから見える店の中）", "model": "haiku", "files": ["src/shopfront.js"]},
-    {"name": "木の葉の塊の形と下側の陰", "model": "haiku", "files": ["tools/blender/build_props.py"]},
-    {"name": "遠くの町並みをゲームに組み込む", "model": "haiku", "files": ["src/fartown.js", "src/streetdress.js"]},
-    {"name": "A型看板の裏の文字の向き", "model": "haiku", "files": ["tools/blender/build_sidewalk.py", "src/buildings3d.js"]},
-    {"name": "電柱の電線の見た目", "model": "haiku", "files": ["src/city.js"]}
+    {"name": "店の1階の店先を、店内が見える開いた形にする（形の変更）", "model": "haiku", "files": ["tools/blender/build_street.py"]},
+    {"name": "北側の電柱の電線と、駐車場の車の数", "model": "haiku", "files": ["src/city.js"]},
+    {"name": "通行人の胴と歩く姿勢", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "遠くの町並みの色と屋根の見た目", "model": "haiku", "files": ["tools/blender/build_far_town.py"]},
+    {"name": "地面の遠景の濃淡と草地", "model": "haiku", "files": ["src/streetdress.js"]},
+    {"name": "通行人の数と歩く間隔（当たり判定の処理は変えない）", "model": "haiku", "files": ["src/world.js"]},
+    {"name": "歩道の縁の植え込み（装飾のみ、当たり判定なし）", "model": "haiku", "files": ["tools/blender/build_sidewalk.py"]},
+    {"name": "田舎の地区の見た目", "model": "haiku", "files": ["src/rural.js"]}
   ]
 }
