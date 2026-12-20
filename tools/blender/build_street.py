@@ -243,7 +243,13 @@ MATS.update({
     'win_inner_lit': vc_mat('win_inner_lit', 0.9, emit=(0.90, 0.56, 0.22)),
     'lace_lit': vc_mat('lace_lit', 0.95, alpha=0.4),
     'glass_lit': vc_mat('glass_lit', 0.05, alpha=0.45, emit=(0.34, 0.22, 0.08)),
+    # 店先の奥まり（ガラス越しに見える室内）：暗い店の奥の壁、天井（暗い店・明かりの店）、明かりの店の照明
+    'shop_back': vc_mat('shop_back', 0.9),
+    'shop_ceil': vc_mat('shop_ceil', 0.8),
+    'shop_lamp_lit': vc_mat('shop_lamp_lit', 0.9, emit=(1.0, 0.85, 0.55)),
 })
+SHOP_BACK_TOP, SHOP_BACK_BOT = (0.46, 0.41, 0.34), (0.20, 0.18, 0.16)   # 暗い店の奥の壁：上が明るく、下が暗い（床に近い）
+SHOP_CEIL_C = (0.62, 0.60, 0.56)                                       # 天井の色（暗い店）
 
 
 RECESS = 0.20   # 窓の奥行き：壁面から奥へ引っ込む量（15〜25 cm の中央）
@@ -582,9 +588,9 @@ def comp_index(idx):
     return c
 
 
-def shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S):
+def shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S, lit=False):
     """1階の店先。型（SHOP_COMPS）で、庇の形、戸の位置と幅、ガラスの種類、ローラーシャッターの大きさを変える。
-    S は店ごとの乱数（建物の番号から決まる）。"""
+    S は店ごとの乱数（建物の番号から決まる）。lit は明かりの入った店（奥の壁と照明が光る）。"""
     comp = SHOP_COMPS[comp_index(idx)]
     pw, fw = 0.3, 0.07
     ax0, ax1 = x0 + 0.05, x0 + w - 0.05
@@ -619,9 +625,24 @@ def shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S):
             for i in range(n):
                 prism_x(xa + i * step, xa + (i + 1) * step, profile, am if i % 2 == 0 else awl, f'{tag}_awning')
             prism_x(xa, xb, val, awv, f'{tag}_valance')
-    # 店先の奥まり：室内（暗い箱、棚、商品）
+    # 店先の奥まり：室内。奥の壁は開口の全幅に立つ薄い板（前は空いていて、棚と商品が見える）。天井と、天井から下がる照明。
+    # 明かりの店の奥の壁は名前を {tag}_interior にする（ゲームが発光を強める。buildings3d.js）。暗い店は {tag}_backwall（発光しない）。
     dark = cmat('shop_dark', (0.05, 0.05, 0.06), 0.95)
-    box(dx0 + 0.3, dx0 + door_w - 0.3, 1.28, 2.30, zb + s * 0.02, gz, dark, f'{tag}_interior')
+    ib0, ib1 = zb, zb + s * 0.06                  # 奥の壁は店の奥の壁（zb）に付き、棚（zb + 0.05 から）とつながる
+    ytop = GROUND - 0.5
+    if lit:
+        box(dx0, dx0 + door_w, 0.98, ytop, ib0, ib1, dark, f'{tag}_interior')
+    else:
+        back = box(dx0, dx0 + door_w, 0.98, ytop, ib0, ib1, MATS['shop_back'], f'{tag}_backwall')
+        paint_by(back, lambda v: lerp3(SHOP_BACK_BOT, SHOP_BACK_TOP, (v.z - 0.98) / (ytop - 0.98)))
+    ce = box(dx0 + 0.1, dx0 + door_w - 0.1, 2.52, 2.58, ib0, zb + s * 0.30, MATS['shop_ceil'], f'{tag}_ceiling')
+    paint_by(ce, lambda v: SHOP_CEIL_C)
+    mx = dx0 + door_w / 2
+    lamp = MATS['shop_lamp_lit'] if lit else MATS['shop_ceil']      # 照明：明かりの店は発光、暗い店は色のついた笠
+    lp = box(mx - 0.2, mx + 0.2, 2.12, 2.18, zb + s * 0.26, zb + s * 0.34, lamp, f'{tag}_lamp')
+    paint_by(lp, lambda v: (1.0, 0.95, 0.85) if lit else (0.62, 0.60, 0.56))
+    cord = box(mx - 0.012, mx + 0.012, 2.18, 2.52, zb + s * 0.29, zb + s * 0.31, MATS['shop_ceil'], f'{tag}_lampcord')
+    paint_by(cord, lambda v: (0.25, 0.24, 0.23))                       # 照明を天井から吊る細い線
     for yb in (1.50, 1.86, 2.20):
         box(dx0 + 0.3, dx0 + door_w - 0.3, yb, yb + 0.025, zb + s * 0.05, zb + s * 0.22,
             cmat(f'shelf{S.randrange(5)}', S.choice(GOODS), 0.7), f'{tag}_shelf')
@@ -820,7 +841,7 @@ def building(b, idx, rows):
     metal_m = MATS['metal']
     cream = cmat('blade_cream', (0.82, 0.79, 0.70), 0.7)   # 文字を書く白い板（突き出し看板と手書き看板で共用）
     # 1階の店先（型ごとに作り分ける。看板帯、庇、戸、ガラス、ローラーシャッター）
-    shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S)
+    shopfront(idx, tag, x0, w, zf, zb, s, sm, awn_c, S, lit)
     # 柱の前の値札（白い札に赤い字の線）
     card = cmat('card', (0.86, 0.83, 0.72), 0.7)
     red = cmat('card_red', (0.55, 0.22, 0.17), 0.7)
