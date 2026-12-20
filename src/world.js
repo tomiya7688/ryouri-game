@@ -23,8 +23,17 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 // 通行人の発生点（家の玄関と路地の入口）。人はここから出て歩道を歩き、同じ所へ戻って消える。
 const SPAWN_OFFSET = 0.8;                                  // 玄関・路地の奥へ 0.8 m（発生点は 1 m 以内）
-const WALK_LANE = { N: [-4.0, -2.0], S: [6.5, 8.5] };      // 歩道の中で歩く帯（北 -4.5..-1.5、南 6.0..9.0）
-const EXIT_Z = { N: -4.0, S: 8.0 };                        // 発生点から歩道に出る z
+// 歩道と車道の z（streetdress.js の WALK_N / WALK_S / ROAD_N / ROAD_S と同じ数）
+const SIDEWALK_N = [-4.5, -1.5];                           // 北の歩道（店の前、3.0 m）。縁石は -1.5..-1.3
+const SIDEWALK_S = [6.0, 9.0];                             // 南の歩道（3.0 m）。縁石は 5.8..6.0
+const CARRIAGEWAY = [-1.05, 5.55];                         // 車道（側溝の間、約 6.6 m）
+const LANE_MARGIN = 0.5;                                   // 歩く帯は歩道の縁から 0.5 m 内側
+const WALK_LANE = {                                        // 歩道の中で歩く帯：北 -4.0..-2.0、南 6.5..8.5
+  N: [SIDEWALK_N[0] + LANE_MARGIN, SIDEWALK_N[1] - LANE_MARGIN],
+  S: [SIDEWALK_S[0] + LANE_MARGIN, SIDEWALK_S[1] - LANE_MARGIN],
+};
+const EXIT_Z = { N: -4.0, S: 8.0 };                        // 発生点から歩道に出る z（どちらも歩く帯の中）
+const MAX_STROLL_RETRY = 20;                               // 散歩の行き先の探し直しの上限。超えたら発生点へ戻る
 const MOUTH_Z = { N: -4.5, S: 9.0 };                       // 店の列の前の線（路地の入口）
 const EXIT_SHIFT = [0, -0.6, 0.6, -1.2, 1.2];              // 出口を横へずらす候補（歩道の小物を避ける）
 
@@ -297,7 +306,7 @@ export class World {
       this.scene.add(p);
       this.walkers.push({
         mesh: p, speed: rand(0.8, 1.6), stage: 'wait', wait: rand(0, 6),
-        home: null, path: [], tripsLeft: 0, idle: 0,
+        home: null, path: [], tripsLeft: 0, idle: 0, retry: 0,
       });
     }
   }
@@ -337,6 +346,24 @@ export class World {
     return null;
   }
 
+  // 今いる所から目的の点へ行く経路（点の列）。直線が通れば目的の点だけ。通れなければ、歩く帯の縁の
+  // 中継点を 1 つ挟む（小物を迂回する）。見つからなければ直線のまま
+  routeTo(w, target) {
+    const from = w.mesh.position;
+    if (this.clearLine(from.x, from.z, target.x, target.z)) return [target];
+    const lane = WALK_LANE[w.home.side];
+    const span = Math.abs(target.x - from.x);
+    const dir = Math.sign(target.x - from.x) || 1;
+    for (let d = 0; d <= span + 0.5; d += 0.5) {
+      const x = from.x + dir * d;
+      for (const z of lane) {
+        const relay = { x, z };
+        if (this.clearLine(from.x, from.z, x, z) && this.clearLine(x, z, target.x, target.z)) return [relay, target];
+      }
+    }
+    return [target];
+  }
+
   // 2 点を結ぶ線が歩けるか（0.1 m ごとに blocked を調べる、余白 0.4 m）
   clearLine(x0, z0, x1, z1) {
     const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.1));
@@ -365,6 +392,7 @@ export class World {
       w.stage = 'out';
       w.path = [home.exit];
       w.tripsLeft = 2 + Math.floor(rand(0, 3));   // 歩道を歩く回数（2〜4）
+      w.retry = 0;
       return;
     }
     if (w.idle > 0) { w.idle -= dt; return; }
@@ -376,6 +404,12 @@ export class World {
           if (this.clearLine(m.position.x, m.position.z, w.home.exit.x, w.home.exit.z)) {
             w.stage = 'back';
             w.path = [w.home.exit, { x: w.home.x, z: w.home.z }];
+            return;
+          }
+          // 出口へ道が通らない。探し直しの回数が上限に届いたら、発生点へ戻って消える（経路は routeTo で迂回）
+          if (++w.retry >= MAX_STROLL_RETRY) {
+            w.stage = 'back';
+            w.path = [...this.routeTo(w, w.home.exit), { x: w.home.x, z: w.home.z }];
             return;
           }
           const t = this.pickStroll(w, w.home.exit.x);
