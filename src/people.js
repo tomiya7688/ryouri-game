@@ -43,29 +43,38 @@ class Body {
 
   put(geo, color, pos, quat = null, scale = [1, 1, 1]) {
     const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(...pos), quat || new THREE.Quaternion(), new THREE.Vector3(...scale));
+      new THREE.Vector3(...pos), quat || new THREE.Quaternion(), new THREE.Vector3(...(scale || [1, 1, 1])));
     geo.applyMatrix4(m);
     let list = this.buckets.get(color);
     if (!list) this.buckets.set(color, list = []);
     list.push(geo);
   }
 
-  ball(p, r, color, scale) { this.put(new THREE.SphereGeometry(r, 14, 10), color, p, null, scale); }
+  ball(p, r, color, scale, seg = [10, 7]) { this.put(new THREE.SphereGeometry(r, seg[0], seg[1]), color, p, null, scale); }
 
   box(size, p, color, quat = null) { this.put(new THREE.BoxGeometry(...size), color, p, quat); }
 
-  // 回転体。pts は [半径, 高さ] を下から上へ並べる（足もとが y=0 の座標）
-  lathe(pts, color, scale) {
-    this.put(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 20), color, [0, 0, 0], null, scale);
-  }
+  // 高さ 1 の円柱を (rx, h, rz) に伸ばした輪（袖口・裾の帯）。中心は y
+  ring(rx, rz, y, h, color) { this.put(new THREE.CylinderGeometry(1, 1, 1, 20, 1, true), color, [0, y, 0], null, [rx, h, rz]); }
 
-  // A から B へ伸びる円柱（A 側の半径 rA、B 側の半径 rB）
-  limb(A, B, rA, rB, color) {
+  // 指先の丸いカプセル（半径 r、直線部分 len）。中心は pos
+  capsule(pos, r, len, color, quat = null) { this.put(new THREE.CapsuleGeometry(r, len, 3, 6), color, pos, quat); }
+
+  // A から B へ伸びる、両端が丸く細くなる棒（A 側の半径 rA、B 側 rB）。関節の丸みを兼ねる
+  taper(A, B, rA, rB, color) {
     const d = new THREE.Vector3(B[0] - A[0], B[1] - A[1], B[2] - A[2]);
     const len = d.length();
     const q = new THREE.Quaternion().setFromUnitVectors(Y, d.clone().normalize());
     const mid = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2];
-    this.put(new THREE.CylinderGeometry(rB, rA, len, 12, 1), color, mid, q);
+    const h = len / 2, pts = [];
+    for (let i = 0; i <= 3; i++) { const a = -Math.PI / 2 + (Math.PI / 2) * i / 3; pts.push(new THREE.Vector2(rA * Math.cos(a), -h + rA * Math.sin(a))); }
+    for (let i = 0; i <= 3; i++) { const a = (Math.PI / 2) * i / 3; pts.push(new THREE.Vector2(rB * Math.cos(a), h + rB * Math.sin(a))); }
+    this.put(new THREE.LatheGeometry(pts, 12), color, mid, q);
+  }
+
+  // 回転体。pts は [半径, 高さ] を下から上へ並べる（足もとが y=0 の座標）
+  lathe(pts, color, scale) {
+    this.put(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 20), color, [0, 0, 0], null, scale);
   }
 
   build() {
@@ -120,29 +129,43 @@ function hair(B, style, color) {
   }
 }
 
+// 手。手のひら（扁平）、指は4本をまとめて並べたカプセル、親指は斜めに出す。s は左右（±1）、W は手首
+function hand(B, s, W, skin) {
+  const palmY = W[1] - 0.05;
+  B.ball([W[0], palmY, 0], 0.04, skin, [0.45, 1.25, 1], [10, 7]);                // 手のひら（幅 0.08・長さ 0.1・厚さ 0.036）
+  // 指（親指側の人差し指が +z。長さは 人差し指・中指・薬指・小指）
+  const fingers = [[0.026, 0.05], [0.009, 0.056], [-0.008, 0.05], [-0.025, 0.04]];
+  for (const [z, L] of fingers) {
+    const tot = L + 0.019;
+    B.capsule([W[0] - s * 0.002, W[1] - 0.1 - tot / 2 + 0.006, z], 0.0095, L, skin);
+  }
+  // 親指（手のひらの前側から、下へ斜めに出る）
+  const dir = new THREE.Vector3(-s * 0.2, -0.75, 0.6).normalize();
+  const tc = [W[0] - s * 0.012, W[1] - 0.075, 0.042];
+  B.put(new THREE.CapsuleGeometry(0.011, 0.028, 3, 6), skin, tc, new THREE.Quaternion().setFromUnitVectors(Y, dir));
+}
+
 function arm(B, s, o) {
   const S = [s * 0.19, 1.37, 0], E = [s * 0.21, 1.11, 0], W = [s * 0.225, 0.85, 0];
   const upper = o.sleeve === 'none' ? o.skin : o.sleeveCol;   // 上腕
   const lower = o.sleeve === 'long' ? o.sleeveCol : o.skin;   // 前腕
-  B.ball(S, 0.062, upper);                                  // 肩の丸み
-  B.limb(S, E, 0.056, 0.042, upper);                        // 上腕（肘へ細まる）
-  B.ball(E, 0.042, lower);                                  // 肘
-  B.limb(E, W, 0.042, 0.03, lower);                         // 前腕（手首へ細まる）
-  B.ball([W[0], W[1] - 0.05, 0], 0.04, o.skin, [0.9, 1.2, 0.6]); // 手のひら
-  B.ball([W[0], W[1] - 0.09, 0.005], 0.03, o.skin, [0.9, 1.1, 0.55]); // 指（指先の丸み）
-  B.ball([W[0] - s * 0.03, W[1] - 0.035, 0.02], 0.014, o.skin, [1, 1.5, 1]); // 親指（内側へ張り出す）
+  B.ball(S, 0.062, upper, null, [12, 8]);                  // 肩の丸み
+  B.taper(S, E, 0.056, 0.042, upper);                      // 上腕（肘へ細まり、両端が丸い）
+  B.taper(E, W, 0.042, 0.03, lower);                       // 前腕（手首へ細まる。肘の丸みを兼ねる）
+  if (o.sleeve === 'long') B.ring(0.034, 0.034, W[1] + 0.004, 0.024, shade(o.sleeveCol, 0.8)); // 袖口の帯
+  hand(B, s, W, o.skin);
 }
 
 function leg(B, s, o) {
   const H = [s * 0.09, 0.92, 0], K = [s * 0.095, 0.5, 0], A = [s * 0.095, 0.09, 0];
   const col = o.legs === 'skin' ? o.skin : o.bottom;
-  B.limb(H, K, 0.075, 0.058, col);                          // 腿（膝へ細まる）
-  B.ball(K, 0.056, col);                                    // 膝
-  B.ball([s * 0.095, 0.49, 0.04], 0.026, col, [1, 0.8, 0.6]); // 膝の皿（前へ少し出る段差）
-  B.limb(K, A, 0.056, 0.046, col);                          // すね
-  B.ball([s * 0.095, 0.3, -0.012], 0.062, col, [1, 1.2, 1]); // ふくらはぎ（後ろへ膨らむ）
+  B.taper(H, K, 0.075, 0.058, col);                         // 腿（膝へ細まり、両端が丸い）
+  B.ball(K, 0.056, col, null, [12, 8]);                     // 膝
+  B.ball([s * 0.095, 0.49, 0.04], 0.026, col, [1, 0.8, 0.6], [8, 6]); // 膝の皿（前へ少し出る段差）
+  B.taper(K, A, 0.056, 0.046, col);                         // すね
+  B.ball([s * 0.095, 0.3, -0.012], 0.062, col, [1, 1.2, 1], [12, 8]); // ふくらはぎ（後ろへ膨らむ）
   if (o.legs === 'pants') B.put(new THREE.CylinderGeometry(0.058, 0.058, 0.03, 16, 1), col, [s * 0.095, 0.12, 0]); // ズボンの裾（すねより一段広い）
-  B.ball([s * 0.095, 0.036, 0.035], 0.05, o.shoe, [0.95, 0.72, 2.2]); // 靴（丸いつま先と踵）
+  B.ball([s * 0.095, 0.036, 0.035], 0.05, o.shoe, [0.95, 0.72, 2.2], [10, 7]); // 靴（丸いつま先と踵）
 }
 
 // 胴の回転体。下半身（腰〜股）と上半身（胴〜肩）を別の色にして、腰のあたりで服の段差が出る
@@ -154,6 +177,11 @@ const UPPER_F = [[0.14, 0.97], [0.115, 1.04], [0.095, 1.10], [0.105, 1.18], [0.1
 // 服の襟（両側の小さな板。外側へ開く）
 function collar(B, col) {
   for (const s of [-1, 1]) B.box([0.07, 0.035, 0.02], [s * 0.035, 1.42, 0.1], col, rot(-s * 0.45));
+}
+
+// 上着の裾の帯（胴の下端を一段濃い色で巻く）
+function hemBand(B, o, col) {
+  B.ring((o.female ? 1.35 : 1.55) * 0.14, (o.female ? 0.78 : 0.8) * 0.14, 0.978, 0.03, col);
 }
 
 // 上着の衿（V字の折り返し）
@@ -169,16 +197,19 @@ function figure(B, o) {
     B.lathe(f ? UPPER_F : UPPER_M, o.top, [sx, 1, sz]);                   // 上半身（服の色）
     for (const s of [-1, 1]) leg(B, s, o);
   }
+  // 首と頭。頭は楕円体（幅 0.154・高さ 0.22・奥行 0.19）、目は約 0.064 m 離す
   B.put(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 12, 1), o.skin, [0, 1.48, 0]);   // 首
-  B.ball([0, 1.59, 0], 0.11, o.skin, [0.7, 1, 0.86]);                                  // 頭（高さ約 0.22 m）
-  B.ball([0, 1.535, 0.05], 0.06, o.skin, [0.75, 0.55, 0.7]);                           // あご（顎の丸み）
-  B.ball([-0.035, 1.605, 0.088], 0.011, EYE);                                          // 目
-  B.ball([0.035, 1.605, 0.088], 0.011, EYE);
-  for (const s of [-1, 1]) B.ball([s * 0.035, 1.632, 0.092], 0.0075, o.hairCol, [2, 0.6, 0.7]); // 眉（細い楕円）
-  B.ball([0, 1.585, 0.098], 0.011, o.skin, [0.8, 1.6, 0.9]);                          // 鼻すじ（縦の楕円）
-  B.ball([0, 1.566, 0.104], 0.008, o.skin, [1, 0.9, 1]);                              // 鼻先
-  B.box([0.03, 0.006, 0.01], [0, 1.545, 0.096], shade(o.skin, 0.7));                  // 口
-  for (const s of [-1, 1]) B.ball([s * 0.08, 1.58, 0], 0.024, o.skin, [0.45, 1, 0.7]); // 耳（楕円体）
+  B.ball([0, 1.59, 0], 0.11, o.skin, [0.7, 1, 0.86], [18, 12]);                        // 頭
+  B.ball([0, 1.535, 0.05], 0.06, o.skin, [0.75, 0.55, 0.7], [10, 7]);                  // あご（顎の丸み）
+  // 顔。目は前面の頭の表面より少し出す。眉・鼻すじ・鼻先・小鼻・口の線
+  for (const s of [-1, 1]) B.ball([s * 0.032, 1.6, 0.085], 0.0085, EYE, [1.1, 0.85, 0.6], [6, 4]); // 目（小さい暗い球）
+  for (const s of [-1, 1]) B.ball([s * 0.032, 1.628, 0.088], 0.0075, o.hairCol, [2, 0.6, 0.7], [6, 4]); // 眉（細い楕円）
+  B.ball([0, 1.59, 0.093], 0.0125, o.skin, [0.75, 2.4, 0.9], [6, 5]);                  // 鼻すじ（目の間から下へ）
+  B.ball([0, 1.563, 0.101], 0.0105, o.skin, [1, 0.9, 1], [6, 5]);                      // 鼻先
+  for (const s of [-1, 1]) B.ball([s * 0.005, 1.556, 0.098], 0.0032, shade(o.skin, 0.6), null, [4, 3]); // 小鼻の影
+  B.box([0.032, 0.0045, 0.008], [0, 1.537, 0.093], 0x6b3a36);                         // 口の線
+  B.ball([0, 1.527, 0.088], 0.006, 0xa35f5a, [1.8, 0.55, 0.6], [6, 4]);                 // 下くちびるの丸み
+  for (const s of [-1, 1]) B.ball([s * 0.08, 1.58, 0], 0.024, o.skin, [0.45, 1, 0.7], [8, 6]); // 耳（楕円体）
   for (const s of [-1, 1]) arm(B, s, o);
   if (o.cap) {
     hatDome(B, 0.125, o.cap);
@@ -194,10 +225,11 @@ const OUTFITS = [
     make: R => {
       const top = pickR(R, [0x2f3e4e, 0x5b4a3a, 0x3d4a2e, 0x333333, 0x7a2e2e]);
       return { top, sleeveCol: top, sleeve: 'long', bottom: pickR(R, [0x2b4a73, 0x31527f, 0x3a4e66]), shoe: pickR(R, [0x2a1d14, 0x111111]), legs: 'pants',
-        extra: (B) => {
+        extra: (B, o) => {
           for (const s of [-1, 1]) B.box([0.03, 0.15, 0.012], [s * 0.02, 1.3, 0.11], 0xf2f2ee, rot(-s * 0.2)); // 中のシャツの V 字
           collar(B, 0xf2f2ee);
           lapels(B, shade(top, 0.8), 1.3);                                // 上着の衿
+          hemBand(B, o, shade(top, 0.7));                                 // 上着の裾の帯
           B.ball([0, 1.14, 0.118], 0.01, 0x1a1a1a);                       // ボタン
         } };
     },
@@ -253,6 +285,7 @@ const OUTFITS = [
       return { top: navy, sleeveCol: navy, sleeve: 'long', bottom: 0x2a2f4a, shoe: 0x111111, legs: female ? 'skin' : 'pants',
         extra: (B, o) => {
           collar(B, 0xf4f4f4);                                            // 白い襟
+          hemBand(B, o, shade(navy, 0.7));                                // 上着の裾の帯
           lapels(B, shade(navy, 0.8), 1.3);                               // ブレザーの衿
           B.box([0.035, 0.18, 0.02], [0, 1.3, 0.112], tie);               // 胸のリボン・ネクタイ
           B.ball([0, 1.15, 0.116], 0.009, 0xd8d0b8);                      // ボタン
@@ -266,8 +299,9 @@ const OUTFITS = [
       const over = pickR(R, [0x4d6b86, 0x6b6e3a, 0x505a63, 0x7a5a2d]);
       const capCol = R() < 0.4 ? pickR(R, [0x2a2a2a, 0x3b5b7a, 0xa8a27a]) : null;
       return { top: inner, sleeveCol: inner, sleeve: R() < 0.5 ? 'long' : 'short', bottom: over, shoe: 0x2a1d14, legs: 'pants', cap: capCol,
-        extra: (B) => {
+        extra: (B, o) => {
           B.box([0.24, 0.22, 0.03], [0, 1.2, 0.12], over);                // 胸当て
+          hemBand(B, o, shade(over, 0.75));                               // 作業服の裾の帯
           B.box([0.08, 0.07, 0.012], [0.06, 1.12, 0.137], shade(over, 0.8)); // ポケット
           B.box([0.04, 0.2, 0.03], [-0.09, 1.33, 0.1], over);             // 肩ひも
           B.box([0.04, 0.2, 0.03], [0.09, 1.33, 0.1], over);
