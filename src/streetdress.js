@@ -68,22 +68,62 @@ export function awningTex(colors) {
   });
 }
 
-// 地面の大きな濃淡（頂点色）：数十 m の周期でゆるく明暗が変わる（±8% ほど）。絵の繰り返しを崩す
-function toneFn() {
-  const p = [rnd(0, 6.3), rnd(0, 6.3), rnd(0, 6.3)];
-  return (x, z) => 1 + 0.05 * Math.sin(x * 0.09 + p[0]) * Math.cos(z * 0.07 + p[1]) + 0.035 * Math.sin((x + z) * 0.23 + p[2]);
+// 値ノイズ：格子の角に乱数を置き、間を滑らかにつなぐ（周期 period m、値は約 -0.6..0.6）。
+// 面の濃淡をまだら模様にするための低周波の関数（絵は使わず、頂点色だけで作る）
+function valueNoise(period) {
+  const N = 64, v = new Float32Array(N * N);
+  for (let i = 0; i < v.length; i++) v[i] = rnd(-1, 1);
+  const ox = rnd(0, N), oz = rnd(0, N);
+  const at = (a, b) => v[(((a % N) + N) % N) * N + (((b % N) + N) % N)];
+  return (x, z) => {
+    const u = x / period + ox, w = z / period + oz;
+    const i = Math.floor(u), j = Math.floor(w);
+    let fu = u - i, fw = w - j;
+    fu = fu * fu * (3 - 2 * fu); fw = fw * fw * (3 - 2 * fw);
+    const top = at(i, j) * (1 - fu) + at(i + 1, j) * fu;
+    const bot = at(i, j + 1) * (1 - fu) + at(i + 1, j + 1) * fu;
+    return top * (1 - fw) + bot * fw;
+  };
 }
 
-// 草地の面：4 m ごとに頂点を置き、その頂点に濃淡を入れる（平らな一色にしない）
-function groundPlane(world, x0, x1, z0, z1, y, map) {
-  const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0, Math.max(1, Math.round((x1 - x0) / 4)), Math.max(1, Math.round((z1 - z0) / 4)));
+// 地面の濃淡（頂点色）：大きなまだら（約 14 m）と細かいまだら（約 4.5 m）。草の色が一色に見えないように
+function toneFn() {
+  const big = valueNoise(14), small = valueNoise(4.5);
+  return (x, z) => 1 + 0.13 * big(x, z) + 0.06 * small(x, z);
+}
+
+// 草地の縁の土（乾いた土・砂利）の色。頂点色として草の絵に掛ける
+const SOIL = [0.8, 0.7, 0.56];
+const SOIL_W = 3.0;   // 舗装の縁から土に変わるまでの幅（m）
+
+// 舗装や砂利の矩形 [x0, x1, z0, z1] の外側での、土の割合（0..1）。縁は直線にせず少し揺らす
+function soilFactor(rects, wob, x, z) {
+  let f = 0;
+  for (const [x0, x1, z0, z1] of rects) {
+    const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
+    const d = Math.hypot(dx, dz) + 0.5 * wob(x, z);
+    const s = Math.min(1, Math.max(0, d / SOIL_W));
+    f = Math.max(f, 1 - s * s * (3 - 2 * s));
+  }
+  return f;
+}
+
+// 草地の面：2 m ごとに頂点を置き、その頂点に濃淡を入れる（平らな一色にしない）。
+// soilRects の舗装・砂利の縁では、頂点色を土の色へ少しずつ寄せる（硬い線にしない）
+function groundPlane(world, x0, x1, z0, z1, y, map, soilRects = []) {
+  const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0, Math.max(1, Math.round((x1 - x0) / 2)), Math.max(1, Math.round((z1 - z0) / 2)));
   const pos = geo.attributes.position;
   const col = new Float32Array(pos.count * 3);
   const tone = toneFn();
+  const wob = valueNoise(3);
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   for (let i = 0; i < pos.count; i++) {
-    const t = tone(cx + pos.getX(i), cz - pos.getY(i));   // 寝かせた面：ローカル y は世界の -z
-    col[i * 3] = t; col[i * 3 + 1] = t; col[i * 3 + 2] = t;
+    const wx = cx + pos.getX(i), wz = cz - pos.getY(i);   // 寝かせた面：ローカル y は世界の -z
+    const t = tone(wx, wz);
+    const f = soilRects.length ? soilFactor(soilRects, wob, wx, wz) * 0.85 : 0;
+    col[i * 3] = t * (1 - f + f * SOIL[0]);
+    col[i * 3 + 1] = t * (1 - f + f * SOIL[1]);
+    col[i * 3 + 2] = t * (1 - f + f * SOIL[2]);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 1 }));
@@ -242,11 +282,17 @@ export function dressStreet(world) {
   // その隙間から草の面が見えて、店の前の緑の筋になるため（草は z -5.0 より外だけ）
   const apron = new THREE.MeshStandardMaterial({ map: fileTex(walkUrl, [31, 0.125], [Math.random(), 0]), roughness: 0.95 });
   flatPlane(world, -62, 62, -5.0, -4.5, 0.03, apron);
-  groundPlane(world, -200, 200, -200, -5.0, -0.02, grassRep(-200, 200, -200, -5.0));   // 北の外（店の裏）
-  groundPlane(world, -200, -62, -4.5, 200, -0.02, grassRep(-200, -62, -4.5, 200));      // 西の外
+  // 草地の縁は、舗装（街の道・歩道・縁石、駐車場の床）と砂利の帯の手前で土の色へ寄せる（soilFactor）
+  const GRAVEL_EDGE = [-66, -62.2, -14, 9];
+  const PAVED = [-62, 62, -5, 9];
+  const LOT_FLOOR = [-62, -40, -14, -5];
+  groundPlane(world, -200, 200, -200, -5.0, -0.02, grassRep(-200, 200, -200, -5.0),
+    [PAVED, GRAVEL_EDGE, LOT_FLOOR]);   // 北の外（店の裏）
+  groundPlane(world, -200, -62, -4.5, 200, -0.02, grassRep(-200, -62, -4.5, 200),
+    [PAVED, GRAVEL_EDGE]);              // 西の外
   // 西の縁（駐車場の外側）：白っぽい砂利の帯（縁石の外、幅 3.8 m）
   const gravelEdge = new THREE.MeshStandardMaterial({ map: fileTex(yardGravelUrl, [3.8, 23]), roughness: 1 });
-  flatPlane(world, -66, -62.2, -14, 9, -0.01, gravelEdge);
+  flatPlane(world, GRAVEL_EDGE[0], GRAVEL_EDGE[1], GRAVEL_EDGE[2], GRAVEL_EDGE[3], -0.01, gravelEdge);
   block(world, -62.2, -62, 0, 0.12, -14, 9, curbMaterial());            // 西の縁石（駐車場の西側も含む）
   block(world, -40, 8, 0, 0.12, -4.7, -4.5, curbMaterial());            // 北の縁石（店の裏の線）
 
