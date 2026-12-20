@@ -100,7 +100,7 @@ function hangingSignTex() {
       g.stroke();
     }
     g.strokeStyle = '#2b1a0c'; g.lineWidth = 10; g.strokeRect(6, 6, w - 12, h - 12);
-    g.fillStyle = '#f0dca0'; g.font = 'bold 82px "Noto Sans JP", "Hiragino Sans", serif';
+    g.fillStyle = '#f0dca0'; g.font = 'bold 106px "Noto Sans JP", "Hiragino Sans", serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.shadowColor = 'rgba(0,0,0,0.6)'; g.shadowBlur = 4; g.shadowOffsetY = 3;
     g.fillText('一膳食堂', w / 2, h / 2 + 4);
@@ -277,8 +277,8 @@ export function buildShopExterior(world) {
 
   // 格子の上の漆喰の帯（左の窓の上は濃い赤茶の塗り帯、右の窓の上は額縁の札）。文字はなし
   box(s, -5.4, -1.6, 2.36, 2.5, -4.0, -3.95, new THREE.MeshStandardMaterial({ color: 0x5a2c20, roughness: 0.8 }), false);
-  box(s, 3.66, 5.34, 2.34, 2.78, -3.99, -3.94, frameMat, false);           // 額縁
-  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.36),           // 額の中の札（文字つき）
+  box(s, 3.4, 5.6, 2.28, 2.84, -3.99, -3.94, frameMat, false);            // 額縁（札の 1.3 倍に合わせて広げる）
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.976, 0.468),         // 額の中の札（文字つき。1.3 倍）
     new THREE.MeshStandardMaterial({ map: plaqueTex(), roughness: 0.9 }));
   plaque.position.set(4.5, 2.56, -3.915);
   s.add(plaque);
@@ -295,7 +295,7 @@ export function buildShopExterior(world) {
 
   // 木の看板（一膳食堂）。梁から鉤で吊る。板の厚みは薄く
   const signMap = hangingSignTex();
-  const hangSign = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.48), new THREE.MeshStandardMaterial({
+  const hangSign = new THREE.Mesh(new THREE.PlaneGeometry(3.64, 0.624), new THREE.MeshStandardMaterial({
     map: signMap, emissiveMap: signMap, emissive: 0xffcf70, emissiveIntensity: 0.12, roughness: 0.6,
   }));
   hangSign.position.set(0, 2.62, -3.885);
@@ -316,14 +316,15 @@ export function buildShopExterior(world) {
   }
 
   // 暖簾（入口の上から下がる。二つに割れた赤い布）
-  const norenW = 0.9, norenH = 0.79, norenY = 1.725;
-  for (const [cx, ch] of [[-0.5, '食'], [0.5, '堂']]) {
+  // 1.3 倍。上端は竿の位置（2.12）に合わせ、下へ伸ばす
+  const norenW = 1.17, norenH = 1.027, norenY = 2.12 - norenH / 2;
+  for (const [cx, ch] of [[-0.585, '食'], [0.585, '堂']]) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(norenW, norenH),
       new THREE.MeshStandardMaterial({ map: norenTex(ch), roughness: 0.95, side: THREE.DoubleSide }));
     m.position.set(cx, norenY, -3.86);
     s.add(m);
   }
-  box(s, -1.0, 1.0, 2.1, 2.14, -3.88, -3.84, woodMat, false);   // 暖簾の竿
+  box(s, -1.17, 1.17, 2.1, 2.14, -3.88, -3.84, woodMat, false);   // 暖簾の竿（暖簾の幅に合わせて伸ばす）
 
   // ガラス戸（2枚）と戸の枠。ガラスは見た目だけで、入口は歩ける
   const glassL = new THREE.Mesh(new THREE.BoxGeometry(0.96, 2.1, 0.03), glassMat);
