@@ -25,6 +25,8 @@ function mulberry32(seed) {
 }
 const pickR = (R, arr) => arr[Math.floor(R() * arr.length)];
 const shade = (c, k) => new THREE.Color(c).multiplyScalar(k).getHex();
+// 下あご・首・手の肌色。顔の上側より赤みを強め、少し濃くして、肌を一色に見せない
+const warmSkin = c => { const k = new THREE.Color(c); k.r *= 0.97; k.g *= 0.88; k.b *= 0.84; return k.getHex(); };
 const rot = (z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, z));
 
 const matCache = new Map();
@@ -129,35 +131,38 @@ function hair(B, style, color) {
   }
 }
 
-// 手。手のひら（扁平）、指は4本をまとめて並べたカプセル、親指は斜めに出す。s は左右（±1）、W は手首
+// 手。手のひら（扁平）、指は4本をまとめて並べたカプセル、親指は斜めに出す。s は左右（±1）、W は手首。
+// 手は手首（W）を支点に、前腕の向きの半分ほど前へ倒す（力を抜いた手）
+const HAND_TILT = 0.16;
 function hand(B, s, W, skin) {
-  const palmY = W[1] - 0.05;
-  B.ball([W[0], palmY, 0], 0.04, skin, [0.45, 1.25, 1], [10, 7]);                // 手のひら（幅 0.08・長さ 0.1・厚さ 0.036）
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -HAND_TILT);
+  const at = p => new THREE.Vector3(...p).applyQuaternion(q).add(new THREE.Vector3(...W)).toArray();
+  // 手のひら（幅 0.08・長さ 0.1・厚さ 0.036）
+  B.put(new THREE.SphereGeometry(0.04, 10, 7), skin, at([0, -0.05, 0]), q, [0.45, 1.25, 1]);
   // 指（親指側の人差し指が +z。長さは 人差し指・中指・薬指・小指）。指どうしは 0.002 m ほど離し、
   // 付け根は手のひらの下端より 0.005 m 上（手のひらの中）に入れて、手のひらと指の境目をなくす
   const fingers = [[0.0285, 0.05], [0.0095, 0.056], [-0.0095, 0.05], [-0.0285, 0.04]];
   const FR = 0.0085;
   for (const [z, L] of fingers) {
-    const top = W[1] - 0.095;
-    B.capsule([W[0] - s * 0.002, top - (L / 2 + FR), z], FR, L, skin);
+    B.put(new THREE.CapsuleGeometry(FR, L, 3, 6), skin, at([-s * 0.002, -0.095 - (L / 2 + FR), z]), q);
   }
   // 親指（手のひらの前側から、下へ斜めに出る）
   const dir = new THREE.Vector3(-s * 0.2, -0.75, 0.6).normalize();
-  const tc = [W[0] - s * 0.012, W[1] - 0.075, 0.042];
-  B.put(new THREE.CapsuleGeometry(0.011, 0.028, 3, 6), skin, tc, new THREE.Quaternion().setFromUnitVectors(Y, dir));
+  B.put(new THREE.CapsuleGeometry(0.011, 0.028, 3, 6), skin, at([-s * 0.012, -0.075, 0.042]),
+    q.clone().multiply(new THREE.Quaternion().setFromUnitVectors(Y, dir)));
 }
 
 // 肩幅（o.sw）で腕の付け根と手を横へ動かす
 function arm(B, s, o) {
   const x = v => s * v * o.sw;
-  const S = [x(0.19), 1.37, 0], E = [x(0.21), 1.11, 0], W = [x(0.225), 0.85, 0];
+  const S = [x(0.19), 1.37, 0], E = [x(0.21), 1.11, 0.02], W = [x(0.215), 0.875, 0.08]; // 肘は約 15〜19 度曲がる（前腕は前へ）
   const upper = o.sleeve === 'none' ? o.skin : o.sleeveCol;   // 上腕
   const lower = o.sleeve === 'long' ? o.sleeveCol : o.skin;   // 前腕
   B.ball(S, 0.062, upper, null, [12, 8]);                  // 肩の丸み
   B.taper(S, E, 0.056, 0.042, upper);                      // 上腕（肘へ細まり、両端が丸い）
   B.taper(E, W, 0.042, 0.03, lower);                       // 前腕（手首へ細まる。肘の丸みを兼ねる）
   if (o.sleeve === 'long') B.ring(0.034, 0.034, W[1] + 0.004, 0.024, shade(o.sleeveCol, 0.8)); // 袖口の帯
-  hand(B, s, W, o.skin);
+  hand(B, s, W, o.warm);
 }
 
 // 腰幅（o.hw）で脚の付け根と足を横へ動かす
@@ -204,10 +209,10 @@ function figure(B, o) {
     for (const s of [-1, 1]) leg(B, s, o);
   }
   // 首と頭。頭は楕円体（幅 0.154・高さ 0.22・奥行 0.19）、目は約 0.064 m 離す
-  B.put(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 12, 1), o.skin, [0, 1.48, 0]);   // 首
-  B.ball([0, 1.59, 0], 0.11, o.skin, [0.7, 1, 0.86], [18, 12]);                        // 頭
-  B.ball([0, 1.535, 0.05], 0.06, o.skin, [0.75, 0.55, 0.7], [10, 7]);                  // あご（顎の丸み）
-  for (const s of [-1, 1]) B.ball([s * 0.046, 1.545, 0], 0.03, o.skin, [0.85, 1, 0.85], [8, 6]); // あごの両脇（エラ。顎を少し広く）
+  B.put(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 12, 1), o.warm, [0, 1.48, 0]);   // 首（下の肌の色）
+  B.ball([0, 1.595, -0.004], 0.11, o.skin, [0.72, 0.99, 0.88], [16, 11]);              // 頭蓋（丸い頭頂と後頭部）
+  B.ball([0, 1.556, 0.012], 0.09, o.warm, [0.94, 0.62, 0.9], [12, 8]);                 // 下あご（横に張った四角い顎。下の肌の色）
+  for (const s of [-1, 1]) B.ball([s * 0.058, 1.585, 0.02], 0.036, o.skin, [0.8, 1, 0.85], [8, 6]); // 頬（顔の横の丸み）
   // 顔。目は前面の頭の表面より少し出す。眉の下の骨の出っ張り・眉・鼻すじ・鼻先・小鼻・口の線
   B.ball([0, 1.618, 0.08], 0.017, o.skin, [2.6, 0.45, 0.6], [10, 6]);                  // 眉の骨（額の下の横の出っ張り）
   for (const s of [-1, 1]) {
@@ -329,11 +334,14 @@ export function createPerson() {
   const female = R() < 0.5;
   const outfit = OUTFITS[Math.floor(R() * OUTFITS.length)].make(R, female);
   const hairStyle = female ? pickR(R, ['bob', 'long', 'bun', 'short']) : pickR(R, ['short', 'buzz', 'bald', 'short']);
+  const skin = pickR(R, SKIN);                       // 乱数の順は HEAD と同じ（髪型、肌、髪の色）
+  const hairCol = pickR(R, HAIR);
   const o = {
     female,
-    skin: pickR(R, SKIN),
+    skin,
+    warm: warmSkin(skin),
     hair: hairStyle,
-    hairCol: pickR(R, HAIR),
+    hairCol,
     cap: null,
     robe: false,
     ...outfit,
