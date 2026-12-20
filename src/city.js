@@ -48,6 +48,57 @@ function addUtilityPoles(world, z, xs) {
   }
 }
 
+// 電線を張る電柱の列（南の歩道の外側）。柱と当たり判定は addUtilityPoles と同じ（柱の位置は変えない）。
+// 腕木は道と直角（z 方向）に渡し、がいし（3本）から電線を吊る。電線は隣の柱どうしを結び、中央で約 0.3 m たるむ。
+// 電線の高さは 6.7 m 以上（柱の頂部 8 m、腕木 7.2 m、電線の端 7.05 m、中央のたるみ後 6.75 m）。当たり判定は付けない。
+function addDistributionLine(world, z, xs) {
+  const wood = new THREE.MeshStandardMaterial({ color: 0x5a4636, roughness: 1 });
+  const ceramic = new THREE.MeshStandardMaterial({ color: 0xd9d4c7, roughness: 0.4 });
+  const wire = new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.7 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x4a4f57, metalness: 0.5, roughness: 0.6 });
+  const WIRE_Y = 7.05, ARM_Y = 7.2, SAG = 0.3, WIRE_DZ = [-0.6, 0, 0.6];
+
+  for (const x of xs) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 8, 8), wood);
+    pole.position.set(x, 4, z);
+    pole.castShadow = true;
+    // 腕木（道と直角。z 方向に 1.6 m）
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.6), wood);
+    arm.position.set(x, ARM_Y, z);
+    arm.castShadow = true;
+    // がいし（3本分）
+    world.scene.add(pole, arm);
+    for (const dz of WIRE_DZ) {
+      const ins = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.14, 8), ceramic);
+      ins.position.set(x, (WIRE_Y + ARM_Y) / 2, z + dz);
+      ins.castShadow = true;
+      world.scene.add(ins);
+    }
+    world.colliders.push({ minX: x - 0.2, maxX: x + 0.2, minZ: z - 0.2, maxZ: z + 0.2 });
+  }
+
+  // 柱の 1 本（中央の x 0）に変圧器の箱。柱の南側に付け、高さは約 5.4〜6.2 m（頭より上）
+  const tx = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.4), metal);
+  tx.position.set(0, 5.8, z + 0.3);
+  tx.castShadow = true;
+  world.scene.add(tx);
+
+  // 電線（隣の柱どうし。各相 3 本、中央で SAG だけ下がる放物線＝懸垂線の近似）
+  for (let i = 0; i < xs.length - 1; i++) {
+    const x0 = xs[i], x1 = xs[i + 1];
+    for (const dz of WIRE_DZ) {
+      const pts = [];
+      for (let k = 0; k <= 12; k++) {
+        const t = k / 12;
+        pts.push(new THREE.Vector3(x0 + (x1 - x0) * t, WIRE_Y - 4 * SAG * t * (1 - t), z + dz));
+      }
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.018, 4, false), wire);
+      world.scene.add(tube);
+    }
+  }
+}
+
 // 駐車（車体の長い方向は x 軸＝道と平行。車の前後は道に沿う）
 // makeCar の車体は長さ 4.2（z 方向）、幅 2.0。y 回転 90° で長さが x 方向になる。
 // 当たり判定は道の方向に 4.2、幅 2.0 の箱。
@@ -186,7 +237,7 @@ export function buildCity(world) {
   addUtilityPoles(world, -3.6, [-50, -30, -10, 10, 30, 50]);
   // 南の歩道の通路（z 6.0..9.0、x -30..-14）をふさぐので、x -20 の電柱は置かない。
   // 歩道の外（南は建物の壁 z 9.0、北は縁石・側溝）へ動かすと、電線（配列どうしを z 一定で結ぶ）が柱から離れるため外した。
-  addUtilityPoles(world, 7.4, [-40, 0, 20, 40]);
+  addDistributionLine(world, 7.4, [-40, 0, 20, 40]);
 
   // 自販機：南の歩道の外側の縁（z 9.0）に背を付ける。奥行き 0.8 なので z 8.2〜9.0。
   // 縁石側の点字ブロック（z 6.05〜6.35）から 1.85 m 空くので、歩く幅は 1.2 m 以上残る。
