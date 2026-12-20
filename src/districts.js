@@ -95,29 +95,103 @@ function buildSupermarket(world) {
 }
 
 // 農産物直売所：木造の小屋、野菜の箱、のぼり
-function buildFarmStand(world) {
-  const x0 = 252, z0 = 2;
-  const wood = new THREE.MeshStandardMaterial({ color: 0x9a6b3f, roughness: 0.95 });
-  const roof = new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 0.9 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(12, 3, 8), wood);
-  body.position.set(x0 + 6, 1.5, z0 + 4); body.castShadow = true; body.receiveShadow = true;
-  const top = new THREE.Mesh(new THREE.BoxGeometry(13.4, 0.3, 9.4), roof);
-  top.position.set(x0 + 6, 3.15, z0 + 4); top.castShadow = true;
-  world.scene.add(body, top);
-  world.colliders.push({ minX: x0, maxX: x0 + 12, minZ: z0, maxZ: z0 + 8 });
-  // 看板（直売所）
-  const sign = storeFrontTexture({ w: 12, h: 3, bg: 0x2e7d32, text: '農産物直売所', sub: '地元の野菜' });
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.6), new THREE.MeshStandardMaterial({ map: sign }));
-  board.position.set(x0 + 6, 2.4, z0 - 0.05); board.rotation.y = Math.PI;
-  world.scene.add(board);
-  // 野菜の箱（台の上）
-  const crateColors = [0xe04a3a, 0x4f8f3a, 0xf28a2e, 0xeedcae, 0x7a1f3d];
-  for (let i = 0; i < 5; i++) {
-    const crate = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 0.9), new THREE.MeshStandardMaterial({ color: crateColors[i], roughness: 0.7 }));
-    crate.position.set(x0 + 1.5 + i * 2.2, 1.2, z0 - 1.2);
-    crate.castShadow = true;
-    world.scene.add(crate);
+// 頂点の色で下を暗く、上を明るくした形（新しい画像は使わない）
+function vertexShaded(geo, top, bottom) {
+  geo.computeBoundingBox();
+  const { min, max } = geo.boundingBox;
+  const pos = geo.attributes.position;
+  const cTop = new THREE.Color(top), cBot = new THREE.Color(bottom), c = new THREE.Color();
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = (pos.getY(i) - min.y) / ((max.y - min.y) || 1);
+    c.copy(cBot).lerp(cTop, t);
+    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
   }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+// 農産物直売所：木造の小屋（切妻屋根）、前の庇、看板、台の上の野菜の箱
+// 足の跡（x 252..264, z 2..10）と当たり判定の箱は変えない。店の前は開けたままにする。
+function buildFarmStand(world) {
+  const x0 = 252, z0 = 2, W = 12, D = 8, H = 3;
+  const cx = x0 + W / 2, cz = z0 + D / 2;
+  const add = (geo, mat, x, y, z) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+    world.scene.add(m);
+    return m;
+  };
+  const wood = new THREE.MeshStandardMaterial({ color: 0x9a6b3f, roughness: 0.95 });
+  const woodDark = new THREE.MeshStandardMaterial({ color: 0x5e3f22, roughness: 0.95 });
+  const seam = new THREE.MeshStandardMaterial({ color: 0x7a5230, roughness: 1 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x4e4036, roughness: 0.9 });
+  const gableMat = new THREE.MeshStandardMaterial({ color: 0x8a5d36, roughness: 0.95, side: THREE.DoubleSide });
+  const vtx = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
+
+  // 壁（当たり判定と同じ箱）
+  add(new THREE.BoxGeometry(W, H, D), wood, cx, H / 2, cz);
+  world.colliders.push({ minX: x0, maxX: x0 + W, minZ: z0, maxZ: z0 + D });
+  // 板の筋（正面と両側）
+  for (let x = x0 + 1; x < x0 + W; x++) add(new THREE.BoxGeometry(0.05, H - 0.4, 0.04), seam, x, H / 2, z0 - 0.02);
+  for (let z = z0 + 1; z < z0 + D; z++) for (const x of [x0 - 0.02, x0 + W + 0.02]) add(new THREE.BoxGeometry(0.04, H - 0.4, 0.05), seam, x, H / 2, z);
+  // 木の骨組み：四隅の柱と、上の梁
+  for (const x of [x0, x0 + W]) for (const z of [z0, z0 + D]) add(new THREE.BoxGeometry(0.3, H, 0.3), woodDark, x, H / 2, z);
+  add(new THREE.BoxGeometry(W + 0.3, 0.3, 0.3), woodDark, cx, H - 0.15, z0);
+  add(new THREE.BoxGeometry(W + 0.3, 0.3, 0.3), woodDark, cx, H - 0.15, z0 + D);
+  add(new THREE.BoxGeometry(0.3, 0.3, D + 0.3), woodDark, x0, H - 0.15, cz);
+  add(new THREE.BoxGeometry(0.3, 0.3, D + 0.3), woodDark, x0 + W, H - 0.15, cz);
+
+  // 切妻屋根（棟は x 方向、軒の出し 0.6、棟の高さ 2）
+  const halfRun = D / 2 + 0.6, rise = 2;
+  const slope = Math.atan2(rise, halfRun), slopeLen = Math.hypot(halfRun, rise);
+  for (const s of [1, -1]) {
+    add(new THREE.BoxGeometry(W + 0.8, 0.18, slopeLen), roofMat, cx, H + rise / 2 + 0.12, cz + s * halfRun / 2).rotation.x = s * slope;
+  }
+  // 妻側の三角の壁
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-D / 2, 0); gableShape.lineTo(D / 2, 0); gableShape.lineTo(0, rise); gableShape.closePath();
+  const gableGeo = new THREE.ShapeGeometry(gableShape);
+  gableGeo.rotateY(Math.PI / 2);
+  add(gableGeo, gableMat, x0 - 0.03, H, cz);
+  add(gableGeo, gableMat, x0 + W + 0.03, H, cz);
+
+  // 前の庇（壁から手前に出る）と、庇を支える柱
+  add(new THREE.BoxGeometry(W + 0.6, 0.12, 2.2), roofMat, cx, 2.92, 0.9);
+  for (const x of [x0 + 0.35, x0 + W - 0.35]) add(new THREE.BoxGeometry(0.18, 2.86, 0.18), woodDark, x, 1.43, -0.2);
+
+  // 看板：木の枠と、既存の看板の絵（庇の下、柱の間）
+  const signTex = storeFrontTexture({ w: 12, h: 3, bg: 0x2e7d32, text: '農産物直売所', sub: '地元の野菜' });
+  add(new THREE.BoxGeometry(5.9, 1.2, 0.08), woodDark, cx, 2.25, -0.22);
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 1.0), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6 }));
+  board.position.set(cx, 2.25, -0.27); board.rotation.y = Math.PI;
+  world.scene.add(board);
+
+  // 前の台（棚板、脚、下の板）
+  add(new THREE.BoxGeometry(W - 0.6, 0.1, 1.3), wood, cx, 0.9, 1.25);
+  add(new THREE.BoxGeometry(W - 0.6, 0.06, 1.3), woodDark, cx, 0.32, 1.25);
+  for (const x of [x0 + 0.5, x0 + W - 0.5]) for (const z of [0.7, 1.8]) add(new THREE.BoxGeometry(0.12, 0.85, 0.12), woodDark, x, 0.425, z);
+
+  // 野菜の箱（頂点の色の箱）と、箱の上の野菜（頂点の色の球）
+  const crateGeo = vertexShaded(new THREE.BoxGeometry(1.6, 0.4, 0.9), 0xdcb27a, 0x8f5f32);
+  const produce = [
+    { top: 0xff6b57, bottom: 0xb3261e, r: 0.2, sy: 1, pts: [[-0.4, -0.2], [0.4, -0.2], [-0.4, 0.2], [0.4, 0.2]] },   // トマト
+    { top: 0xa6d98a, bottom: 0x3f7d2a, r: 0.24, sy: 1, pts: [[-0.4, 0], [0, 0], [0.4, 0]] },                        // キャベツ
+    { top: 0xffb347, bottom: 0xc85a12, r: 0.24, sy: 0.8, pts: [[-0.4, 0.1], [0.4, 0.1], [0, -0.2]] },               // かぼちゃ
+    { top: 0x8e5ba8, bottom: 0x3d1b4f, r: 0.17, sy: 1.6, pts: [[-0.4, -0.15], [0, -0.15], [0.4, -0.15], [-0.2, 0.2], [0.2, 0.2]] }, // なす
+    { top: 0xffe066, bottom: 0xc9a014, r: 0.18, sy: 1, pts: [[-0.36, 0], [-0.12, 0.1], [0.12, -0.1], [0.36, 0]] },   // とうもろこし
+  ];
+  for (let i = 0; i < 5; i++) {
+    const crateX = x0 + 1.4 + i * 2.1;
+    add(crateGeo, vtx, crateX, 1.15, 1.25);
+    const p = produce[i];
+    const sGeo = vertexShaded(new THREE.SphereGeometry(p.r, 12, 8), p.top, p.bottom);
+    for (const [dx, dz] of p.pts) {
+      const m = add(sGeo, vtx, crateX + dx, 1.35 + p.r * p.sy * 0.8, 1.25 + dz);
+      m.scale.y = p.sy;
+    }
+  }
+
   // のぼり
   const pennant = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.6, 0.5), new THREE.MeshStandardMaterial({ color: 0xf1c40f }));
   pennant.position.set(x0 - 1, 1.3, z0 + 3); world.scene.add(pennant);
