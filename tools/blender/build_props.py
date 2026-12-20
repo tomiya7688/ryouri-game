@@ -4,7 +4,7 @@
 座標はゲームと同じ（x 横、y 高さ、z 奥行き）。Blender では Y = -z、Z = y に置く。
 """
 import bpy, bmesh, json, math, os, random, sys
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 OUT = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else '.'
 random.seed(7)
@@ -72,10 +72,9 @@ def lumpy_sphere(center, radius, material):
     return obj
 
 
-TREE_LEAF_DARK = [mat(f'tl_dark_{i}', c, 0.85) for i, c in enumerate(
-    [(0.14, 0.33, 0.16), (0.18, 0.40, 0.18), (0.22, 0.42, 0.20), (0.11, 0.27, 0.14)])]
-TREE_LEAF_YG = [mat(f'tl_yg_{i}', c, 0.85) for i, c in enumerate(
-    [(0.55, 0.70, 0.25), (0.62, 0.72, 0.30), (0.48, 0.64, 0.22)])]
+# 葉の色（濃い緑 → 黄緑の 5 段）。1 本の木には 3 段を選んで使い、単色に見せない
+TREE_TONES = [mat(f'tree_tone_{i}', c, 0.85) for i, c in enumerate(
+    [(0.12, 0.30, 0.14), (0.19, 0.41, 0.18), (0.28, 0.51, 0.21), (0.42, 0.61, 0.25), (0.54, 0.67, 0.28)])]
 GRATE_IRON = mat('tree_grate', (0.22, 0.23, 0.25), 0.5)
 
 
@@ -117,22 +116,39 @@ def tube(path, radii, sides, material, noise=0.0):
     return obj
 
 
-def leaf_cluster(center, radius, material):
-    """葉の塊 1 個。球を基にして頂点を大きくゆがめ、縦横の比も変える（球に見えないように）。下側は平たくして低く垂れすぎないようにする。"""
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1.0, location=bl(*center))
+def canopy_blob(center, radius, material, subdiv=3):
+    """葉の塊 1 個。球を基に、ゆるやかなこぶ（低い周波数の凹凹）と細かい揺らぎを入れ、横に長く平たくする。
+    下側は押しつぶして、塊が垂れすぎないようにする。"""
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdiv, radius=1.0, location=bl(*center))
     obj = bpy.context.active_object
-    sx, sy, sz = random.uniform(0.85, 1.3), random.uniform(0.6, 0.85), random.uniform(0.85, 1.3)
+    sx, sy, sz = random.uniform(0.9, 1.3), random.uniform(0.55, 0.75), random.uniform(0.9, 1.3)
+    # こぶの位置と大きさを塊ごとに変える（同じ形の塊が並ばないように）
+    lobes = [(Vector((random.uniform(-1, 1), random.uniform(-0.5, 0.5), random.uniform(-1, 1))).normalized(),
+              random.uniform(0.1, 0.26)) for _ in range(4)]
     bm = bmesh.new(); bm.from_mesh(obj.data)
     for v in bm.verts:
-        f = random.uniform(0.72, 1.18)                  # 表面のこぶ
-        jit = Vector((random.uniform(-0.18, 0.18), random.uniform(-0.12, 0.12), random.uniform(-0.18, 0.18)))
-        p = Vector((v.co.x * sx, v.co.y * sy, v.co.z * sz)) * f + jit
+        n = v.co.normalized()
+        bump = max(amp * max(0.0, n.dot(d)) ** 2 for d, amp in lobes)   # こぶ：向きが近い頂点ほど外へ出る（足し合わせると棘になるので最大値）
+        f = 1.0 + bump + random.uniform(-0.1, 0.1)                   # 葉の縁の細かい揺らぎ（ぎざぎざに見せる）
+        p = Vector((v.co.x * sx, v.co.y * sy, v.co.z * sz)) * f
         if p.y < 0:
-            p.y *= 0.7
+            p.y *= 0.6
         v.co = p * radius
     bm.to_mesh(obj.data); bm.free()
     obj.data.materials.append(material)
     shade_smooth(obj)
+    return obj
+
+
+def join_objects(objs, name):
+    """同じ木の葉の塊を 1 つのメッシュにまとめる（描画の回数を減らす）。"""
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    obj = bpy.context.active_object
+    obj.name = name
     return obj
 
 
@@ -151,32 +167,47 @@ def tree_grate(x, z):
 def tree(x, z):
     """街路樹（ケヤキ風）：根元が太く上で細い幹、幹から広がる 5 本の枝、枝の先の葉の塊（大小・濃淡を混ぜる）、
     葉の奥の影、根元の鉄の蓋。木の高さは約 5 m、樹冠の下端は歩道から 2.5 m 以上。"""
+    # 幹：根元が太く、上へ向かって細くなる。少し曲げて自然な揺らぎを出す
     tube([(x, 0.0, z), (x + 0.01, 0.9, z), (x - 0.02, 1.9, z + 0.01), (x + 0.03, 2.7, z), (x + 0.05, 3.1, z - 0.02)],
-         [0.3, 0.2, 0.15, 0.11, 0.08], 12, BARK, noise=0.07)
+         [0.3, 0.2, 0.15, 0.11, 0.08], 14, BARK, noise=0.07)
     tree_grate(x, z)
-    dominant = TREE_LEAF_YG if random.random() < 0.35 else TREE_LEAF_DARK
-    pool = dominant if random.random() < 0.6 else TREE_LEAF_DARK + TREE_LEAF_YG
+    tones = random.sample(TREE_TONES, 3)    # この木の葉の 3 段（濃い・中・黄緑）
+    parts = []
+    # 枝：幹の上部から 5 本、太さを残して見えるようにする
     tips, mids = [], []
     for k in range(5):
         a = (k / 5) * 2 * math.pi + random.uniform(-0.35, 0.35)
-        reach = random.uniform(0.7, 1.15)
-        base_y = random.uniform(2.1, 2.7)
-        tip_y = random.uniform(3.6, 3.95)
+        reach = random.uniform(0.8, 1.2)
+        base_y = random.uniform(2.4, 2.8)
+        tip_y = random.uniform(3.4, 3.8)
         hx, hz = math.cos(a) * reach, math.sin(a) * reach * 0.8
-        mid = (x + hx * 0.5, (base_y + tip_y) / 2 + 0.1, z + hz * 0.5)
+        mid = (x + hx * 0.5, (base_y + tip_y) / 2 + 0.08, z + hz * 0.5)
         tip = (x + hx, tip_y, z + hz)
-        tube([(x, base_y, z), mid, tip], [0.1, 0.06, 0.03], 6, BARK, noise=0.1)
+        tube([(x, base_y, z), mid, tip], [0.09, 0.05, 0.025], 8, BARK, noise=0.1)
         tips.append(tip)
         mids.append(mid)
-    for tip in tips:                        # 枝の先に葉の塊：大きいものと小さいものを付ける
-        big = (tip[0], tip[1] + 0.1, tip[2])
-        leaf_cluster(big, random.uniform(0.5, 0.75), random.choice(pool))
-        small = (tip[0] + random.uniform(-0.3, 0.3), tip[1] + random.uniform(-0.05, 0.2), tip[2] + random.uniform(-0.3, 0.3))
-        leaf_cluster(small, random.uniform(0.25, 0.4), random.choice(pool))
-    for mid in mids:                        # 枝の途中にも中くらいの葉の塊（樹冠を厚くする）
-        leaf_cluster((mid[0], mid[1] + 0.2, mid[2]), random.uniform(0.35, 0.5), random.choice(pool))
+    # 葉の塊：枝の先（大小）、枝の途中、樹冠の楕円の中（ばらつかせて厚みを出す）
+    for tip in tips:
+        parts.append(canopy_blob((tip[0], tip[1] + 0.1, tip[2]), random.uniform(0.38, 0.55), random.choice(tones)))
+        for _ in range(2):
+            off = (random.uniform(-0.3, 0.3), random.uniform(-0.05, 0.2), random.uniform(-0.3, 0.3))
+            parts.append(canopy_blob((tip[0] + off[0], tip[1] + off[1], tip[2] + off[2]), random.uniform(0.2, 0.34), random.choice(tones)))
+    for mid in mids:
+        parts.append(canopy_blob((mid[0], mid[1] + 0.3, mid[2]), random.uniform(0.3, 0.42), random.choice(tones)))
+    cx, cy, cz = x, 3.3, z                  # 樹冠の楕円（横 1.2 m、高さ 0.8 m）の中を埋める
+    for _ in range(30):
+        while True:
+            p = Vector((random.uniform(-1, 1), random.uniform(-1, 1), random.uniform(-1, 1)))
+            if p.length <= 1:
+                break
+        px, py, pz = cx + p.x * 1.2, cy + p.y * 0.8, cz + p.z * 1.1
+        if py < 3.16:                       # 樹冠の下端は歩道から 2.5 m 以上（塊の下端が 2.5 m を割らないように）
+            py = 3.16
+        parts.append(canopy_blob((px, py, pz), random.uniform(0.2, 0.4), random.choice(tones), subdiv=2))   # 内側は粗くて十分
     for _ in range(3):                      # 葉のすき間から見える暗い影（樹冠の内側）
-        lumpy_sphere((x + random.uniform(-0.4, 0.4), 3.45, z + random.uniform(-0.4, 0.4)), random.uniform(0.3, 0.4), LEAF_SHADOW)
+        parts.append(canopy_blob((x + random.uniform(-0.4, 0.4), 3.2, z + random.uniform(-0.4, 0.4)),
+                                 random.uniform(0.26, 0.36), LEAF_SHADOW, subdiv=2))
+    join_objects(parts, 'canopy')
 
 
 def crate_frame(cx, cy, cz, body):
@@ -222,6 +253,23 @@ def crate_stack(x, z, veg):
         vegetables(x, z)
 
 
+def tilted_piece(center, scale, euler, material):
+    """中心の周りに縮めて傾けた小さい葉。原点（0,0,0）で回すと遠くへ飛んでしまうので、頂点を直接置く。"""
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=1, radius=0.5)
+    rot = Matrix.Rotation(euler[2], 4, 'Z') @ Matrix.Rotation(euler[1], 4, 'Y') @ Matrix.Rotation(euler[0], 4, 'X')
+    c = Vector(center)
+    for v in bm.verts:
+        v.co = rot @ Vector((v.co.x * scale[0], v.co.y * scale[1], v.co.z * scale[2])) + c
+    me = bpy.data.meshes.new('tuft_leaf')
+    bm.to_mesh(me); bm.free()
+    obj = bpy.data.objects.new('tuft_leaf', me)
+    bpy.context.collection.objects.link(obj)
+    obj.data.materials.append(material)
+    shade_smooth(obj)
+    return obj
+
+
 def planter(x, z):
     """植木鉢：上がすぼまったテラコッタ、縁の帯、少しもり上がった土、葉のかたまり、外へ出た葉。"""
     bpy.ops.mesh.primitive_cone_add(vertices=14, radius1=0.24, radius2=0.18, depth=0.3, location=bl(x, 0.15, z))
@@ -242,12 +290,8 @@ def planter(x, z):
     for _ in range(5):                      # 土の縁から外へ出た小さい葉
         a = random.uniform(0, 2 * math.pi)
         gx, gz = x + math.cos(a) * 0.2, z + math.sin(a) * 0.2
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.5, location=bl(gx, 0.33 + random.uniform(0, 0.04), gz))
-        leaf = bpy.context.active_object
-        leaf.scale = (0.2, 0.05, 0.1)
-        bpy.ops.object.transform_apply(scale=True)
-        leaf.data.materials.append(TUFT)
-        leaf.rotation_euler = (0, -0.5, -a)  # 外向きに、少し上へ傾ける
+        # 外向きに、少し上へ傾ける（葉の中心で回す。以前は原点で回して、葉が 5 m ほど上に飛んでいた）
+        tilted_piece(bl(gx, 0.33 + random.uniform(0, 0.04), gz), (0.2, 0.05, 0.1), (0, -0.5, -a), TUFT)
 
 
 TREE_XS = [-11.5, -4.0, 3.5, 11.0, 18.5]
@@ -262,7 +306,7 @@ for idx, (x, z) in enumerate(CRATES):
     crate_stack(x, z, veg=(idx % 2 == 0))   # 3 つのうち 2 つに野菜を乗せる
 
 # 葉の高さの確認（ゲームの y = Blender の Z）。樹冠の下端は 2.5 m 以上、木の高さは 4〜6 m
-leaf_mats = {m.name for m in TREE_LEAF_DARK + TREE_LEAF_YG + [LEAF_SHADOW]}
+leaf_mats = {m.name for m in TREE_TONES + [LEAF_SHADOW]}
 leaf_ys = [(o.matrix_world @ v.co).z for o in bpy.data.objects if o.type == 'MESH'
            and any(m is not None and m.name in leaf_mats for m in o.data.materials)
            for v in o.data.vertices]
