@@ -10,6 +10,8 @@ import { buildShopExterior, buildShopSide } from './shopfront.js';
 import { applyLook } from './look.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createPerson } from './people.js';
+import housesLayout from './assets/models/street_houses.json';
+import alleysLayout from './assets/models/street_alleys.json';
 
 export const BOARD_CENTER = { x: -4.3, z: -12.2 };
 
@@ -18,6 +20,43 @@ export const FARM_ORIGIN = { x: 300, z: 0 };
 export const FARM_SPAWN = { x: 300, z: 10 };
 
 const rand = (a, b) => a + Math.random() * (b - a);
+
+// 通行人の発生点（家の玄関と路地の入口）。人はここから出て歩道を歩き、同じ所へ戻って消える。
+const SPAWN_OFFSET = 0.8;                                  // 玄関・路地の奥へ 0.8 m（発生点は 1 m 以内）
+const WALK_LANE = { N: [-4.0, -2.0], S: [6.5, 8.5] };      // 歩道の中で歩く帯（北 -4.5..-1.5、南 6.0..9.0）
+const EXIT_Z = { N: -4.0, S: 8.0 };                        // 発生点から歩道に出る z
+const MOUTH_Z = { N: -4.5, S: 9.0 };                       // 店の列の前の線（路地の入口）
+const EXIT_SHIFT = [0, -0.6, 0.6, -1.2, 1.2];              // 出口を横へずらす候補（歩道の小物を避ける）
+
+function spawnAt(x, z, side, kind, door = null) {
+  return { x, z, side, kind, door, exit: { x, z: EXIT_Z[side] } };
+}
+
+// 発生点の一覧。玄関は家の箱のいちばん近い面から外へ、路地の入口は路地の奥へ置く
+export function buildSpawnPoints() {
+  const pts = [];
+  for (const h of housesLayout) {
+    const ex = h.entrance.x, ez = h.entrance.z;
+    const faces = [
+      { d: Math.abs(ex - h.x0), dx: -1, dz: 0 },
+      { d: Math.abs(ex - (h.x0 + h.w)), dx: 1, dz: 0 },
+      { d: Math.abs(ez - h.z0), dx: 0, dz: -1 },
+      { d: Math.abs(ez - (h.z0 + h.d)), dx: 0, dz: 1 },
+    ];
+    const f = faces.reduce((a, b) => (b.d < a.d ? b : a));
+    const side = ez < 0 ? 'N' : 'S';
+    // door：玄関の点と外へ向く向き（玄関の前 1.2 m を調べるため）
+    pts.push(spawnAt(ex + f.dx * SPAWN_OFFSET, ez + f.dz * SPAWN_OFFSET, side, 'door',
+      { x: ex, z: ez, dx: f.dx, dz: f.dz }));
+  }
+  for (const a of alleysLayout) {
+    const side = a.z_side === 'north' ? 'N' : 'S';
+    const xc = (a.x0 + a.x1) / 2;
+    const z = side === 'N' ? MOUTH_Z.N - SPAWN_OFFSET : MOUTH_Z.S + SPAWN_OFFSET;
+    pts.push(spawnAt(xc, z, side, 'alley'));
+  }
+  return pts;
+}
 
 
 export class World {
@@ -249,30 +288,119 @@ export class World {
     this.interact('car', 'farm', o.x - 2, 9, '車で店へ戻る（30分）');
   }
 
+  // 通行人は最初は隠れていて、少し後から発生点（玄関・路地の入口）に1人ずつ現れる。人数は今までどおり n
   buildWalkers(n) {
+    this.spawnPoints = buildSpawnPoints();
     for (let i = 0; i < n; i++) {
       const p = createPerson();
-      const x = rand(-18, 18), z = rand(-2, 18);
-      p.position.set(x, 0, z);
+      p.visible = false;
       this.scene.add(p);
-      this.walkers.push({ mesh: p, target: { x: rand(-18, 18), z: rand(-2, 18) }, speed: rand(0.8, 1.6) });
+      this.walkers.push({
+        mesh: p, speed: rand(0.8, 1.6), stage: 'wait', wait: rand(0, 6),
+        home: null, path: [], tripsLeft: 0, idle: 0,
+      });
     }
   }
 
-  updateWalkers(dt) {
-    for (const w of this.walkers) {
-      const m = w.mesh;
-      const dx = w.target.x - m.position.x, dz = w.target.z - m.position.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 0.5) {
-        w.target = { x: rand(-18, 18), z: rand(-2, 18) };
-        continue;
+  // 発生点を1つ選ぶ。玄関から歩道の出口までの道が当たり判定に当たらないものだけ。
+  // 出口が歩道の小物（看板、自転車など）に当たるときは、出口を横へずらして通れる所を探す
+  pickSpawn() {
+    for (let t = 0; t < 30; t++) {
+      const s = this.spawnPoints[Math.floor(Math.random() * this.spawnPoints.length)];
+      if (s.door && !this.frontClear(s.door)) continue;   // 玄関の前 1.2 m が空いていない家は使わない
+      for (const dx of EXIT_SHIFT) {
+        const exit = { x: s.exit.x + dx, z: s.exit.z };
+        if (this.clearLine(s.x, s.z, exit.x, exit.z)) return { ...s, exit };
       }
-      const s = Math.min(d, w.speed * dt);
-      m.position.x += (dx / d) * s;
-      m.position.z += (dz / d) * s;
-      m.rotation.y = Math.atan2(dx, dz);
     }
+    return null;
+  }
+
+  // 玄関から外へ 0.5〜1.2 m の所が、当たり判定に当たらないか
+  frontClear(door) {
+    for (let t = 0.5; t <= 1.2 + 1e-6; t += 0.1) {
+      if (this.blocked(door.x + door.dx * t, door.z + door.dz * t)) return false;
+    }
+    return true;
+  }
+
+  // 歩道の上の次の行き先（今いる所から近く、道が当たり判定に当たらない点）。nearX があれば、その x の近く
+  pickStroll(w, nearX) {
+    const lane = WALK_LANE[w.home.side];
+    const from = w.mesh.position;
+    for (let t = 0; t < 30; t++) {
+      const c = nearX === null ? from.x + rand(-15, 15) : nearX + rand(-4, 4);
+      const x = Math.max(-60, Math.min(60, c));
+      const z = rand(lane[0], lane[1]);
+      if (this.clearLine(from.x, from.z, x, z)) return { x, z };
+    }
+    return null;
+  }
+
+  // 2 点を結ぶ線が歩けるか（0.1 m ごとに blocked を調べる、余白 0.4 m）
+  clearLine(x0, z0, x1, z1) {
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 0.1));
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      if (this.blocked(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, 0.4)) return false;   // 歩く人の体の余白を 0.1 m 多く取る
+    }
+    return true;
+  }
+
+  updateWalkers(dt) {
+    for (const w of this.walkers) this.stepWalker(w, dt);
+  }
+
+  // 出現 → 路地を出る → 歩道を数回歩く → 発生点へ戻る → 消えて少し待つ（また発生点から出る）
+  stepWalker(w, dt) {
+    const m = w.mesh;
+    if (w.stage === 'wait') {
+      w.wait -= dt;
+      if (w.wait > 0) return;
+      const home = this.pickSpawn();
+      if (!home) { w.wait = 1; return; }
+      w.home = home;
+      m.position.set(home.x, 0, home.z);
+      m.visible = true;
+      w.stage = 'out';
+      w.path = [home.exit];
+      w.tripsLeft = 2 + Math.floor(rand(0, 3));   // 歩道を歩く回数（2〜4）
+      return;
+    }
+    if (w.idle > 0) { w.idle -= dt; return; }
+    if (w.path.length === 0) {
+      if (w.stage === 'out') w.stage = 'stroll';
+      if (w.stage === 'stroll') {
+        if (w.tripsLeft <= 0) {
+          // 今いる所から出口へ道が通れるときだけ戻る。通れないときは出口の近くまで歩いてから戻る
+          if (this.clearLine(m.position.x, m.position.z, w.home.exit.x, w.home.exit.z)) {
+            w.stage = 'back';
+            w.path = [w.home.exit, { x: w.home.x, z: w.home.z }];
+            return;
+          }
+          const t = this.pickStroll(w, w.home.exit.x);
+          if (t) w.path = [t]; else w.idle = 1;
+          return;
+        }
+        const t = this.pickStroll(w, null);
+        if (t) { w.path = [t]; w.tripsLeft--; } else { w.idle = 1; }
+        return;
+      }
+      if (w.stage === 'back') {       // 発生点に戻ったら消える
+        m.visible = false;
+        w.stage = 'wait';
+        w.wait = rand(3, 10);
+        return;
+      }
+    }
+    const wp = w.path[0];
+    const dx = wp.x - m.position.x, dz = wp.z - m.position.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.1) { w.path.shift(); return; }
+    const s = Math.min(d, w.speed * dt);
+    m.position.x += (dx / d) * s;
+    m.position.z += (dz / d) * s;
+    m.rotation.y = Math.atan2(dx, dz);
   }
 
   // 来店客（夜の来店）
