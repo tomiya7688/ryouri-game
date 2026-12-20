@@ -218,10 +218,10 @@ function hand(B, s, W, skin) {
   const at = p => new THREE.Vector3(...p).applyQuaternion(q).add(new THREE.Vector3(...W)).toArray();
   // 手のひら（幅 0.08・長さ 0.1・厚さ 0.036）
   B.put(new THREE.SphereGeometry(0.04, 10, 7), skin, at([0, -0.05, 0]), q, [0.45, 1.25, 1]);
-  // 指（親指側の人差し指が +z。長さは 人差し指・中指・薬指・小指）。指どうしは 0.002 m ほど離し、
-  // 付け根は手のひらの下端より 0.005 m 上（手のひらの中）に入れて、手のひらと指の境目をなくす
-  const fingers = [[0.0285, 0.05], [0.0095, 0.056], [-0.0095, 0.05], [-0.0285, 0.04]];
-  const FR = 0.0085;
+  // 指（親指側の人差し指が +z。長さは 人差し指・中指・薬指・小指）。4本は別々の管で、指どうしは 0.0045 m ほど離す。
+  // 付け根は手のひらの下端より 0.005 m 上（手のひらの中）に入れ、指の先は丸いカプセル
+  const fingers = [[0.0278, 0.05], [0.0093, 0.056], [-0.0093, 0.05], [-0.0278, 0.04]];
+  const FR = 0.007;
   for (const [z, L] of fingers) {
     B.put(new THREE.CapsuleGeometry(FR, L, 3, 6), skin, at([-s * 0.002, -0.095 - (L / 2 + FR), z]), q);
   }
