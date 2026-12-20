@@ -11,6 +11,7 @@ import walkUrl from './assets/tex/paving_walk.png';
 import yardUrl from './assets/tex/yard_ground.png';
 import yardGravelUrl from './assets/tex/yard_gravel.png';
 import { dressBackground } from './background.js';
+import { loadFarTown } from './fartown.js';
 
 export { plaster };
 
@@ -222,6 +223,7 @@ const curbMaterial = () => new THREE.MeshStandardMaterial({ color: 0xb9b6ad, rou
 
 // 街の地面（都会の範囲）と、道・縁石・側溝・歩道・点字ブロック・マンホール・小物
 export function dressStreet(world) {
+  loadFarTown(world);
   // 商店街の外は土と草（舗装は道と歩道だけ。広場にしない）
   // 地面は砂利（street_gravel.png は 1 m 分の絵。4 m ごとに繰り返す）
   const gravel = new THREE.TextureLoader().load(gravelUrl);
