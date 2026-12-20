@@ -133,11 +133,13 @@ function hair(B, style, color) {
 function hand(B, s, W, skin) {
   const palmY = W[1] - 0.05;
   B.ball([W[0], palmY, 0], 0.04, skin, [0.45, 1.25, 1], [10, 7]);                // 手のひら（幅 0.08・長さ 0.1・厚さ 0.036）
-  // 指（親指側の人差し指が +z。長さは 人差し指・中指・薬指・小指）
-  const fingers = [[0.026, 0.05], [0.009, 0.056], [-0.008, 0.05], [-0.025, 0.04]];
+  // 指（親指側の人差し指が +z。長さは 人差し指・中指・薬指・小指）。指どうしは 0.002 m ほど離し、
+  // 付け根は手のひらの下端より 0.005 m 上（手のひらの中）に入れて、手のひらと指の境目をなくす
+  const fingers = [[0.0285, 0.05], [0.0095, 0.056], [-0.0095, 0.05], [-0.0285, 0.04]];
+  const FR = 0.0085;
   for (const [z, L] of fingers) {
-    const tot = L + 0.019;
-    B.capsule([W[0] - s * 0.002, W[1] - 0.1 - tot / 2 + 0.006, z], 0.0095, L, skin);
+    const top = W[1] - 0.095;
+    B.capsule([W[0] - s * 0.002, top - (L / 2 + FR), z], FR, L, skin);
   }
   // 親指（手のひらの前側から、下へ斜めに出る）
   const dir = new THREE.Vector3(-s * 0.2, -0.75, 0.6).normalize();
@@ -145,8 +147,10 @@ function hand(B, s, W, skin) {
   B.put(new THREE.CapsuleGeometry(0.011, 0.028, 3, 6), skin, tc, new THREE.Quaternion().setFromUnitVectors(Y, dir));
 }
 
+// 肩幅（o.sw）で腕の付け根と手を横へ動かす
 function arm(B, s, o) {
-  const S = [s * 0.19, 1.37, 0], E = [s * 0.21, 1.11, 0], W = [s * 0.225, 0.85, 0];
+  const x = v => s * v * o.sw;
+  const S = [x(0.19), 1.37, 0], E = [x(0.21), 1.11, 0], W = [x(0.225), 0.85, 0];
   const upper = o.sleeve === 'none' ? o.skin : o.sleeveCol;   // 上腕
   const lower = o.sleeve === 'long' ? o.sleeveCol : o.skin;   // 前腕
   B.ball(S, 0.062, upper, null, [12, 8]);                  // 肩の丸み
@@ -156,16 +160,18 @@ function arm(B, s, o) {
   hand(B, s, W, o.skin);
 }
 
+// 腰幅（o.hw）で脚の付け根と足を横へ動かす
 function leg(B, s, o) {
-  const H = [s * 0.09, 0.92, 0], K = [s * 0.095, 0.5, 0], A = [s * 0.095, 0.09, 0];
+  const x = v => s * v * o.hw;
+  const H = [x(0.09), 0.92, 0], K = [x(0.095), 0.5, 0], A = [x(0.095), 0.09, 0];
   const col = o.legs === 'skin' ? o.skin : o.bottom;
   B.taper(H, K, 0.075, 0.058, col);                         // 腿（膝へ細まり、両端が丸い）
   B.ball(K, 0.056, col, null, [12, 8]);                     // 膝
-  B.ball([s * 0.095, 0.49, 0.04], 0.026, col, [1, 0.8, 0.6], [8, 6]); // 膝の皿（前へ少し出る段差）
+  B.ball([x(0.095), 0.49, 0.04], 0.026, col, [1, 0.8, 0.6], [8, 6]); // 膝の皿（前へ少し出る段差）
   B.taper(K, A, 0.056, 0.046, col);                         // すね
-  B.ball([s * 0.095, 0.3, -0.012], 0.062, col, [1, 1.2, 1], [12, 8]); // ふくらはぎ（後ろへ膨らむ）
-  if (o.legs === 'pants') B.put(new THREE.CylinderGeometry(0.058, 0.058, 0.03, 16, 1), col, [s * 0.095, 0.12, 0]); // ズボンの裾（すねより一段広い）
-  B.ball([s * 0.095, 0.036, 0.035], 0.05, o.shoe, [0.95, 0.72, 2.2], [10, 7]); // 靴（丸いつま先と踵）
+  B.ball([x(0.095), 0.3, -0.012], 0.062, col, [1, 1.2, 1], [12, 8]); // ふくらはぎ（後ろへ膨らむ）
+  if (o.legs === 'pants') B.put(new THREE.CylinderGeometry(0.058, 0.058, 0.03, 16, 1), col, [x(0.095), 0.12, 0]); // ズボンの裾（すねより一段広い）
+  B.ball([x(0.095), 0.036, 0.035], 0.05, o.shoe, [0.95, 0.72, 2.2], [10, 7]); // 靴（丸いつま先と踵）
 }
 
 // 胴の回転体。下半身（腰〜股）と上半身（胴〜肩）を別の色にして、腰のあたりで服の段差が出る
@@ -193,16 +199,22 @@ function figure(B, o) {
   const f = o.female;
   const sx = f ? 1.35 : 1.55, sz = f ? 0.78 : 0.8;
   if (!o.robe) {
-    B.lathe(f ? PELVIS_F : PELVIS_M, o.bottom, [sx, 1, sz]);              // 下半身（ズボン・スカート）
-    B.lathe(f ? UPPER_F : UPPER_M, o.top, [sx, 1, sz]);                   // 上半身（服の色）
+    B.lathe(f ? PELVIS_F : PELVIS_M, o.bottom, [sx * o.hw, 1, sz]);       // 下半身（ズボン・スカート）。腰幅は hw
+    B.lathe(f ? UPPER_F : UPPER_M, o.top, [sx * o.sw, 1, sz]);            // 上半身（服の色）。肩幅は sw
     for (const s of [-1, 1]) leg(B, s, o);
   }
   // 首と頭。頭は楕円体（幅 0.154・高さ 0.22・奥行 0.19）、目は約 0.064 m 離す
   B.put(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 12, 1), o.skin, [0, 1.48, 0]);   // 首
   B.ball([0, 1.59, 0], 0.11, o.skin, [0.7, 1, 0.86], [18, 12]);                        // 頭
   B.ball([0, 1.535, 0.05], 0.06, o.skin, [0.75, 0.55, 0.7], [10, 7]);                  // あご（顎の丸み）
-  // 顔。目は前面の頭の表面より少し出す。眉・鼻すじ・鼻先・小鼻・口の線
-  for (const s of [-1, 1]) B.ball([s * 0.032, 1.6, 0.085], 0.0085, EYE, [1.1, 0.85, 0.6], [6, 4]); // 目（小さい暗い球）
+  for (const s of [-1, 1]) B.ball([s * 0.046, 1.545, 0], 0.03, o.skin, [0.85, 1, 0.85], [8, 6]); // あごの両脇（エラ。顎を少し広く）
+  // 顔。目は前面の頭の表面より少し出す。眉の下の骨の出っ張り・眉・鼻すじ・鼻先・小鼻・口の線
+  B.ball([0, 1.618, 0.08], 0.017, o.skin, [2.6, 0.45, 0.6], [10, 6]);                  // 眉の骨（額の下の横の出っ張り）
+  for (const s of [-1, 1]) {
+    B.ball([s * 0.032, 1.6, 0.084], 0.0095, 0xf2efe8, [1.15, 0.8, 0.35], [8, 5]);      // 白目（平たい円盤）
+    B.ball([s * 0.032, 1.6, 0.0885], 0.0055, EYE, [1, 1, 0.3], [8, 5]);                // 黒目（虹彩）
+    B.ball([s * 0.034, 1.602, 0.0905], 0.0017, 0xffffff, [1, 1, 0.3], [4, 3]);         // 目の光（小さい白い点）
+  }
   for (const s of [-1, 1]) B.ball([s * 0.032, 1.628, 0.088], 0.0075, o.hairCol, [2, 0.6, 0.7], [6, 4]); // 眉（細い楕円）
   B.ball([0, 1.59, 0.093], 0.0125, o.skin, [0.75, 2.4, 0.9], [6, 5]);                  // 鼻すじ（目の間から下へ）
   B.ball([0, 1.563, 0.101], 0.0105, o.skin, [1, 0.9, 1], [6, 5]);                      // 鼻先
@@ -256,7 +268,7 @@ const OUTFITS = [
       return { robe: true, obi, top: robe, sleeveCol: robe, sleeve: 'long', bottom: robe, shoe: 0xf4f1ea, legs: 'none',
         extra: (B, o) => {
           // 着物の胴（肩は少し張り、裾は広がる）
-          B.lathe([[0, 0.01], [0.19, 0.02], [0.165, 0.4], [0.14, 0.8], [0.125, 0.98], [0.12, 1.04], [0.128, 1.18], [0.14, 1.3], [0.128, 1.4], [0.09, 1.44], [0, 1.45]], robe, [1.15, 1, 0.8]);
+          B.lathe([[0, 0.01], [0.19, 0.02], [0.165, 0.4], [0.14, 0.8], [0.125, 0.98], [0.12, 1.04], [0.128, 1.18], [0.14, 1.3], [0.128, 1.4], [0.09, 1.44], [0, 1.45]], robe, [1.15 * o.sw, 1, 0.8]);
           lapels(B, shade(robe, 0.85), 1.2, 0.108);                       // 衿の合わせ
           collar(B, 0xf4f1ea);                                            // 襦袢の衿
           B.put(new THREE.CylinderGeometry(0.15, 0.15, 0.12, 20, 1), o.obi, [0, 1.0, 0], null, [1.25, 1, 0.9]); // 帯
@@ -305,6 +317,7 @@ const OUTFITS = [
           B.box([0.08, 0.07, 0.012], [0.06, 1.12, 0.137], shade(over, 0.8)); // ポケット
           B.box([0.04, 0.2, 0.03], [-0.09, 1.33, 0.1], over);             // 肩ひも
           B.box([0.04, 0.2, 0.03], [0.09, 1.33, 0.1], over);
+          for (const s of [-1, 1]) B.put(new THREE.CylinderGeometry(0.066, 0.066, 0.022, 16, 1, true), 0xd9c24a, [s * 0.095 * o.hw, 0.27, 0]); // 膝下の反射テープ（黄色の帯）
         } };
     },
   },
@@ -325,10 +338,13 @@ export function createPerson() {
     robe: false,
     ...outfit,
   };
+  // 身長と体格は、服・髪・肌の乱数の後に引く（同じ seed なら服と髪は変わらない）
+  const height = BASE_HEIGHT * (0.97 + R() * 0.06); // 1.65〜1.75 m
+  o.sw = 0.93 + R() * 0.14;                          // 肩幅（±7%）
+  o.hw = 0.94 + R() * 0.12;                          // 腰幅（±6%）
   const B = new Body();
   figure(B, o);
   const g = B.build();
-  const height = BASE_HEIGHT * (0.97 + R() * 0.06); // 1.65〜1.75 m
   g.scale.setScalar(height / BASE_HEIGHT);
   g.userData.height = height;
   return g;
