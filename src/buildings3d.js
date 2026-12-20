@@ -93,6 +93,25 @@ const WINDOW_MATERIALS = new Set(['glass', 'glass_vc', 'win_inner', 'lace', 'fra
 // 店内の明かりとして、ほのかな暖色の発光を足す（窓から見たとき、店の中が明るく見える）。
 const INTERIOR_GLOW = [0.42, 0.27, 0.12];
 
+// 明かりの入った店の 1 階の店内（同じ箱、材質 shop_dark）。店先のガラス越しに、店の中が暖かく光って見えるように、
+// 発光を強くする。窓の奥（b○_interior の窓用の面）は変えない。
+const LIT_INTERIOR_GLOW = [1.0, 0.60, 0.24];
+
+// 明かりの入った店かどうか。build_street.py の shop_lit と同じ式（店の x0 と z0 だけから決める。乱数は使わない）：
+//   (round(x0 * 10) * 7 + round(z0 * 10) * 13) % 10 < 3   （約 3 割の店が点く。27 店のうち 5 店）
+// Python の round は偶数への丸め、% は 0 以上の余りになるので、それに合わせる。
+function pyRound(x) {
+  const f = Math.floor(x);
+  const d = x - f;
+  if (d > 0.5) return f + 1;
+  if (d < 0.5) return f;
+  return f % 2 === 0 ? f : f + 1;
+}
+export function shopLit(b) {
+  const n = pyRound(b.x0 * 10) * 7 + pyRound(b.z0 * 10) * 13;
+  return ((n % 10) + 10) % 10 < 3;
+}
+
 export function loadStreetBuildings(world) {
   for (const b of layout) {
     world.colliders.push({ minX: b.x0, maxX: b.x0 + b.w, minZ: b.z0, maxZ: b.z0 + b.d });
@@ -117,8 +136,11 @@ export function loadStreetBuildings(world) {
       if (WINDOW_MATERIALS.has(o.material?.name)) { o.castShadow = false; o.receiveShadow = false; }
       if (/_interior$/.test(o.name)) {
         // 材質は店ごとに共有されているので、複製してから発光だけ変える（他の材質には効かない）
+        // 明かりの入った店の 1 階の店内（材質 shop_dark の b○_interior）だけ、暖かい発光を強くする
+        const m = /^b(\d+)_interior$/.exec(o.name);
+        const litShop = o.material.name === 'shop_dark' && m && shopLit(layout[+m[1]]);
         o.material = o.material.clone();
-        o.material.emissive.setRGB(...INTERIOR_GLOW);
+        o.material.emissive.setRGB(...(litShop ? LIT_INTERIOR_GLOW : INTERIOR_GLOW));
       }
     });
     world.scene.add(gltf.scene);
