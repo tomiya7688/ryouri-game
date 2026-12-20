@@ -29,7 +29,6 @@ BARK = mat('bark', (0.33, 0.24, 0.17), 1.0)
 POT = mat('pot', (0.6, 0.32, 0.18), 0.9)
 SOIL = mat('soil', (0.22, 0.15, 0.09), 1.0)
 TUFT = mat('tuft', (0.5, 0.72, 0.28), 0.95)
-LEAF_SHADOW = mat('leaf_shadow', (0.08, 0.16, 0.08), 1.0)
 CRATE = [mat('crate_a', (0.9, 0.62, 0.23)), mat('crate_b', (0.44, 0.68, 0.29)), mat('crate_c', (0.95, 0.95, 0.93)), mat('crate_d', (0.85, 0.42, 0.23))]
 CRATE_INNER = mat('crate_inner', (0.12, 0.1, 0.08), 1.0)
 # 木ごとに 3〜4 色を選ぶ。黄緑・濃い緑・オリーブを混ぜて単色に見えないようにする
@@ -72,9 +71,8 @@ def lumpy_sphere(center, radius, material):
     return obj
 
 
-# 葉の色（濃い緑 → 黄緑の 5 段）。1 本の木には 3 段を選んで使い、単色に見せない
-TREE_TONES = [mat(f'tree_tone_{i}', c, 0.85) for i, c in enumerate(
-    [(0.12, 0.30, 0.14), (0.19, 0.41, 0.18), (0.28, 0.51, 0.21), (0.42, 0.61, 0.25), (0.54, 0.67, 0.28)])]
+# 葉の色（濃い緑 → 黄緑の 5 段）。1 本の木には 3 段を選んで、房の頂点色にする
+LEAF_COLS = [(0.12, 0.30, 0.14), (0.19, 0.41, 0.18), (0.28, 0.51, 0.21), (0.42, 0.61, 0.25), (0.54, 0.67, 0.28)]
 GRATE_IRON = mat('tree_grate', (0.22, 0.23, 0.25), 0.5)
 
 
@@ -116,48 +114,63 @@ def tube(path, radii, sides, material, noise=0.0):
     return obj
 
 
-def leaf_mass(center, radius, top_mat, under_mat, subdiv=2):
-    """葉の層 1 つ。横に長く、上は平ら、縁は切れ込み（ぎざぎざ）のある平たい塊。
-    面の中心が下にある面は under_mat（暗い裏側）、上の面は top_mat にして、上下で色の段差を付ける。"""
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdiv, radius=1.0, location=bl(*center))
-    obj = bpy.context.active_object
-    sx, sz = random.uniform(0.95, 1.25), random.uniform(0.95, 1.25)
-    sy = random.uniform(0.42, 0.52)                       # 平たくする
-    k, kk = random.choice((4, 5, 6)), random.choice((9, 11))
-    ph0, ph1 = random.uniform(0, 2 * math.pi), random.uniform(0, 2 * math.pi)
-    bm = bmesh.new(); bm.from_mesh(obj.data)
-    for v in bm.verts:
-        n = v.co.normalized()
-        th = math.atan2(n.z, n.x)
-        rim = 1 - n.y * n.y                               # 縁（水平方向）ほど切れ込みを強く、上下の極はなめらかに
-        # 切れ込み：正の山と、細かい波。-abs で V 字の切れ込みを作る
-        notch = 0.22 * (math.sin(k * th + ph0) - 0.6) * 0.5 + 0.07 * math.sin(kk * th + ph1)
-        f = 1.0 + rim * notch + random.uniform(-0.05, 0.05)
-        yn = n.y * f
-        if yn > 0.6:                                      # 上の面は平ら（高い所を押しつぶす）
-            yn = 0.6 + (yn - 0.6) * 0.1
-        yn = max(yn, -0.8)                                # 下の面も少し平ら
-        y = yn * sy * radius
-        v.co = Vector((n.x * sx * f * radius, y, n.z * sz * f * radius))
-    bm.to_mesh(obj.data); bm.free()
-    obj.data.materials.append(top_mat)
-    obj.data.materials.append(under_mat)
-    for poly in obj.data.polygons:
-        cy = sum(obj.data.vertices[i].co.y for i in poly.vertices) / len(poly.vertices)
-        poly.material_index = 1 if cy < -0.25 * radius * sy else 0
-    shade_smooth(obj)
-    return obj
+LEAF_CARD = bpy.data.materials.new('leaf_card')
+LEAF_CARD.use_nodes = True
+_nt = LEAF_CARD.node_tree
+_bsdf = _nt.nodes['Principled BSDF']
+_bsdf.inputs['Roughness'].default_value = 0.85
+_vc = _nt.nodes.new('ShaderNodeVertexColor')      # 葉カードの頂点色を使う
+_vc.layer_name = 'leaf_col'
+_nt.links.new(_vc.outputs['Color'], _bsdf.inputs['Base Color'])
+CARD_COUNTS = []                                  # 木ごとの葉カードの枚数（報告用）
 
 
-def join_objects(objs, name):
-    """同じ木の葉の塊を 1 つのメッシュにまとめる（描画の回数を減らす）。"""
-    bpy.ops.object.select_all(action='DESELECT')
-    for o in objs:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = objs[0]
-    bpy.ops.object.join()
-    obj = bpy.context.active_object
-    obj.name = name
+def leaf_card_cluster(cards, center, spread, n, tones):
+    """葉のカード（幅 2〜3 cm の平たい四角）を、中心の周りの球の中に n 枚ばらまく。
+    向きは散らし、下の葉ほど暗い色にする。カードのすき間から枝が見える。"""
+    dark, mid, light = tones
+    for _ in range(n):
+        while True:
+            p = Vector((random.uniform(-1, 1), random.uniform(-1, 1), random.uniform(-1, 1)))
+            if p.length <= 1:
+                break
+        x = center[0] + p.x * spread
+        y = max(center[1] + p.y * spread * 0.6, 2.62)   # 葉の下端が歩道から 2.6 m を割らないように
+        z = center[2] + p.z * spread
+        w = random.uniform(0.022, 0.03)
+        h = w * random.uniform(0.75, 1.0)
+        rot = (Matrix.Rotation(random.uniform(0, 2 * math.pi), 4, 'Y')
+               @ Matrix.Rotation(random.uniform(-1.1, 1.1), 4, 'X')
+               @ Matrix.Rotation(random.uniform(-0.5, 0.5), 4, 'Z'))
+        c = Vector(bl(x, y, z))
+        corners = [rot @ Vector(q) + c for q in ((-w / 2, 0, -h / 2), (w / 2, 0, -h / 2),
+                                                 (w / 2, 0, h / 2), (-w / 2, 0, h / 2))]
+        if p.y < -0.3:
+            base = dark
+        elif p.y < 0.2:
+            base = random.choice((dark, mid))
+        else:
+            base = random.choice((mid, light))
+        j = random.uniform(-0.03, 0.03)
+        cards.append((corners, tuple(min(1.0, max(0.0, v + j)) for v in base)))
+
+
+def leaf_canopy(cards):
+    """葉カードを 1 つのメッシュにまとめる（1 枚 = 四角 1 面、頂点色は各カードの色）。"""
+    bm = bmesh.new()
+    cols = []
+    for corners, col in cards:
+        bm.faces.new([bm.verts.new(p) for p in corners])
+        cols.append(col)
+    me = bpy.data.meshes.new('canopy')
+    bm.to_mesh(me); bm.free()
+    ca = me.color_attributes.new('leaf_col', 'FLOAT_COLOR', 'CORNER')
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            ca.data[li].color = (*cols[poly.index], 1.0)
+    me.materials.append(LEAF_CARD)
+    obj = bpy.data.objects.new('canopy', me)
+    bpy.context.collection.objects.link(obj)
     return obj
 
 
@@ -173,49 +186,18 @@ def tree_grate(x, z):
         box((x, cy, z + off), (s - t, h, 0.04), GRATE_IRON)
 
 
-def layered_cluster(center, r, m, dark, light, subdiv=2):
-    """葉の塊を 2 層に重ねる。下の層は暗い裏側、上の層は明るい上面で、層の段差が見えるようにする。"""
-    x, y, z = center
-    low = leaf_mass((x, y, z), r, m, LEAF_SHADOW, subdiv=subdiv)
-    high = leaf_mass((x + random.uniform(-0.05, 0.05), y + 0.42 * r, z + random.uniform(-0.05, 0.05)),
-                     r * random.uniform(0.6, 0.75), light, dark, subdiv=subdiv)
-    return [low, high]
-
-
-def leaf_cluster(center, spread, n, tones, big=0.0):
-    """葉のかたまり 1 つ。大小の塊を n 個まとめ、下の塊ほど暗い色にする（樹冠の裏側が暗く見える）。
-    tones は濃い→明るいの順に並んだ 3 色。big > 0 のときは最初の 1 個を大きくする。"""
-    dark, mid, light = tones
-    out = []
-    for i in range(n):
-        ox = random.uniform(-spread, spread)
-        oz = random.uniform(-spread, spread)
-        oy = random.uniform(-0.16, 0.14)
-        r = random.uniform(0.16, 0.3)
-        if i == 0 and big > 0:
-            r = big
-        if oy < -0.05:
-            m = dark
-        elif oy < 0.04:
-            m = random.choice((dark, mid))
-        else:
-            m = random.choice((mid, light))
-        cy = max(center[1] + oy, 2.5 + 0.9 * r)     # 塊の下端が歩道から 2.5 m を割らないように（低い小枝の葉を持ち上げる）
-        out.extend(layered_cluster((center[0] + ox, cy, center[2] + oz), r, m, dark, light, subdiv=2))
-    return out
-
-
 def tree(x, z):
     """街路樹（ケヤキ風）：根元が張り出し（根張り）、上へ細くなる幹。幹の上部から 5 本の太い枝、
-    その枝からさらに小枝が出る。葉は枝の先ごとに大小の塊のかたまりを置き、3 段の緑で
-    下側を暗くする。根元には鉄の蓋。木の高さは約 5 m、樹冠の下端は歩道から 2.5 m 以上。"""
+    その枝からさらに小枝が出る。樹冠は小さな葉のカード（平たい四角）の房で、3 段の緑の頂点色を
+    使う。房と房の間はすき間にして、枝が透けて見えるようにする。根元には鉄の蓋。
+    木の高さは約 5 m、樹冠の下端は歩道から 2.5 m 以上。"""
     # 幹：根元の張り出し（根張り）から、上へ細くなる。途中で少し曲げて、まっすぐ見えないようにする
     tube([(x, 0.0, z), (x + 0.01, 0.3, z), (x + 0.0, 0.9, z + 0.01), (x - 0.03, 1.7, z + 0.02),
           (x - 0.01, 2.4, z), (x + 0.04, 2.9, z - 0.02)],
          [0.36, 0.24, 0.19, 0.15, 0.12, 0.09], 12, BARK, noise=0.08)
     tree_grate(x, z)
-    tones = sorted(random.sample(TREE_TONES, 3), key=TREE_TONES.index)   # この木の葉の 3 段（濃い・中・黄緑）
-    parts = []
+    tones = sorted(random.sample(LEAF_COLS, 3), key=LEAF_COLS.index)   # この木の葉の 3 段（濃い・中・黄緑）
+    cards = []
     tips, mids = [], []
     # 太い枝：幹の上部から 5 本。途中で折れ曲がらせ、先ほど高くする
     for k in range(5):
@@ -241,30 +223,23 @@ def tree(x, z):
                 twig_mid = ((start[0] + twig_tip[0]) / 2, (start[1] + twig_tip[1]) / 2 + 0.05, (start[2] + twig_tip[2]) / 2)
                 tube([start, twig_mid, twig_tip], [0.035, 0.022, 0.012], 6, BARK, noise=0.12)
                 tips.append(twig_tip)
-    # 葉のかたまり：枝の先は大きめに（大小を混ぜる）、途中の枝には小さめに
+    # 葉の房：枝の先ごとに、主枝は 4 房、小枝は 3 房。房は小さいカードの集まりで、房同士の間はすき間
     for i, tip in enumerate(tips):
         is_main = i < 5
-        n = random.choice((3, 4)) if is_main else 2
-        big = random.uniform(0.4, 0.55) if is_main else 0.0
-        spread = 0.32 if is_main else 0.22
-        parts += leaf_cluster((tip[0], tip[1] + 0.08, tip[2]), spread, n, tones, big=big)
-    for p1, p2, _a in mids:                 # 太い枝の途中にも、少し葉を付ける
-        parts += leaf_cluster((p2[0], p2[1] + 0.25, p2[2]), 0.25, 2, tones)
-    # 樹冠の内側：楕円の中をばらまいて厚みを出す（上は明るく、下は暗い）
-    cx, cy, cz = x, 3.45, z
-    for _ in range(12):
-        while True:
-            p = Vector((random.uniform(-1, 1), random.uniform(-1, 1), random.uniform(-1, 1)))
-            if p.length <= 1:
-                break
-        px, py, pz = cx + p.x * 1.1, cy + p.y * 0.5, cz + p.z * 0.95
-        py = max(py, 3.0)                   # 樹冠の下端は歩道から 2.5 m 以上
-        m = random.choice((tones[1], tones[2]))
-        parts.append(leaf_mass((px, py, pz), random.uniform(0.22, 0.34), m, tones[0], subdiv=2))
-    for _ in range(3):                      # 葉のすき間の暗い影（樹冠の下の内側）
-        parts.append(leaf_mass((x + random.uniform(-0.4, 0.4), 3.05, z + random.uniform(-0.4, 0.4)),
-                              random.uniform(0.22, 0.3), LEAF_SHADOW, LEAF_SHADOW, subdiv=2))
-    canopy = join_objects(parts, 'canopy')
+        for _ in range(4 if is_main else 3):
+            c = (tip[0] + random.uniform(-0.18, 0.18), tip[1] + 0.06 + random.uniform(-0.06, 0.12),
+                 tip[2] + random.uniform(-0.18, 0.18))
+            leaf_card_cluster(cards, c, 0.2 if is_main else 0.15, 36 if is_main else 20, tones)
+    for p1, p2, _a in mids:                 # 太い枝の途中にも、房を付ける
+        for _ in range(2):
+            c = (p2[0] + random.uniform(-0.15, 0.15), p2[1] + 0.2 + random.uniform(-0.05, 0.1),
+                 p2[2] + random.uniform(-0.15, 0.15))
+            leaf_card_cluster(cards, c, 0.22, 20, tones)
+    for _ in range(6):                      # 樹冠の内側：まばらに（枝が透けて見えるように）
+        leaf_card_cluster(cards, (x + random.uniform(-0.6, 0.6), 3.4 + random.uniform(-0.2, 0.2),
+                                  z + random.uniform(-0.6, 0.6)), 0.3, 30, tones)
+    canopy = leaf_canopy(cards)
+    CARD_COUNTS.append(len(cards))
     # 最後の保証：葉の頂点が 2.55 m より下に出たら持ち上げる（塊の下端が歩道から 2.5 m を割らないように）
     m_w, m_inv = canopy.matrix_world.copy(), canopy.matrix_world.inverted()
     bm = bmesh.new(); bm.from_mesh(canopy.data)
@@ -371,7 +346,7 @@ for idx, (x, z) in enumerate(CRATES):
     crate_stack(x, z, veg=(idx % 2 == 0))   # 3 つのうち 2 つに野菜を乗せる
 
 # 葉の高さの確認（ゲームの y = Blender の Z）。樹冠の下端は 2.5 m 以上、木の高さは 4〜6 m
-leaf_mats = {m.name for m in TREE_TONES + [LEAF_SHADOW]}
+leaf_mats = {LEAF_CARD.name}
 leaf_ys = [(o.matrix_world @ v.co).z for o in bpy.data.objects if o.type == 'MESH'
            and any(m is not None and m.name in leaf_mats for m in o.data.materials)
            for v in o.data.vertices]
@@ -394,3 +369,4 @@ for x, z in CRATES:
 with open(os.path.join(OUT, 'street_props.json'), 'w', encoding='utf-8') as f:
     json.dump({'colliders': colliders}, f, ensure_ascii=False, indent=1)
 print('exported props:', len(TREE_XS), 'trees', len(PLANTERS), 'planters', len(CRATES), 'crate stacks')
+print('crown: %d trees, avg %.1f leaf cards, avg %.1f crown triangles' % (len(CARD_COUNTS), sum(CARD_COUNTS) / len(CARD_COUNTS), 2 * sum(CARD_COUNTS) / len(CARD_COUNTS)))
