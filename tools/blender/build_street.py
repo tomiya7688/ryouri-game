@@ -1206,8 +1206,10 @@ def layout():
 HOUSE_W, HOUSE_D = 5.5, 7.5          # 間口、奥行き（m）
 HOUSE_FLOORS, HOUSE_STOREY = 2, 2.9  # 2 階建て、階高（m）
 HOUSE_WALL_TOP = HOUSE_FLOORS * HOUSE_STOREY   # 壁の上端 5.8 m
-HOUSE_EAVE = 0.6                     # 軒の張り出し（m）
-PASSAGE = 2.0                        # 列の端と家の間の横の通路の幅（m）
+HOUSE_EAVE = 0.4                     # 軒の張り出し（m）
+HOUSE_TINT = (1.0, 1.0, 0.94)        # 壁の頂点色：漆喰の画像に掛け、薄いクリーム色にする（店の灰色の壁と区別する）
+ROOF_COURSES = 6                     # 瓦の段の数（斜面 1 面あたり）
+PASSAGE = 2.0                       # 列の端と家の間の横の通路の幅（m）
 PATH_GAP = 1.5                       # 路地の奥の家と、列の後ろの壁との間（路地の続き、m）
 NORTH_BACK, NORTH_FRONT = -14.5, -4.5   # 北列の後ろの壁と、道に面する壁（z）
 SOUTH_FRONT, SOUTH_BACK = 9.0, 19.0     # 南列の道に面する壁と、後ろの壁（z）
@@ -1251,75 +1253,147 @@ def house_layout(rows, alleys):
 
 
 def house_mats():
-    """家の材質。外壁は店よりくすんだモルタル（画像は店と同じ灰色の画像）、瓦屋根、木の戸、白い枠、石の段。"""
+    """家の材質。外壁は店と違う薄いクリームの漆喰（plaster.png に頂点色）、灰色の瓦屋根、茶色の木（戸・窓枠・窓台）、
+    暗い青のガラス、青灰色の雨戸、石の段、白い表札。"""
     return {
-        'wall': mat('h_wall', (0.55, 0.52, 0.47), 0.9, image='shophouse_mortar_grey.png'),
-        'roof': MATS['roof'], 'frame': MATS['frame'], 'glass': MATS['glass'], 'wood': MATS['wood'],
+        'wall': tinted_mat('h_wall', 'plaster.png'),
+        'roof': cmat('h_roof', (0.55, 0.56, 0.58), 0.8),        # 灰色の瓦（斜面の下地）
+        'tile': cmat('h_tile', (0.68, 0.69, 0.71), 0.8),        # 瓦の段（下地より明るく、段の縁が見えるように）
+        'wood': MATS['wood'],
+        'glass': house_glass(),
+        'shutter': cmat('h_shutter', (0.36, 0.40, 0.42), 0.8),
         'stone': cmat('h_stone', (0.55, 0.54, 0.50), 0.9),
-        'plate': cmat('h_plate', (0.80, 0.78, 0.70), 0.6),
+        'plate': cmat('h_plate', (0.94, 0.94, 0.91), 0.6),
         'pot': cmat('h_pot', (0.55, 0.30, 0.20), 0.8),
         'leaf': cmat('h_leaf', (0.20, 0.42, 0.18), 0.9),
         'cloth': cmat('h_cloth', (0.88, 0.88, 0.86), 0.9),
     }
 
 
+def house_glass():
+    """住宅の窓ガラス：暗い青（店の明るいガラスと区別する）。反射は強め、少し透ける。"""
+    m = bpy.data.materials.new('h_glass')
+    m.use_nodes = True
+    b = m.node_tree.nodes['Principled BSDF']
+    b.inputs['Base Color'].default_value = (0.12, 0.20, 0.34, 1)
+    b.inputs['Roughness'].default_value = 0.08
+    b.inputs['Metallic'].default_value = 0.0
+    b.inputs['Alpha'].default_value = 0.6
+    m.blend_method = 'BLEND'
+    return m
+
+
 def house_window(M, xa, xb, ya, yb, zf, s, name):
-    """窓（壁の面に付く）：枠、ガラス（枠の手前）、窓台（12 cm 出す）、雨戸（片側）。"""
-    box(xa - 0.05, xb + 0.05, ya - 0.05, yb + 0.05, zf, zf + s * 0.05, M['frame'], name + '_frame')
+    """窓（壁の面に付く）：木の枠、暗い青のガラス（枠の手前）、木の窓台（12 cm 出す）、雨戸（片側）。"""
+    box(xa - 0.05, xb + 0.05, ya - 0.05, yb + 0.05, zf, zf + s * 0.05, M['wood'], name + '_frame')
     box(xa, xb, ya, yb, zf + s * 0.05, zf + s * 0.06, M['glass'], name + '_glass')
-    box(xa - 0.1, xb + 0.1, ya - 0.1, ya - 0.05, zf, zf + s * 0.14, M['frame'], name + '_sill')
-    box(xa - 0.45, xa - 0.07, ya - 0.05, yb + 0.05, zf, zf + s * 0.03, M['wood'], name + '_shutter')
+    box(xa - 0.1, xb + 0.1, ya - 0.1, ya - 0.05, zf, zf + s * 0.14, M['wood'], name + '_sill')
+    box(xa - 0.45, xa - 0.07, ya - 0.05, yb + 0.05, zf, zf + s * 0.03, M['shutter'], name + '_shutter')
+
+
+def house_wall(name, x0, x1, y0, y1, z0, z1, M):
+    """家の壁の 1 部品。UV を付け、頂点色（HOUSE_TINT）で白っぽいクリームに寄せる。"""
+    o = s2_uv(box(x0, x1, y0, y1, z0, z1, M['wall'], name))
+    paint_tint(o, HOUSE_TINT)
+    return o
+
+
+def prism_z(z0, z1, profile, material, name='part'):
+    """(x, y) の凸多角形を z 方向に押し出した板（横の壁に付く庇に使う）。prism_x と同じ作り。"""
+    n = len(profile)
+    verts = [(x, -z, y) for z in (z0, z1) for (x, y) in profile]
+    faces = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, n + j, n + i))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(me); bm.free()
+    me.materials.append(material)
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+
+def roof_course(name, x0, x1, E, R, sg, k, n, M):
+    """瓦の段：斜面（軒の点 E から尾根の点 R まで）を n 段に分け、段ごとに 5 cm 外へ出した薄い板を重ねる。
+    横の帯が重なって見え、瓦の筋になる。sg は斜面の外向き（左の斜面 -1、右の斜面 +1）。"""
+    vz, vy = R[0] - E[0], R[1] - E[1]
+    L = math.hypot(vz, vy)
+    nz, ny = sg * vy / L, -sg * vz / L          # 斜面の外向きの法線（上向き）
+    t0, t1 = k / n, (k + 1) / n
+    P0 = (E[0] + vz * t0, E[1] + vy * t0)
+    P1 = (E[0] + vz * t1, E[1] + vy * t1)
+    T = 0.05
+    prof = [P0, P1, (P1[0] + nz * T, P1[1] + ny * T), (P0[0] + nz * T, P0[1] + ny * T)]
+    return s2_uv(prism_x(x0, x1, prof, M['tile'], name))
 
 
 def build_house(h, i, M):
     """2 階建ての住宅 1 軒。部品の名前は b<番号>_ で始める（check_structure.py と同じ番号）。
-    壁は 1 階（b<番号>_lower）と 2 階（b<番号>_body_upper）、屋根は切妻（尾根が道と平行）。"""
+    壁は 1 階（b<番号>_lower）と 2 階（b<番号>_body_upper）。屋根は切妻（尾根が道と平行）の瓦屋根。
+    戻り値は表札の位置（street_houses_nameplates.json の 1 項目。house_index は呼び出し側で付ける）。"""
     x0, z0, w, d = h['x0'], h['z0'], h['w'], h['d']
     x1, z1 = x0 + w, z0 + d
     s = 1 if h['front'] == '+z' else -1
     zf = z1 if s > 0 else z0                 # 道（または路地）に面する壁
     tag = f'b{i}'
     H = HOUSE_WALL_TOP
-    s2_uv(box(x0, x1, 0, HOUSE_STOREY, z0, z1, M['wall'], f'{tag}_lower'))
-    s2_uv(box(x0, x1, HOUSE_STOREY, H, z0, z1, M['wall'], f'{tag}_body_upper'))
-    # 切妻の屋根（尾根は x 方向、道と平行）。軒は前後に HOUSE_EAVE 出す
+    house_wall(f'{tag}_lower', x0, x1, 0, HOUSE_STOREY, z0, z1, M)
+    house_wall(f'{tag}_body_upper', x0, x1, HOUSE_STOREY, H, z0, z1, M)
+    # 切妻の瓦屋根：軒は前後に HOUSE_EAVE 出し、傾きは約 26 度。斜面は瓦の段（筋）で覆う
     zm = (z0 + z1) / 2
-    roof = prism_x(x0, x1, [(z0 - HOUSE_EAVE, H - 0.25), (zm, H + 1.9), (z1 + HOUSE_EAVE, H - 0.25)],
-                   M['roof'], f'{tag}_roof')
-    s2_uv(roof)
-    # 2 階の窓（2 つ）と 1 階の窓（1 つ）：道に面する壁
+    E_L, E_R, R = (z0 - HOUSE_EAVE, H - 0.25), (z1 + HOUSE_EAVE, H - 0.25), (zm, H + 1.9)
+    s2_uv(prism_x(x0, x1, [E_L, R, E_R], M['roof'], f'{tag}_roof'))
+    for k in range(ROOF_COURSES):
+        roof_course(f'{tag}_tileL{k}', x0, x1, E_L, R, -1, k, ROOF_COURSES, M)
+        roof_course(f'{tag}_tileR{k}', x0, x1, E_R, R, 1, k, ROOF_COURSES, M)
+    # 窓：2 階に 2 つ、1 階に 2 つ（道に面する壁）。1 階の玄関の両脇を空ける
     for k, (ra, rb) in enumerate([(1.0, 1.7), (3.8, 4.5)]):
         house_window(M, x0 + ra, x0 + rb, 4.1, 4.9, zf, s, f'{tag}_win2_{k}')
-    house_window(M, x0 + 0.6, x0 + 1.3, 1.3, 2.1, zf, s, f'{tag}_win1')
+    for k, (ra, rb) in enumerate([(0.6, 1.3), (4.3, 5.0)]):
+        house_window(M, x0 + ra, x0 + rb, 1.3, 2.1, zf, s, f'{tag}_win1_{k}')
     # 洗濯竿と洗濯物（2 階の窓の下）
-    box(x0 + 0.2, x0 + 0.9, 3.6, 3.7, zf, zf + s * 0.5, M['frame'], f'{tag}_rod')
+    box(x0 + 0.2, x0 + 0.9, 3.6, 3.7, zf, zf + s * 0.5, M['wood'], f'{tag}_rod')
     box(x0 + 0.3, x0 + 0.7, 2.9, 3.6, zf + s * 0.45, zf + s * 0.5, M['cloth'], f'{tag}_cloth')
     if h['door'] == 'front':
-        # 路地の奥の家：玄関は道（路地）に面する壁の中央。引き戸（2 枚）、表札、石の段
+        # 路地の奥の家：玄関は道（路地）に面する壁の中央。木の引き戸（2 枚）、小さな瓦の庇、表札、石の段
         xc = h['entrance']['x']
         dx0, dx1 = xc - 0.45, xc + 0.45
-        box(dx0 - 0.06, dx1 + 0.06, 0, 2.3, zf, zf + s * 0.06, M['frame'], f'{tag}_door_frame')
+        box(dx0 - 0.06, dx1 + 0.06, 0, 2.3, zf, zf + s * 0.06, M['wood'], f'{tag}_door_frame')
         box(dx0, xc, 0, 2.2, zf + s * 0.06, zf + s * 0.10, M['wood'], f'{tag}_door_a')
         box(xc, dx1, 0, 2.2, zf + s * 0.09, zf + s * 0.13, M['wood'], f'{tag}_door_b')
+        s2_uv(prism_x(xc - 0.7, xc + 0.7, [(zf, 2.85), (zf + s * 0.8, 2.60), (zf + s * 0.8, 2.52), (zf, 2.75)],
+                      M['roof'], f'{tag}_canopy'))
         box(dx1 + 0.12, dx1 + 0.52, 1.3, 1.75, zf, zf + s * 0.03, M['plate'], f'{tag}_nameplate')
         box(dx0 - 0.25, dx1 + 0.25, 0, 0.16, zf, zf + s * 0.6, M['stone'], f'{tag}_step')
+        plate = {'x': round(dx1 + 0.32, 3), 'y': 1.525, 'z': round(zf + s * 0.03, 3),
+                 'width': 0.40, 'height': 0.45, 'facing': h['front']}
         px = x0 + 0.1                       # 植木鉢は玄関の脇（窓の下）
         pz0, pz1 = zf + s * 0.2, zf + s * 0.55
     else:
-        # 列の端の家：玄関は横の壁（通路側）。戸、表札、石の段
+        # 列の端の家：玄関は横の壁（通路側）。木の戸、小さな瓦の庇、表札、石の段
         xs = h['entrance']['x']
         zc = h['entrance']['z']
         sx = -1 if h.get('side') == 'west' else 1    # 外向き（横の壁から通路へ）
-        box(xs, xs + sx * 0.06, 0, 2.3, zc - 0.55, zc + 0.55, M['frame'], f'{tag}_door_frame')
+        box(xs, xs + sx * 0.06, 0, 2.3, zc - 0.55, zc + 0.55, M['wood'], f'{tag}_door_frame')
         box(xs + sx * 0.06, xs + sx * 0.10, 0, 2.2, zc - 0.5, zc + 0.02, M['wood'], f'{tag}_door_a')
         box(xs + sx * 0.09, xs + sx * 0.13, 0, 2.2, zc - 0.02, zc + 0.5, M['wood'], f'{tag}_door_b')
+        s2_uv(prism_z(zc - 0.7, zc + 0.7, [(xs, 2.85), (xs + sx * 0.8, 2.60), (xs + sx * 0.8, 2.52), (xs, 2.75)],
+                      M['roof'], f'{tag}_canopy'))
         box(xs, xs + sx * 0.03, 1.3, 1.75, zc + 0.62, zc + 1.0, M['plate'], f'{tag}_nameplate')
         box(xs, xs + sx * 0.6, 0, 0.16, zc - 0.7, zc + 0.7, M['stone'], f'{tag}_step')
+        plate = {'x': round(xs + sx * 0.03, 3), 'y': 1.525, 'z': round(zc + 0.81, 3),
+                 'width': 0.38, 'height': 0.45, 'facing': '-x' if sx < 0 else '+x'}
         px = x1 - 0.45 if sx < 0 else x0 + 0.1   # 植木鉢は通路と反対側の角
         pz0, pz1 = zf + s * 0.2, zf + s * 0.55
     # 植木鉢（土の鉢と葉）
     box(px, px + 0.35, 0, 0.3, pz0, pz1, M['pot'], f'{tag}_pot')
     box(px - 0.05, px + 0.4, 0.3, 0.7, pz0 - s * 0.05, pz1 + s * 0.05, M['leaf'], f'{tag}_plant')
+    return plate
+
 
 
 if ONLY_SHOPHOUSE2:
@@ -1354,11 +1428,15 @@ else:
         bpy.data.objects.remove(o, do_unlink=True)
     houses = house_layout(rows, ALLEYS)
     HM = house_mats()
+    plates = []
     for i, h in enumerate(houses):
-        build_house(h, i, HM)
+        plates.append({'house_index': i, **build_house(h, i, HM)})
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'street_houses.glb'), export_format='GLB', use_selection=False)
     keys = ('x0', 'z0', 'w', 'd', 'floors', 'front', 'entrance')
     with open(os.path.join(OUT, 'street_houses.json'), 'w', encoding='utf-8') as f:
         json.dump([{k: h[k] for k in keys} for h in houses], f, ensure_ascii=False, indent=1)
+    # 表札の位置（文字は JS 側で入れる）：street_houses.json の外に出す。形式は {house_index, x, y, z, width, height, facing}
+    with open(os.path.join(OUT, 'street_houses_nameplates.json'), 'w', encoding='utf-8') as f:
+        json.dump(plates, f, ensure_ascii=False, indent=1)
     print('exported', len(houses), 'houses to', OUT)
