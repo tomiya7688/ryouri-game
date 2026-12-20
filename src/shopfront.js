@@ -1,8 +1,8 @@
 // player's restaurant (一膳食堂) exterior: a 2-storey 食堂兼住宅 with its own character.
 // Ground floor: wood posts and a wood band, a lattice display window on the left, a small
 // lattice window on the right, a noren-hung entrance, a dark-wood hanging sign, a lantern and
-// a pavement A-board with today's menu. Upper floor: plaster with a tall shuttered sash window (left),
-// a wide low window with a short rail (right), and a small balcony in the middle. Roof: tiled eave with a dark wood fascia. Awning: muted fabric with a steel bar.
+// a pavement A-board with today's menu. Upper floor: plaster with a narrow tall sash window with a half-open shutter (left),
+// a wide low window with a flower box (right), and a small balcony in the middle whose rail is fine-barred on the left and solid on the right. Roof: tiled eave with a dark wood fascia. Awning: muted fabric with a steel bar.
 // Visual only: nothing here adds to world.colliders, so the entrance stays walkable.
 // Front face of the shop is z = -4 (street side is +z). The menu board position is kept as before.
 import * as THREE from 'three';
@@ -130,14 +130,16 @@ function awningTex() {
   });
 }
 
-// 額の中の札（生成りの地に、濃い茶の文字「家庭の味」）
+// 額の中の札（生成りの地に、濃い茶の文字「家庭の味」。下に小さな二行目）
 function plaqueTex() {
   return canvasTex(512, 122, (g, w, h) => {
     g.fillStyle = '#e9dfc4'; g.fillRect(0, 0, w, h);
     g.strokeStyle = '#8f7a55'; g.lineWidth = 5; g.strokeRect(8, 8, w - 16, h - 16);
-    g.fillStyle = '#3a2a1c'; g.font = 'bold 84px "Noto Sans JP", "Hiragino Sans", serif';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('家庭の味', w / 2, h / 2 + 4);
+    g.fillStyle = '#3a2a1c'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = 'bold 60px "Noto Sans JP", "Hiragino Sans", serif';
+    g.fillText('家庭の味', w / 2, 42);
+    g.font = 'bold 32px "Noto Sans JP", "Hiragino Sans", sans-serif';
+    g.fillText('ご飯・味噌汁・漬物', w / 2, 94);
   });
 }
 
@@ -174,35 +176,53 @@ export function buildShopExterior(world) {
   box(s, -6.6, 6.6, 6.05, 6.22, -3.25, -3.0, woodMat);
   box(s, -6.6, 6.6, 6.22, 6.3, -3.32, -2.95, roofMat);
 
-  // 2階の窓（左右で形を変える）
-  // 左：背の高い縦長の上げ下げ窓。横桟で上下二段。雨戸は左の一枚だけ開け、右は壁のまま
+  // 2階の窓（左右で形と大きさを変える）
+  // 左：細く背の高い上げ下げ窓（幅 1.0）。雨戸は左の一枚を半分だけ外へ開いている（蝶番は窓の左端）
   {
-    const cx = -3.4, w = 1.2, y0 = 3.72, y1 = 5.45;
+    const cx = -3.4, w = 1.0, y0 = 3.72, y1 = 5.45;
     box(s, cx - w / 2 - 0.08, cx + w / 2 + 0.08, y0 - 0.08, y1 + 0.08, -4.0, -3.92, frameMat);
     box(s, cx - w / 2, cx + w / 2, y0, y1, -3.92, -3.88, winGlassMat);
     box(s, cx - w / 2, cx + w / 2, 4.55, 4.6, -3.9, -3.86, frameMat);          // 上下の桟
     box(s, cx - w / 2 - 0.15, cx + w / 2 + 0.15, y0 - 0.14, y0 - 0.06, -4.0, -3.7, frameMat);
-    box(s, cx - w / 2 - 0.08 - 0.55, cx - w / 2 - 0.08, 3.68, 5.5, -4.0, -3.93, shutterMat);
+    // 半開きの雨戸：蝶番の位置から手前左へ約 50 度開く板（幅 0.62）
+    const hingeX = cx - w / 2 - 0.08, shW = 0.62, shH = y1 - y0 + 0.2;
+    const hinge = new THREE.Group();
+    hinge.position.set(hingeX, (y0 + y1) / 2, -3.96);
+    hinge.rotation.y = -2.27;
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(shW, shH, 0.04), shutterMat);
+    leaf.position.set(shW / 2, 0, 0);
+    leaf.castShadow = true; leaf.receiveShadow = true;
+    hinge.add(leaf);
+    s.add(hinge);
   }
-  // 右：幅の広い低い窓（縦の桟で二枚）。前に短い手すりの小さなバルコニー（中央のより短い）
+  // 右：幅の広い低い窓（縦の桟で二枚）。下に花の箱をつるす（手すりはなし）
   {
-    const cx = 3.4, w = 2.2, y0 = 4.2, y1 = 4.95;
+    const cx = 3.4, w = 2.4, y0 = 4.2, y1 = 4.95;
     box(s, cx - w / 2 - 0.08, cx + w / 2 + 0.08, y0 - 0.08, y1 + 0.08, -4.0, -3.92, frameMat);
     box(s, cx - w / 2, cx + w / 2, y0, y1, -3.92, -3.88, winGlassMat);
     box(s, cx - 0.025, cx + 0.025, y0, y1, -3.9, -3.86, frameMat);             // 縦桟
     box(s, cx - w / 2 - 0.15, cx + w / 2 + 0.15, y0 - 0.14, y0 - 0.06, -4.0, -3.7, frameMat);
-    // 短い手すり：床板、端と中央の支柱、上の横木（幅 2.0、中央のバルコニーは幅 3.0）
-    const rx0 = cx - 1.0, rx1 = cx + 1.0;
-    box(s, rx0, rx1, 3.95, 4.02, -4.0, -3.45, woodLightMat);
-    for (const x of [rx0, cx, rx1 - 0.03]) box(s, x, x + 0.03, 4.02, 4.3, -3.5, -3.45, woodMat, false);
-    box(s, rx0, rx1, 4.26, 4.29, -3.5, -3.45, woodMat, false);
+    // 花の箱：窓の下に、二本の鉄の腕で壁から吊る。箱の中に土と葉、赤と薄紅の花
+    const fx0 = cx - 0.9, fx1 = cx + 0.9;
+    box(s, fx0, fx1, 3.6, 3.78, -3.9, -3.62, woodMat);                        // 箱
+    box(s, fx0 + 0.02, fx1 - 0.02, 3.78, 3.82, -3.88, -3.64, new THREE.MeshStandardMaterial({ color: 0x3f6b35, roughness: 0.9 }), false); // 土と葉
+    for (const x of [fx0 + 0.25, fx1 - 0.25]) box(s, x - 0.02, x + 0.02, 3.84, 3.88, -3.96, -3.66, steelMat, false); // 腕
+    const fl1 = new THREE.MeshStandardMaterial({ color: 0xc2435a, roughness: 0.8 });
+    const fl2 = new THREE.MeshStandardMaterial({ color: 0xe8a0b0, roughness: 0.8 });
+    for (let i = 0; i < 7; i++) {
+      const f = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), i % 2 ? fl2 : fl1);
+      f.position.set(fx0 + 0.15 + i * 0.25, 3.9 + (i % 3) * 0.015, -3.78 + (i % 2) * 0.05);
+      s.add(f);
+    }
   }
 
   // 2階の中央の小さなバルコニー（床・手すり）。手すりは店の前に出る
+  // 手すりは左半分が細かい格子（支柱は 25 cm 間隔）、右半分は板を張った一枚壁（左右で違う）
   box(s, -1.5, 1.5, 3.2, 3.3, -4.0, -3.35, woodLightMat);
   box(s, -1.5, 1.5, 3.85, 3.92, -3.4, -3.33, woodMat);
   box(s, -1.5, 1.5, 3.3, 3.34, -3.4, -3.33, woodMat);
-  for (let x = -1.5; x <= 1.5001; x += 0.5) box(s, x - 0.03, x + 0.03, 3.3, 3.92, -3.4, -3.33, woodMat, false);
+  for (let x = -1.5; x <= 0.0001; x += 0.25) box(s, x - 0.025, x + 0.025, 3.3, 3.85, -3.4, -3.33, woodMat, false);
+  box(s, 0.0, 1.5, 3.36, 3.82, -3.38, -3.35, woodMat, false);                 // 右半分の板壁
   box(s, -1.53, -1.47, 3.85, 3.92, -4.0, -3.33, woodMat);
   box(s, 1.47, 1.53, 3.85, 3.92, -4.0, -3.33, woodMat);
 
