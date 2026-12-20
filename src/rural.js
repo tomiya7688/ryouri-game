@@ -350,6 +350,71 @@ function roadsideStall(world, M) {
   add(world, T.geo(), M.vc);
 }
 
+// 畑の縁の木（西と南の縁。北と東の縁は防風林）。葉の色は頂点色で付け、テクスチャは使わない
+const EDGE_TREES = [
+  { x: 329.5, z: -46, s: 1.1, color: 0x3f7d3a },
+  { x: 329.5, z: -38, s: 1.0, color: 0x5a8f3f },
+  { x: 329.5, z: -30, s: 1.2, color: 0x2f6b3a },
+  { x: 338, z: -17.5, s: 1.0, color: 0x4f8a3c },
+  { x: 352, z: -17.5, s: 1.15, color: 0x3f7d3a },
+  { x: 366, z: -17.5, s: 0.95, color: 0x5a8f3f },
+  { x: 380, z: -17.5, s: 1.1, color: 0x2f6b3a },
+];
+// 農家の生け垣（低い緑の箱。道側と裏の敷地の境）。x0..x1, z0..z1
+const HEDGES = [
+  { x0: 332, x1: 354, z0: -5.0, z1: -4.2, seed: 600 },   // 農家1の裏
+  { x0: 428, x1: 446, z0: 19.2, z1: 20.0, seed: 640 },   // 農家2の道側（家の正面と道の間）
+  { x0: 522, x1: 538, z0: -5.0, z1: -4.2, seed: 680 },   // 農家3の裏
+];
+
+// 頂点色つきの木の葉（塊）。幹は bark の別メッシュ
+function vertexTrees(world, M, trees) {
+  const trunks = [], crowns = [];
+  for (const t of trees) {
+    const th = 1.8 * t.s, r = 1.5 * t.s, k = 0.14 * t.s;
+    trunks.push(box(t.x - k, t.x + k, 0, th, t.z - k, t.z + k));
+    const g = new THREE.IcosahedronGeometry(r, 1).toNonIndexed();
+    g.deleteAttribute('uv');
+    const p = g.attributes.position, cols = new Float32Array(p.count * 3);
+    const base = new THREE.Color(t.color), c = new THREE.Color();
+    const cache = new Map();   // 同じ位置の頂点は同じゆがみ・色にして割れないようにする（木ごとに別）
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const key = `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`;
+      if (!cache.has(key)) cache.set(key, hashRand(t.seed * 31 + cache.size + 1));
+      const u = cache.get(key);
+      const f = 0.78 + 0.4 * u;
+      p.setXYZ(i, x * f, y * f, z * f);
+      const h = Math.min(1, Math.max(0, (y / r + 1) / 2));     // 下の方が暗い
+      c.copy(base).multiplyScalar((0.8 + 0.4 * h) * (0.92 + 0.16 * u));
+      cols.set([c.r, c.g, c.b], i * 3);
+    }
+    g.computeVertexNormals();
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    g.translate(t.x, th + r * 0.7, t.z);
+    crowns.push(g);
+    // 幹の当たり判定（歩いてぶつかる位置だけ）
+    collide(world, t.x - k - 0.05, t.x + k + 0.05, t.z - k - 0.05, t.z + k + 0.05);
+  }
+  add(world, merged(trunks), M.bark);
+  add(world, merged(crowns), M.vc);
+}
+
+// 生け垣：2m ごとに高さと緑を変えた箱を並べる（頂点色の差で刈り込みの凹凸を見せる）
+function hedgeRow(world, M, { x0, x1, z0, z1, seed }) {
+  const V = new VC();
+  const greens = [0x3b6e2e, 0x4d7f3a, 0x30602a];
+  let i = 0;
+  for (let x = x0; x < x1 - 0.5; x += 2, i++) {
+    const xe = Math.min(x + 2, x1);
+    const h = 0.75 + 0.3 * hashRand(seed + i);
+    const hex = greens[Math.floor(hashRand(seed + 50 + i) * greens.length)];
+    V.box(x, xe - 0.05, 0, h, z0, z1, hex);
+  }
+  add(world, V.geo(), M.vc);
+  collide(world, x0, x1, z0, z1);   // 生け垣は歩いて入れない
+}
+
 export function buildRural(world) {
   const M = makeMaterials();
 
@@ -376,4 +441,8 @@ export function buildRural(world) {
   addTrees(world, M, trees);
   collide(world, 325, 421, -58, -54);
   collide(world, 387, 389, -51, -21);
+
+  // 畑の西と南の縁の木、農家の生け垣
+  vertexTrees(world, M, EDGE_TREES.map((t, i) => ({ ...t, seed: 700 + i })));
+  for (const h of HEDGES) hedgeRow(world, M, h);
 }
