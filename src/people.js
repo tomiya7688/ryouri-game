@@ -216,8 +216,11 @@ const HAND_TILT = 0.16;
 function hand(B, s, W, skin) {
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -HAND_TILT);
   const at = p => new THREE.Vector3(...p).applyQuaternion(q).add(new THREE.Vector3(...W)).toArray();
-  // 手のひら（幅 0.08・長さ 0.1・厚さ 0.036）
-  B.put(new THREE.SphereGeometry(0.04, 10, 7), skin, at([0, -0.05, 0]), q, [0.45, 1.25, 1]);
+  // 手のひら（幅 0.08・長さ 0.1・厚さ 0.027。前より平たくし、甲の側へ少しふくらむだけにする）
+  B.put(new THREE.SphereGeometry(0.04, 10, 7), skin, at([0, -0.05, 0]), q, [0.34, 1.25, 1]);
+  // 指の付け根の関節線（甲の側、指の付け根の上に、濃く平たい帯を横へ渡す）。手の形を読ませる
+  const knuckle = shade(skin, 0.9);
+  B.put(new THREE.SphereGeometry(0.04, 8, 6), knuckle, at([s * 0.0078, -0.088, 0]), q, [0.06, 0.13, 0.72]);
   // 指（親指側の人差し指が +z。長さは 人差し指・中指・薬指・小指）。4本は別々の管で、指どうしは 0.0045 m ほど離す。
   // 付け根は手のひらの下端より 0.005 m 上（手のひらの中）に入れ、指の先は丸いカプセル
   const fingers = [[0.0278, 0.05], [0.0093, 0.056], [-0.0093, 0.05], [-0.0278, 0.04]];
