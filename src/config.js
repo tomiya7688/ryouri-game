@@ -1,78 +1,99 @@
 // ゲームの数値・ルールはここに集約する（調整用）
-export const CONFIG = {
-  // 時間（分単位。1440 = 24:00）
-  startDay: 1,
-  startMinute: 9 * 60,
-  wakeMinute: 6 * 60,            // 翌朝の起床時刻（24:00 に就寝）
-  walkInStart: 9 * 60,
-  walkInEnd: 17 * 60,
-  phoneStart: 9 * 60,
-  phoneEnd: 22 * 60,
-  dinnerMinute: 17 * 60,         // 夜ご飯。客は 17:00〜21:00 に来店
-  serviceEndMinute: 21 * 60,     // 料理の締切（客の来店後もここまで）
-  gameMinutesPerRealSecond: 3,   // 進行速度
+// 出典の書き方：「設計 §x.y」は docs/game-design.md の節、「code file:line」は設計に値がなく現状のコードの値。
+// 設計で未決定の値は null にし、理由を書く。null のまま使うと動かないので、使う前に決めること。
+// 実行中に値を書き換えないように、オブジェクト全体を凍結する（deepFreeze）。
 
-  // 初期資金（試作での仮の値）
-  startMoney: 3000000,
+const deepFreeze = (o) => {
+  for (const v of Object.values(o)) if (v && typeof v === 'object') deepFreeze(v);
+  return Object.freeze(o);
+};
+
+export const CONFIG = deepFreeze({
+  // 時間（分単位。1440 = 24:00）
+  startDay: 1,                   // 設計に値なし（code: state.js:21 で使う開始日。現状の値を維持）
+  startMinute: 9 * 60,           // 開始時刻 9:00。設計 §2 の「一日の始まり 6:00」とは別の値（現状の値を維持。要確認）
+  wakeMinute: 6 * 60,            // 設計 §2：一日の始まり 6:00（前日の 24:00 に就寝）
+  walkInStart: 9 * 60,           // 設計 §2：営業（来店注文）9:00〜
+  walkInEnd: 17 * 60,            // 設計 §2：営業（来店注文）〜17:00
+  phoneStart: 9 * 60,            // 設計 §2：電話が鳴る 9:00〜
+  phoneEnd: 22 * 60,             // 設計 §2：電話が鳴る〜22:00
+  dinnerMinute: 17 * 60,         // 設計 §2：客の来店は翌日 17:00〜21:00 のランダムな時刻
+  serviceEndMinute: 21 * 60,     // 設計 §2：料理の締切。客が来店してから 21:00 まで（間に合わなければ失注）
+  orderDueMinute: 17 * 60,       // 設計 §2 解釈メモ：料理は翌日 17:00 までに用意しておくのが基本
+  gameMinutesPerRealSecond: 3,   // 設計に値なし（code: main.js:338 の進行速度。現状の値を維持）
+
+  // 初期資金
+  startMoney: 3000000,           // 設計 §12.1：初期資金 3,000,000 円（試作での仮の値）
 
   shop: {
-    startReputation: 50,
-    priceMin: 30000,
-    priceMax: 100000,
-    priceStep: 5000,
+    startReputation: 50,         // 設計 §4：評判の初期値 50
+    priceMin: 30000,             // 設計 §3：1食 3万円〜
+    priceMax: 100000,            // 設計 §3：〜10万円
+    priceStep: 5000,             // 設計 §3：プレイヤーが ±5,000 円刻みで調整
   },
 
-  // 毎日かかる固定費（日付が変わるときに支払う）
+  // 毎日かかる固定費（翌朝の起床時に支払う）
   fixedCosts: {
-    rentPerDay: 10000,        // 家賃（月30万円相当）
-    utilitiesPerDay: 3000,    // 電気・ガス基本料
-    waterPerDay: 1000,        // 水道基本料
-    gasPerCookMinute: 15,     // 調理のガス代（調理1分あたり）
-    waterPerWatering: 20,     // 畑の水やり1回あたりの水道代
+    rentPerDay: 10000,           // 設計 §12.1：家賃 10,000 円／日
+    utilitiesPerDay: 3000,       // 設計 §12.1：電気・ガス基本料 3,000 円／日
+    waterPerDay: 1000,           // 設計 §12.1：水道基本料 1,000 円／日
+    gasPerCookMinute: 15,        // 設計 §12.1：調理のガス代 15 円／調理1分
+    waterPerWatering: 20,        // 設計 §12.1：畑の水やり 1 回 20 円（水道代）
   },
 
+  // 評判の増減（設計 §3 と §12.3 の合わせ）
   reputation: {
-    good: 3,             // 量が目標の ±10%（満足）
-    ok: 1,               // ±25%（普通）
-    overEaten: -2,       // 多すぎて食べきれず残された
-    underFed: -5,        // 少なくて満足しない
-    declined: -2,        // 受付を断る
-    failed: -10,         // 締切に間に合わず失注
-    refused: -10,        // 量が極端に外れ、受け取り拒否
+    good: 3,                     // 設計 §3・§12.3：量が ±10%（満足）で +3
+    qualityBonus: 1,             // 設計 §12.3：満足のうち品質 80 以上で +1 の加算
+    qualityBonusMin: 80,         // 設計 §12.3：品質の下限 80
+    bonus: 2,                    // 設計 §3：満点のボーナス +2（評判とは別のボーナス。扱いは未実装の箇所あり）
+    ok: 1,                       // 設計 §3・§12.3：±25%（普通）で +1
+    overEaten: -2,               // 設計 §12.3：125〜150% 食べきれず残す −2
+    underFed: -5,                // 設計 §12.3：50〜75% 少なくて不満 −5
+    declined: -2,                // 設計 §3・§4：受付を断る −2
+    failed: -10,                 // 設計 §3：締切に間に合わず失注 −10
+    refused: -10,                // 設計 §3・§12.3：受け取り拒否 −10
   },
 
   // 食事の量の判定（客の目安 kcal に対する実際の kcal の比）
   meal: {
-    kcalTarget: 650,       // 注文の1食分の目安（目安の合計がこの ±10% になるように組む）
-    goodLow: 0.9, goodHigh: 1.1,
-    okLow: 0.75, okHigh: 1.25,
-    refuseLow: 0.5, refuseHigh: 1.5,
-    underPayFactor: 0.7,   // 少なすぎて不満の客は料金の一部だけ払う
+    kcalTarget: 650,             // 設計 §1・§12.3：1食分の目安 650 kcal（±10% に収まるように組む）
+    goodLow: 0.9, goodHigh: 1.1, // 設計 §12.3：90〜110%（満足）
+    okLow: 0.75, okHigh: 1.25,   // 設計 §12.3：75〜90%、110〜125%（普通）
+    refuseLow: 0.5, refuseHigh: 1.5, // 設計 §12.3：50% 未満・150% 超（受け取り拒否）
+    underPayFactor: 0.7,         // 設計 §12.3：50〜75% の客は 70% を支払う
   },
 
   orders: {
-    walkInPerHour: 0.6,
-    phonePerHour: 0.4,
-    phoneWaitMinutes: 60,
-    maxIncoming: 8,
+    walkInPerHour: 0.6,          // 設計に値なし（来店確率。code: state.js:105 の現状の値を維持）
+    phonePerHour: 0.4,           // 設計に値なし（電話の確率。code: state.js:113 の現状の値を維持）
+    phoneWaitMinutes: 60,        // 設計 §2：電話に出ないまま 60 分経つと注文は逃げる
+    maxIncoming: 8,              // 設計に値なし（同時に待てる注文の上限。code: state.js:104 の現状の値を維持）
   },
 
-  // 車・ガソリン
+  // 車・ガソリン（設計 §12.2）
   car: {
-    driveMinutes: 30,           // 店⇔畑
-    fuelPerDrive: 6,            // 1回の移動で使う燃料（L）
-    tankLiters: 40,             // タンク容量
-    startLiters: 30,            // 開始時の燃料
-    gasPricePerLiter: 170,      // ガソリン 1L の値段
-    refuelLitersPerStep: 10,    // 給油の単位（L）
-    refuelMinutesPerStep: 5,    // 給油にかかる時間
-    roadServiceFee: 8000,       // 燃料切れのロードサービス料金
-    roadServiceMinutes: 120,
-    roadServiceLiters: 10,
+    driveMinutes: 30,            // 設計 §9・§12.2：店⇔畑 30 分
+    fuelPerDrive: 6,             // 設計 §12.2：1 回の移動で 6 L
+    tankLiters: 40,              // 設計 §12.2：タンク容量 40 L
+    startLiters: 30,             // 設計 §12.2：開始時 30 L
+    gasPricePerLiter: 170,       // 設計 §12.1・§12.2：ガソリン 1 L 170 円
+    refuelLitersPerStep: 10,     // 設計 §12.2：給油は 10 L ずつ
+    refuelMinutesPerStep: 5,     // 設計 §12.2：1 段階 5 分
+    roadServiceFee: 8000,        // 設計 §12.2：ロードサービス 8,000 円
+    roadServiceMinutes: 120,     // 設計 §12.2：ロードサービス 2 時間
+    roadServiceLiters: 10,       // 設計 §12.2：ロードサービスは 10 L
   },
 
   // 直売（裏手）
   stall: {
-    baseMultiplier: 1.3,        // 通販価格に対する基準価格
+    baseMultiplier: 1.3,         // 設計 §12.5：基準価格は通販価格の 1.3 倍
   },
-};
+
+  // 街の通行人（設計 §14.1 で未決定。現状の値は src/world.js にある）
+  walkers: {
+    stallSec: null,              // 設計 §14.1：「止まりすぎ」の基準は未決定。現状 world.js:37 の STALL_SEC = 15 を使用中
+    walkSpeedMin: null,          // 設計に値なし。現状 world.js:311 の rand(0.8, 1.6) を使用中
+    walkSpeedMax: null,          // 設計に値なし。同上
+  },
+});
