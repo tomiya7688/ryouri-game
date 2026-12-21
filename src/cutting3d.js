@@ -9,6 +9,11 @@ const COLORS = {
   '玉ねぎ': 0xeedcae, 'ビーツ': 0x7a1f3d, 'ジャガイモ': 0xd9b77e, 'キャベツ': 0xbfe19a,
   'ニンジン': 0xf28a2e, 'トマト': 0xe2503d, 'ナス': 0x5e3d7f, '大根': 0xf6f3e8,
 };
+// 切った面（中身）の色。外側の皮の色（COLORS）とは別にする
+const INSIDE = {
+  '玉ねぎ': 0xf1ecf6, 'ビーツ': 0xb3244f, 'ジャガイモ': 0xf4ecd6, 'キャベツ': 0xd3ecaa,
+  'ニンジン': 0xf9a450, 'トマト': 0xe8523f, 'ナス': 0xe6efc2, '大根': 0xfbfaf2,
+};
 
 export class CutView {
   constructor(scene, center) {
@@ -19,7 +24,7 @@ export class CutView {
     scene.add(this.group);
 
     this.whole = null;                     // 丸ごとの食材
-    this.pieces = null;                    // 切った後のピース（InstancedMesh）
+    this.pieces = null;                    // 切った後のピース（頂点色つきの 1 メッシュ）
     this.H = 0;
     this.name = '';
 
@@ -32,7 +37,6 @@ export class CutView {
 
     this.raycaster = new THREE.Raycaster();
     this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP_Y);
-    this.box = new THREE.BoxGeometry(1, 1, 1);
   }
 
   // 食材を置く
@@ -54,24 +58,53 @@ export class CutView {
   // 切った結果を描き直す（切り目は、ピースの間の隙間として見える）
   render(session) {
     if (this.whole) this.whole.visible = session.cuts === 0;
-    if (this.pieces) { this.group.remove(this.pieces); this.pieces.dispose(); this.pieces = null; }
+    if (this.pieces) {
+      this.group.remove(this.pieces);
+      this.pieces.geometry.dispose();
+      this.pieces.material.dispose();
+      this.pieces = null;
+    }
     const list = session.pieces();
-    const mat = new THREE.MeshStandardMaterial({ color: COLORS[this.name] ?? 0xcccccc, roughness: 0.6 });
-    const im = new THREE.InstancedMesh(this.box, mat, list.length);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    const skin = new THREE.Color(COLORS[this.name] ?? 0xcccccc);
+    const inside = new THREE.Color(INSIDE[this.name] ?? 0xf2f2f2);
     const gap = 0.97;                     // ピースの間に隙間をあける
-    list.forEach((p, i) => {
+    // 全ピースを 1 つの形状にまとめる（面ごとに色を変えるため）
+    const pos = [], nrm = [], col = [], idx = [];
+    const tmp = new THREE.BoxGeometry(1, 1, 1);     // 面の順は +x,-x,+y,-y,+z,-z（各 4 頂点）
+    const tp = tmp.attributes.position, tn = tmp.attributes.normal, ti = tmp.index;
+    const L = session.L, W = session.W, eps = 1e-6;
+    for (const p of list) {
+      const sx = Math.max(p.dx * CM * gap, 0.0005);
+      const sy = this.H * CM * 0.98;
+      const sz = Math.max(p.dz * CM * gap, 0.0005);
       const cx = this.origin.x + (p.x0 + p.x1) / 2 * CM;
+      const cy = BOARD_TOP_Y + this.H * CM / 2;
       const cz = this.origin.z + (p.z0 + p.z1) / 2 * CM;
-      const sc = new THREE.Vector3(Math.max(p.dx * CM * gap, 0.0005), this.H * CM * 0.98, Math.max(p.dz * CM * gap, 0.0005));
-      m.compose(new THREE.Vector3(cx, BOARD_TOP_Y + this.H * CM / 2, cz), q, sc);
-      im.setMatrixAt(i, m);
-    });
-    im.instanceMatrix.needsUpdate = true;
-    im.castShadow = true;
-    im.receiveShadow = true;
-    this.pieces = im;
-    this.group.add(im);
+      // 切った面（内部の境界）は中身の色、食材の外側の面は皮の色
+      const cutFace = [
+        p.x1 < L - eps, p.x0 > eps, false, false, p.z1 < W - eps, p.z0 > eps,
+      ];
+      const base = pos.length / 3;
+      for (let v = 0; v < tp.count; v++) {
+        pos.push(tp.getX(v) * sx + cx, tp.getY(v) * sy + cy, tp.getZ(v) * sz + cz);
+        nrm.push(tn.getX(v), tn.getY(v), tn.getZ(v));
+        const c = cutFace[Math.floor(v / 4)] ? inside : skin;
+        col.push(c.r, c.g, c.b);
+      }
+      for (let k = 0; k < ti.count; k++) idx.push(base + ti.getX(k));
+    }
+    tmp.dispose();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    this.pieces = mesh;
+    this.group.add(mesh);
   }
 
   // 画面上の位置を、食材のローカル座標（cm）に直す。まな板の上にない時は null
@@ -100,7 +133,7 @@ export class CutView {
   end() {
     this.group.visible = false;
     if (this.whole) { this.group.remove(this.whole); this.whole.geometry.dispose(); this.whole.material.dispose(); this.whole = null; }
-    if (this.pieces) { this.group.remove(this.pieces); this.pieces.material.dispose(); this.pieces.dispose(); this.pieces = null; }
+    if (this.pieces) { this.group.remove(this.pieces); this.pieces.geometry.dispose(); this.pieces.material.dispose(); this.pieces = null; }
     this.knife.visible = false;
   }
 }
