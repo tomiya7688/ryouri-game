@@ -65,18 +65,57 @@ function buildRestaurants(world) {
   }
 }
 
-// コンビニ：夜も明るい看板帯
-function buildConvenience(world) {
-  const x0 = -76, z0 = -14.5, w = 9, d = 9;
-  const m = storeBox(world, { x0, z0, w, d, h: 4.2, front: '+z', wall: 0xeeeeee, bg: 0x1e7f4f, text: 'コンビニ', awning: 0x1e7f4f });
-  const glow = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.35, 0.05),
-    new THREE.MeshStandardMaterial({ color: 0xbfffd6, emissive: 0x7fffb0, emissiveIntensity: 0.7 }));
-  glow.position.set(x0 + w / 2, 4.0, z0 + d + 0.03);
-  world.scene.add(glow);
+// 頂点の色の箱（テクスチャは使わない）。上を top、下を bottom の色にする
+function vbox(world, w, h, d, x, y, z, top, bottom, { emissive = null, intensity = 0 } = {}) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
+  if (emissive !== null) { mat.emissive = new THREE.Color(emissive); mat.emissiveIntensity = intensity; }
+  const m = new THREE.Mesh(vertexShaded(new THREE.BoxGeometry(w, h, d), top, bottom), mat);
+  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
+  world.scene.add(m);
   return m;
 }
 
-// スーパー：平屋の大きな箱と駐車場
+// 店の躯体。当たり判定は箱1つ（従来の storeBox と同じ足の跡）
+function shopShell(world, { x0, z0, w, d, h, top, bottom }) {
+  vbox(world, w, h, d, x0 + w / 2, h / 2, z0 + d / 2, top, bottom);
+  world.colliders.push({ minX: x0, maxX: x0 + w, minZ: z0, maxZ: z0 + d });
+}
+
+// 買い物かご（手押し車）。床に置く飾り。当たり判定なし
+function shoppingCart(world, x, z) {
+  vbox(world, 0.56, 0.42, 0.74, x, 0.8, z, 0xc4cbd3, 0x8e96a0);          // かご
+  vbox(world, 0.5, 0.05, 0.7, x, 0.58, z, 0x6d747c, 0x5a6168);           // 底の枠
+  vbox(world, 0.62, 0.05, 0.05, x, 1.06, z - 0.38, 0x5f666e, 0x4a5058);  // 取っ手
+  for (const [dx, dz] of [[-0.22, -0.28], [0.22, -0.28], [-0.22, 0.28], [0.22, 0.28]]) {
+    vbox(world, 0.06, 0.08, 0.06, x + dx, 0.04, z + dz, 0x2a2a2a, 0x111111);
+  }
+}
+
+// コンビニ：小さな箱、赤と白の看板帯、ガラスの正面、正面脇の ATM
+function buildConvenience(world) {
+  const x0 = -76, z0 = -14.5, w = 9, d = 9, H = 4.2;
+  const cx = x0 + w / 2, zf = z0 + d;   // 正面は +z（zf = -5.5）
+  shopShell(world, { x0, z0, w, d, h: H, top: 0xf6f6f6, bottom: 0xd2d2d2 });
+  // 平らな屋根（少し出す）
+  vbox(world, w + 0.3, 0.2, d + 0.3, cx, H + 0.1, z0 + d / 2, 0x7a7f86, 0x5e636a);
+  // 赤と白の看板帯（白の縁、赤の地、白い文字の線）
+  vbox(world, 8.4, 0.12, 0.2, cx, 4.1, zf + 0.1, 0xffffff, 0xe6e6e6);
+  vbox(world, 8.4, 0.9, 0.18, cx, 3.6, zf + 0.09, 0xd32f2f, 0xa51f1f);
+  vbox(world, 8.4, 0.12, 0.2, cx, 3.1, zf + 0.1, 0xffffff, 0xe6e6e6);
+  vbox(world, 6.2, 0.36, 0.04, cx, 3.6, zf + 0.2, 0xffffff, 0xeeeeee);
+  // ガラスの正面（x -75.2..-69.4）と、戸のあたりの明るい面
+  const gx = -72.3;
+  vbox(world, 5.8, 2.5, 0.08, gx, 1.6, zf + 0.04, 0x3b5469, 0x1c2630);
+  vbox(world, 1.4, 2.35, 0.06, -73.2, 1.2, zf + 0.08, 0x9cc3d8, 0x5f8397);   // 出入口の戸
+  for (const x of [-75.2, -69.4]) vbox(world, 0.14, 2.5, 0.12, x, 1.6, zf + 0.05, 0xdfe4e8, 0xb8bec6);
+  vbox(world, 0.12, 2.5, 0.12, gx + 0.8, 1.6, zf + 0.05, 0xdfe4e8, 0xb8bec6);
+  // ATM（正面の脇、ガラスの右）
+  vbox(world, 0.8, 1.7, 0.55, -68.4, 0.85, zf + 0.28, 0x4a5058, 0x2c3138);
+  vbox(world, 0.46, 0.26, 0.02, -68.4, 1.35, zf + 0.57, 0x7fd0ff, 0x2a6fb0, { emissive: 0x3a9ee0, intensity: 0.6 });
+  vbox(world, 0.3, 0.12, 0.02, -68.4, 0.9, zf + 0.57, 0x333333, 0x1a1a1a);
+}
+
+// スーパー：平屋の大きな箱、看板帯、広いガラスの正面、駐車場の縁石、前のかご
 function buildSupermarket(world) {
   // 駐車場（アスファルト）
   // 駐車場は建物の裏（南側 z 35〜49）
@@ -87,8 +126,38 @@ function buildSupermarket(world) {
   for (let i = 0; i < 7; i++) {
     world.block(-92 + i * 4.5, -91.7 + i * 4.5, 0.02, 0.04, 36, 44, 0xf2f2ee, { collide: false, shadow: false });
   }
-  storeBox(world, { x0: -92, z0: 22.4, w: 30, d: 12, h: 5.2, front: '-z', wall: 0xf4f1ea, bg: 0x1e5b8c, text: 'スーパー', sub: '食品・日用品', roof: 0x9aa0a6 });
-  // 屋上の看板柱
+  // 駐車場の縁石（西・東・南の縁）
+  const curbTop = 0xe6e2d6, curbBot = 0xa9a596;
+  vbox(world, 0.3, 0.14, 16.4, -94.15, 0.07, 42, curbTop, curbBot);
+  vbox(world, 0.3, 0.14, 16.4, -59.85, 0.07, 42, curbTop, curbBot);
+  vbox(world, 34.6, 0.14, 0.3, -77, 0.07, 50.15, curbTop, curbBot);
+
+  const x0 = -92, z0 = 22.4, W = 30, D = 12, H = 5.2;
+  const cx = x0 + W / 2;               // -77（正面の中央）
+  // 躯体（足の跡 x -92..-62, z 22.4..34.4 は従来と同じ）と平らな屋根
+  shopShell(world, { x0, z0, w: W, d: D, h: H, top: 0xf7f4ed, bottom: 0xcdc7b8 });
+  vbox(world, W + 0.4, 0.3, D + 0.4, cx, H + 0.15, z0 + D / 2, 0xa3a9af, 0x8c9399);
+  vbox(world, 7, 0.7, 3, cx + 7, H + 0.65, z0 + 7, 0xb9bec4, 0x959ca4);   // 屋上の機械
+
+  // 看板帯（濃い青の地に、白い文字の線）
+  vbox(world, 28, 0.8, 0.2, cx, 4.6, z0 - 0.1, 0x2a6fb0, 0x1e4f80);
+  vbox(world, 18, 0.36, 0.04, cx, 4.6, z0 - 0.22, 0xffffff, 0xeeeeee);
+  // 広いガラスの正面（x -89..-65）と、白い方立て
+  vbox(world, 24, 3.4, 0.08, cx, 2.1, z0 - 0.04, 0x3f5a70, 0x1f2c39);
+  for (let k = -4; k <= 4; k++) {
+    if (k === 0) continue;
+    vbox(world, 0.12, 3.4, 0.12, cx + k * 3, 2.1, z0 - 0.1, 0xdfe4e8, 0xb8bec6);
+  }
+  // 中央の入口（明るい戸）
+  vbox(world, 3.2, 2.9, 0.06, cx, 1.85, z0 - 0.08, 0xa8cfe2, 0x6d8fa3);
+  vbox(world, 0.1, 2.9, 0.1, cx - 1.6, 1.85, z0 - 0.1, 0xdfe4e8, 0xb8bec6);
+  vbox(world, 0.1, 2.9, 0.1, cx + 1.6, 1.85, z0 - 0.1, 0xdfe4e8, 0xb8bec6);
+
+  // 入口の前に並んだ買い物かご
+  shoppingCart(world, cx + 4.2, z0 - 1.3);
+  shoppingCart(world, cx + 4.9, z0 - 1.3);
+
+  // 屋上の看板柱（従来どおり）
   const pole = new THREE.Mesh(new THREE.BoxGeometry(0.3, 2, 0.3), new THREE.MeshStandardMaterial({ color: 0x777777 }));
   pole.position.set(-80, 6.2, 28);
   world.scene.add(pole);
