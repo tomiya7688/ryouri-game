@@ -143,6 +143,75 @@ function plaqueTex() {
   });
 }
 
+// 2階の漆喰の汚れ：雨筋（窓の敷居の下に縦に流れる暗い筋）と細いひび割れ。
+// 見た目だけ。漆喰の面の 8 mm 前に出すので、面の上に浮く。当たり判定には入れない。
+const crackMat = new THREE.MeshStandardMaterial({ color: 0x4a4036, roughness: 0.95 });
+
+// 上が濃く、下へ薄れる雨筋の絵（alpha つき）。列ごとに濃さを変えて、筋が一様にならないようにする
+function stainTex(seed) {
+  const W = 48, H = 128;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const img = g.createImageData(W, H);
+  const r = rng(seed);
+  const streak = [];
+  for (let x = 0; x < W; x++) streak.push(0.45 + 0.55 * r());
+  for (let y = 0; y < H; y++) {
+    const fade = Math.pow(1 - y / (H - 1), 1.7);
+    for (let x = 0; x < W; x++) {
+      const edge = Math.min(1, Math.min(x, W - 1 - x) / 10);
+      const a = 0.5 * fade * edge * streak[x];
+      const i = (y * W + x) * 4;
+      img.data[i] = 92; img.data[i + 1] = 76; img.data[i + 2] = 56;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function stainMesh(seed, w, h) {
+  const mat = new THREE.MeshStandardMaterial({
+    map: stainTex(seed), transparent: true, depthWrite: false, roughness: 0.95,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+}
+
+// 正面（z = -4 の面。道側は +z）：中心 (x, y)、幅 w、高さ h の雨筋
+function frontStain(s, seed, x, y, w, h) {
+  const m = stainMesh(seed, w, h);
+  m.position.set(x, y, -3.992);
+  s.add(m);
+}
+
+// 正面のひび：中心 (x, y)、長さ len、角度 ang（横軸から反時計回り）
+function frontCrack(s, x, y, len, ang) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(len, 0.014, 0.01), crackMat);
+  m.position.set(x, y, -3.99);
+  m.rotation.z = ang;
+  s.add(m);
+}
+
+// 横の面（x = dir * 6.3 の面）：中心 (z, y) の雨筋。面の外へ 8 mm
+function sideStain(s, dir, seed, z, y, w, h) {
+  const m = stainMesh(seed, w, h);
+  m.position.set(dir * 6.308, y, z);
+  m.rotation.y = dir * Math.PI / 2;
+  s.add(m);
+}
+
+// 横の面のひび：中心 (z, y)、長さ len（縦方向）、角度 ang（y 軸から z 方向へ）
+function sideCrack(s, dir, z, y, len, ang) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.01, len, 0.014), crackMat);
+  m.position.set(dir * 6.31, y, z);
+  m.rotation.x = ang;
+  s.add(m);
+}
+
 export function buildShopExterior(world) {
   const s = world.scene;
   const plasterMat = new THREE.MeshStandardMaterial({ map: plaster([2, 2]), color: 0xefe6d2, roughness: 0.9 });
@@ -374,6 +443,14 @@ export function buildShopExterior(world) {
   back.position.set(bx, hy - half * Math.cos(tilt), zh - half * Math.sin(tilt));
   front.castShadow = back.castShadow = true;
   s.add(front, back);
+
+  // 2階の漆喰の汚れ（正面）：左右の窓の敷居の下の雨筋、上の角から流れる筋、ひび割れ二本
+  frontStain(s, 11, -3.0, 3.42, 0.3, 0.36);     // 左の窓の敷居の下（バルコニーの左）
+  frontStain(s, 12, 4.45, 3.68, 0.24, 0.76);    // 右の窓の敷居の下（花の箱の右）
+  frontStain(s, 13, -5.2, 5.1, 0.28, 1.5);      // 左の上の角から下へ
+  frontCrack(s, -5.7, 5.0, 0.5, -1.25);
+  frontCrack(s, 0.7, 5.3, 0.42, 0.9);
+  frontCrack(s, 0.9, 5.05, 0.2, -0.5);          // 上のひびから分かれる細い枝
 }
 
 // 店の横の面（道の奥から見える側）の1階。dir = -1 は左（x = -6.3）、+1 は右（x = 6.3）。
@@ -496,4 +573,11 @@ export function buildShopSide(world, dir) {
 
   // 2本目の雨樋（奥の角。上の雨樋と同じ作り）
   slab(0, 0.1, 0.45, 6.1, -13.55, -13.45, steelMat);
+
+  // 2階の横の面の汚れ：各窓の敷居の下の雨筋（窓A・窓B・窓の下の大きい窓）と、ひび二本
+  sideStain(s, dir, 21, -8.0, 3.45, 0.3, 0.5);
+  sideStain(s, dir, 22, -6.2, 3.7, 0.26, 0.8);
+  sideStain(s, dir, 23, -11.6, 3.5, 0.3, 0.6);
+  sideCrack(s, dir, -13.4, 4.9, 0.6, 0.25);
+  sideCrack(s, dir, -9.6, 5.45, 0.45, -0.4);
 }
