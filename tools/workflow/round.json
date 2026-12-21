@@ -1,13 +1,13 @@
 {
-  "round": "2026-12-20-r11",
+  "round": "2026-12-21-r12",
   "tasks": [
-    {"name": "通行人の手の指を分けて、ミトンに見えないようにする", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "家の瓦の段を濃淡で付ける（家のファイルの変更を許可。街の四つの JSON は変えない）", "model": "haiku", "files": ["tools/blender/build_street.py"]},
-    {"name": "遠景の町を通りの高さからも見えるように、背の高い建物の位置を調整する", "model": "haiku", "files": ["src/fartown.js"]},
-    {"name": "農産物直売所の店の外観を、農家の直売所らしくする", "model": "haiku", "files": ["src/districts.js"]},
-    {"name": "自転車と歩道のゴミ箱の形を、実物の寸法に近づける（JSON は変えない）", "model": "haiku", "files": ["tools/blender/build_sidewalk.py"]},
-    {"name": "店の外壁モルタルの汚れと色むらを増やす（テクスチャの生成のみ）", "model": "haiku", "files": ["tools/make_textures.py"]},
-    {"name": "自分の店の入口の戸の格子と引き手を増やす", "model": "haiku", "files": ["src/shopfront.js"]},
-    {"name": "docs/game-design.md の実装状況を、今回までの取り込みに合わせて直す（コードは変えない）", "model": "haiku", "files": ["docs/game-design.md"]}
+    {"name": "街の建物の GLB を作り直して、風化したモルタルの見た目を街に出す（ビルドの出力のみ）", "model": "haiku", "files": ["src/assets/models/street_buildings.glb"]},
+    {"name": "通行人の手のひらに関節の線を入れ、ミトンに見えないようにする", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "設計書の数値（初期資金、評判、店の料金など）を、ゲームの設定ファイルにまとめる（動きは変えない）", "model": "haiku", "files": ["src/config.js"]},
+    {"name": "スーパーとコンビニの外観を、道から区別できるように作る（既存の区域の位置に合わせる）", "model": "haiku", "files": ["src/districts.js"]},
+    {"name": "包丁で切った面の色を、食材の種類で変える（見た目のみ）", "model": "haiku", "files": ["src/cutting3d.js"]},
+    {"name": "A 型看板の文字の大きさと余白を整える（JSON は変えない）", "model": "haiku", "files": ["tools/blender/build_sidewalk.py"]},
+    {"name": "店の2階の漆喰面に、雨だれの染みと小さなひびを足す（テクスチャ生成の外で、家のファイルは変えない）", "model": "haiku", "files": ["src/shopfront.js"]},
+    {"name": "docs/game-design.md の実装状況を、r11 の取り込み後の状態に合わせて直す（コードは変えない）", "model": "haiku", "files": ["docs/game-design.md"]}
   ]
 }
