@@ -98,3 +98,8 @@ Claude-Session: https://claude.ai/code/session_01XBdQUHqirsgwTtaJ3gcFDh
 - 担当ファイルが重なる作業だけ、並列にせず順番に出す。
 - 1つの作業は、1つのサブエージェント（haiku、`isolation: worktree`）が担当する。
 - 終わった作業は、まとめて取り込み（cherry-pick、ビルド、撮影、push）する。取り込みを待って次を止めない。
+
+## 未決定の扱い（必ず守る）
+
+- 未決定の点は、担当の Claude が一番よいと判断した案で決め、`docs/decisions.md` に 1 行で記録する。
+- 決定を待つための保留（「決定が必要」「ユーザーの判断待ち」）は作らない。

@@ -14,3 +14,9 @@
 - 詳細は `docs/workflow.md` の「並列数」を参照。
 - 使用割合は、sonnet 4%、opus 1% を厳密に守る（超えないように検査で止める）。haiku 95% は目安。sonnet と opus は、検査で上限内と確認できたときだけ使う。起動したら `record_launch.py` で台帳に記録する。
 - サブエージェントを出す前に、必ず `python3 tools/workflow/check_round.py tools/workflow/round.json` を実行し、OK になってから出す（8つ未満は理由が必要）。
+
+## 決定の仕方
+
+- 未決定の点は、担当の Claude が一番よいと判断した案で決める。ユーザーに決定を求めて止まらない。
+- 決めた内容は `docs/decisions.md` の表に 1 行で書く（項目、決定、理由）。
+- 覆すときは、理由を書いて表の行を更新する。
