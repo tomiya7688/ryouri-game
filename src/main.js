@@ -1,6 +1,6 @@
 import { CONFIG } from './config.js';
 import { DISHES } from './data/dishes.js';
-import { World, SHOP_SPAWN, FARM_SPAWN } from './world.js';
+import { World, SHOP_SPAWN, FARM_SPAWN, BOARD_CENTER } from './world.js';
 import {
   createState, advance, minuteOf, acceptOrder, declineOrder, answerPhone, buyOnline,
   cook, farmAction, listStock, listPlate, withdrawListing, drive, addLog,
@@ -10,6 +10,7 @@ import { CutSession, SHAPES } from './game/cutting.js';
 import { renderHud, panelFor, weighedKcal } from './ui.js';
 import { clamp } from './game/farm.js';
 import { moveSpeedFactor, refuseInputChance } from './game/player.js';
+import { Grab } from './grab.js';
 
 // ---- DOM ----
 const app = document.getElementById('app');
@@ -26,7 +27,7 @@ app.innerHTML = `
   </div>
   <div id="start"><h1>料理ゲーム（試作）</h1>
     <p>クリックして開始</p>
-    <p class="muted">WASD：移動　マウス：視点　E：操作　I：持ち物　T：30分待つ　Esc：メニューを閉じる/マウス解除</p>
+    <p class="muted">WASD：移動　マウス：視点　E：操作　左クリック：掴む・置く　G：落とす　I：持ち物　T：30分待つ　Esc：メニューを閉じる/マウス解除</p>
   </div>`;
 const el = {
   topLeft: document.getElementById('hud-left'),
@@ -45,6 +46,9 @@ const el = {
 // ---- ゲーム状態 ----
 const state = createState();
 const world = new World(app);
+const grab = new Grab(world);   // 手で掴んで動かせる物
+el.prompt.style.whiteSpace = 'pre';
+el.prompt.style.textAlign = 'center';
 const ui = { kind: null, plotId: 0, pcTab: 'ingredients', prices: {} };
 const player = { x: SHOP_SPAWN.x, z: SHOP_SPAWN.z, yaw: 0, pitch: 0 };
 const keys = {};
@@ -291,6 +295,13 @@ document.addEventListener('pointerlockchange', () => {
   }
 });
 
+// 左クリック（視点を固定している間）：掴む・置く
+document.addEventListener('mousedown', e => {
+  if (e.button !== 0 || document.pointerLockElement !== world.renderer.domElement) return;
+  if (!started || ui.kind || cut.active) return;
+  grab.click();
+});
+
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement !== world.renderer.domElement) return;
   player.yaw -= e.movementX * 0.0022;
@@ -307,6 +318,7 @@ document.addEventListener('keydown', e => {
   }
   if (ui.kind || !started || cut.active) return;
   if (e.code === 'KeyE') interactNearby();
+  if (e.code === 'KeyG') grab.drop(player);
   if (e.code === 'KeyI') openPanel('inventory');
   if (e.code === 'KeyT') { step(30); refreshPanel(); }
 });
@@ -375,10 +387,18 @@ function frame(now) {
   world.setTimeOfDay(minuteOf(state.now), state.weather);
   world.renderPlots(state.plots);
 
+  // 手に持つ物
+  const walking = started && !ui.kind && !cut.active;
+  grab.update(dt, {
+    active: walking, cutting: cut.active, board: BOARD_CENTER,
+    locked: document.pointerLockElement === world.renderer.domElement,
+  });
+
   // 足元の案内
-  const near = started && !ui.kind && !cut.active ? world.nearest(player.x, player.z, state.location) : null;
-  el.prompt.style.display = near ? 'block' : 'none';
-  if (near) el.prompt.textContent = `E：${near.label}`;
+  const near = walking ? world.nearest(player.x, player.z, state.location) : null;
+  const text = walking ? [grab.prompt(), near ? `E：${near.label}` : ''].filter(Boolean).join('\n') : '';
+  el.prompt.style.display = text ? 'block' : 'none';
+  el.prompt.textContent = text;
 
   if (now - lastHud > 200) { renderHud(state, el); lastHud = now; }
   world.render();
