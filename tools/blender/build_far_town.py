@@ -274,6 +274,21 @@ add_strip([-72.0 + PITCH * i for i in range(13)], [-36.0 - PITCH * (j + 1) for j
 # 念のため、帯の外のものは捨てる（余白の確認）
 blocks = [b for b in blocks if overlaps_play_area_margin(b['x0'], b['z0'], b['w'], b['d'])]
 
+# スーパーの前の除外（decisions.md）：遊べる範囲（x −90〜−60、z 0〜30）と重なる箱を除く。
+# 乱数を引いた後で捨てるので、他の箱の配置と見た目は変わらない。
+ZONE_X0, ZONE_X1, ZONE_Z0, ZONE_Z1 = -90.0, -60.0, 0.0, 30.0
+
+
+def overlaps_zone(b):
+    """箱の床の範囲が除外の範囲と面で重なるか（辺が接するだけは重ならない）。"""
+    x1, z1 = b['x0'] + b['w'], b['z0'] + b['d']
+    return b['x0'] < ZONE_X1 and x1 > ZONE_X0 and b['z0'] < ZONE_Z1 and z1 > ZONE_Z0
+
+
+n_before_zone = len(blocks)
+blocks = [b for b in blocks if not overlaps_zone(b)]
+print('zone filter: removed %d of %d blocks' % (n_before_zone - len(blocks), n_before_zone))
+
 # 組み立て（色ごと、屋根ごと）
 for i, b in enumerate(blocks):
     x0, z0, w, d, h = b['x0'], b['z0'], b['w'], b['d'], b['h']
