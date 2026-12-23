@@ -28,9 +28,12 @@ export class CutView {
     this.H = 0;
     this.name = '';
 
+    // 包丁は押している間だけ見せる。細く・半透明にして、真上から見たときに食材を隠さない（見た目だけ）
     this.knife = new THREE.Mesh(
-      new THREE.BoxGeometry(0.035, 0.008, 0.16),
-      new THREE.MeshStandardMaterial({ color: 0xd7dde2, metalness: 0.9, roughness: 0.25 })
+      new THREE.BoxGeometry(0.012, 0.006, 0.16),
+      new THREE.MeshStandardMaterial({
+        color: 0xd7dde2, metalness: 0.9, roughness: 0.25, transparent: true, opacity: 0.55, depthWrite: false,
+      })
     );
     this.knife.visible = false;
     this.group.add(this.knife);
@@ -151,11 +154,11 @@ export class CutView {
     return { x: (hit.x - this.origin.x) / CM, z: (hit.z - this.origin.z) / CM, wx: hit.x, wz: hit.z };
   }
 
-  // 包丁を置く（押しているかどうかで高さを変える）
+  // 包丁を置く。押している間（切る動作中）だけ、少し浮かせて表示する。離している間は隠す
   moveKnife(p, pressed) {
-    if (!p) { this.knife.visible = false; return; }
+    if (!p || !pressed) { this.knife.visible = false; return; }
     this.knife.visible = true;
-    this.knife.position.set(p.wx, BOARD_TOP_Y + (pressed ? 0.012 : 0.09), p.wz);
+    this.knife.position.set(p.wx, BOARD_TOP_Y + 0.05, p.wz);
     this.knife.rotation.y = 0;
   }
 
