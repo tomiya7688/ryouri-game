@@ -29,6 +29,9 @@ PLAY_X, PLAY_Z = 60.0, 30.0     # プレイ範囲の半分の大きさ（|x| <= 
 OVERHANG = 0.3                  # 屋根の軒の出
 BAND_OUT = 0.06                 # 窓の帯を壁から出す量
 FLOOR_H = 3.2                   # 1 階の高さ
+EYE_H = 1.6                     # 通りの目の高さ
+SKY_D0 = 60.0                   # これより原点から遠い箱は、下の傾きの高さまで上げる
+SKY_SLOPE = 0.25                # 目の高さから見た遠景の屋根の傾き（約 14 度）
 
 # 遠景の色（くすんだクリーム、灰、茶、淡い緑。彩度を抑える）
 PALETTE = [
@@ -246,6 +249,14 @@ def cell_block(cx, cz):
     if 20.0 <= gap <= 50.0 and style.random() < 0.35:
         floors = style.choice([7, 8, 9, 10])
         h = floors * FLOOR_H + style.uniform(0.0, 0.6)
+    # 通りの高さ（目の高さ 1.6 m）から、手前の店の上に遠くの屋根が見えるように、
+    # 原点からの距離に応じた最低の高さを決める（遠いほど高い）。配置は変えない。
+    D = math.hypot(x0 + w / 2, z0 + d / 2)
+    if D >= SKY_D0:
+        need = EYE_H + SKY_SLOPE * D
+        if h < need:
+            floors = int(math.ceil(need / FLOOR_H)) + style.choice([0, 1, 2])
+            h = floors * FLOOR_H + style.uniform(0.0, 0.6)
     if roof == 'gable' and style.random() < 0.45:
         roof = 'hip'
     if style.random() < 0.3:
