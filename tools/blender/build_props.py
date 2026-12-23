@@ -190,16 +190,19 @@ def tree_grate(x, z):
 def root_flare(x, z):
     """幹の根元の根張り（見た目だけ）。下が広く、上へ短く絞れて幹に溶け込む平たいすそ。
     乱数を使わない（LEAF_RNG も幹の乱数列も変えない）。断面は少し波打たせて、丸い筒に見せない。"""
-    # (高さ, 半径) の列。下端は地面の蓋（格子の下）、上端は幹の表面の内側に入れて継ぎ目を隠す
-    prof = [(0.0, 0.44), (0.06, 0.42), (0.12, 0.36), (0.2, 0.3), (0.3, 0.25)]
-    sides = 12
+    # (高さ, 半径) の列。下端は地面の蓋（格子の下）。上へ行くほど縁のこぶを減らし、
+    # 上端（0.36 m）は幹の表面の内側に入れて、継ぎ目を蓋の縁ではなく幹に溶ける線にする
+    prof = [(0.0, 0.44), (0.06, 0.42), (0.12, 0.36), (0.2, 0.29), (0.3, 0.235), (0.36, 0.2)]
+    sides = 16
+    top_h = prof[-1][0]
     bm = bmesh.new()
     rings = []
     for h, r in prof:
         ring = []
+        lobe = 0.1 * (1 - h / top_h)                        # こぶの大きさ（上ほど 0 に近づく）
         for k in range(sides):
             ang = 2 * math.pi * k / sides
-            rr = r * (1 + 0.1 * math.cos(3 * ang))          # 3 か所のこぶ（根の筋）
+            rr = r * (1 + lobe * math.cos(3 * ang))         # 3 か所のこぶ（根の筋）
             ring.append(bm.verts.new(Vector(bl(x + math.cos(ang) * rr, h, z + math.sin(ang) * rr))))
         rings.append(ring)
     for i in range(len(rings) - 1):
