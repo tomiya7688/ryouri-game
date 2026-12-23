@@ -300,7 +300,7 @@ export function dressStreet(world) {
   // 絵の 1 回の大きさは、前の 9.2 m 幅のときと同じにする（縦方向の繰り返しだけ幅に合わせる）
   const road = new THREE.MeshStandardMaterial({ map: fileTex(roadUrl, [16, 1.8 * ROAD_LEN / 9.2]), roughness: 0.97 });
   flatPlane(world, -62, 62, ROAD_N, ROAD_S, 0.03, road);                 // 車道（約6.6m）
-  flatPlane(world, -62, 62, ROAD_N, ROAD_S, 0.033, overlayMat(fileTex(roadPatchUrl, [4, ROAD_LEN / 9.2])));
+  flatPlane(world, -62, 62, ROAD_N, ROAD_S, 0.033, overlayMat(fileTex(roadPatchUrl, [4, ROAD_LEN / 9.2], [0, 0])));  // 補修の位置は読み込みごとに変えない（乱数でずらすと暗い楕円が出たり消えたりする）
   // 車道と側溝の境の排水の汚れ（車道側 0.4 m）
   flatPlane(world, -62, 62, ROAD_N, ROAD_N + 0.4, 0.0395, overlayMat(drainTex()));
   flatPlane(world, -62, 62, ROAD_S - 0.4, ROAD_S, 0.0395, overlayMat(drainTex()));
