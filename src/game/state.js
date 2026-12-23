@@ -18,7 +18,7 @@ const newId = () => nextId++;
 // 状態。now は「0日目 0:00 からの経過分」。食材の在庫は g（グラム）、種・肥料は袋（個）。
 export function createState(rng = Math.random) {
   return {
-    now: (CONFIG.startDay - 1) * DAY + CONFIG.startMinute,
+    now: (CONFIG.startDay - 1) * DAY + CONFIG.wakeMinute,
     money: CONFIG.startMoney,
     reputation: CONFIG.shop.startReputation,
     location: 'shop',        // 'shop' | 'farm'
