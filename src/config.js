@@ -11,7 +11,7 @@ const deepFreeze = (o) => {
 export const CONFIG = deepFreeze({
   // 時間（分単位。1440 = 24:00）
   startDay: 1,                   // 設計に値なし（code: state.js:21 で使う開始日。現状の値を維持）
-  startMinute: 9 * 60,           // 開始時刻 9:00。設計 §2 の「一日の始まり 6:00」とは別の値（現状の値を維持。要確認）
+  startMinute: 6 * 60,           // 一日の始まり 6:00。設計 docs/game-design.md §2、決定は docs/decisions.md「一日の始まり」（実装は次のラウンドで state.js に反映）
   wakeMinute: 6 * 60,            // 設計 §2：一日の始まり 6:00（前日の 24:00 に就寝）
   walkInStart: 9 * 60,           // 設計 §2：営業（来店注文）9:00〜
   walkInEnd: 17 * 60,            // 設計 §2：営業（来店注文）〜17:00
@@ -90,10 +90,12 @@ export const CONFIG = deepFreeze({
     baseMultiplier: 1.3,         // 設計 §12.5：基準価格は通販価格の 1.3 倍
   },
 
-  // 街の通行人（設計 §14.1 で未決定。現状の値は src/world.js にある）
+  // 街の通行人（設計 §14.1 では未決定。決定は docs/decisions.md の表による）
   walkers: {
-    stallSec: null,              // 設計 §14.1：「止まりすぎ」の基準は未決定。現状 world.js:37 の STALL_SEC = 15 を使用中
-    walkSpeedMin: null,          // 設計に値なし。現状 world.js:311 の rand(0.8, 1.6) を使用中
-    walkSpeedMax: null,          // 設計に値なし。同上
+    // 止まりすぎ：30 秒以上、半径 0.2 m 以内で止まっていたら数える（docs/decisions.md「止まりすぎの基準」）。
+    // 15 秒で家に戻す動きは別の挙動なので、この値とは別で、src/world.js に残す（失敗とは数えない）。
+    stallSec: 30,
+    walkSpeedMin: 0.8,           // 歩く速さの下限 m/s（docs/decisions.md「通行人の歩く速さ」。今のコードの値）
+    walkSpeedMax: 1.6,           // 歩く速さの上限 m/s（同上）
   },
 });
