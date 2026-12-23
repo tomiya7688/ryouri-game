@@ -1,13 +1,13 @@
 {
-  "round": "2026-12-24-r20",
+  "round": "2026-12-23-r21",
   "tasks": [
-    {"name": "夜の照明の測定：時刻ごとに太陽・環境光・露出の値を測り、平均輝度を記録する（コードは変えない）", "model": "haiku", "files": ["docs/reference/night-light-r20.md"]},
-    {"name": "通行人の数を増やす（WALKER_COUNT 20 → 28）。増やした後、止まりの計測（seed 1〜4、600 秒）と、画面内の人数（2 視点）を記録する", "model": "haiku", "files": ["src/world.js", "docs/reference/walkers-r20.md"]},
-    {"name": "真上の切る画面で、包丁を押していない時の照準（小さな印）を、食材の外に出して出す", "model": "haiku", "files": ["src/cutting3d.js"]},
-    {"name": "通行人の手のひらと手首の境目を、一つの塊に見えないように整える（見た目のみ、乱数の順番は変えない、三角形は 7000 以下）", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "docs/decisions.md の古い行 16 と 26 の「140」を、現在の 150 項目（140 棟＋段の箱 10）に直す（文書のみ）", "model": "haiku", "files": ["docs/decisions.md"]},
-    {"name": "建物の構造チェックを、現在の街（street_buildings）、家（street_houses）、遠景（far_town）で実行し、結果を docs/structural-check.md に追記する（コードは変えない）", "model": "haiku", "files": ["docs/structural-check.md"]},
-    {"name": "一膳食堂の A 型看板の文字の余白を、描画で確かめて記録する（コードは変えない）", "model": "haiku", "files": ["docs/reference/aboard-text-r20.md"]},
-    {"name": "魚市場が実装されているかを検索で確かめ、状態を docs/reference/fish-market-r20.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/fish-market-r20.md"]}
+    {"name": "一膳食堂の窓：夜（22時）に窓の明かりが読めるよう、時刻で変わる発光を窓の材質に足す（src/shopfront.js のみ）", "model": "haiku", "files": ["src/shopfront.js"]},
+    {"name": "通行人の出現点を見直し、画面内の人数を増やす（src/world.js の出現点配列のみ。WALKER_COUNT は変えない）", "model": "haiku", "files": ["src/world.js"]},
+    {"name": "通行人の手首の首：手のひらの上端を細くして、指と手首の間に境目を作る（src/people.js のみ。乱数の順番と三角形 7000 以下を守る）", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "歩道の街灯の柱を、歩道の端へ寄せる（src/city.js のみ。電線と当たり判定の数は変えない）", "model": "haiku", "files": ["src/city.js"]},
+    {"name": "夜の点光源の配置案を作る（コードは変えない。docs/reference/night-light-r21.md のみ）", "model": "haiku", "files": ["docs/reference/night-light-r21.md"]},
+    {"name": "静止して家に戻された回数の計測を、デバッグ版で 600 秒・シード 1〜4 で行い、結果を docs/reference/stall-r21.md に記録する", "model": "haiku", "files": ["docs/reference/stall-r21.md"]},
+    {"name": "設計書の実装状況表の撮影確認の欄を、実際の状態（魚市場は見た目実装・画面未確認など）に直す（docs/game-design.md のみ）", "model": "haiku", "files": ["docs/game-design.md"]},
+    {"name": "決定表に R20 の結果の行を足す：夜は点光源が必要、手首の首は保留、通行人の出現点 22 か所（docs/decisions.md のみ）", "model": "haiku", "files": ["docs/decisions.md"]}
   ]
 }
