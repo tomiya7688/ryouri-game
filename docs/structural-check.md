@@ -205,3 +205,17 @@ GLB：`src/assets/models/street_buildings.glb`（`build_street.py` で書き出�
 | b30 | (c) wall-roof continuity | PASS | wall top 9.80 m; roof faces 82; outside footprint+0.6 m 0; not joined to wall 0; touching wall above its top 0 |
 | b30 | (d) storey height | PASS | 3 storeys; ground 3.10 m; upper pitch 3.35 m; minimum 3.10 m (limit 2.4) |
 | b30 | (e) sign and awning clearance | PASS | projecting objects 7; lowest 2.520 m at (59.13,8.13) |
+
+## 実行結果（2026-12-23）：街の建物と家の GLB
+
+同じスクリプトを 2 つの組に対して実行した。出力の件数は、実行時の標準出力から写した。
+
+| モデル | 台帳 | 件数 | 結果 |
+|---|---|---|---|
+| `src/assets/models/street_buildings.glb` | `src/assets/models/street_layout.json` | 建物 27（b19〜b26 を含む全件） | SUMMARY PASS=135 FAIL=0 |
+| `src/assets/models/street_houses.glb` | `src/assets/models/street_houses.json` | 建物 13（b5〜b12 を含む全件） | SUMMARY PASS=65 FAIL=0 |
+
+- 実行コマンド：`blender -b --factory-startup --python tools/blender/check_structure.py -- <glb> <json>`（各 1 回）。終了コードはどちらも 0。
+- 標準出力には Draco に関する ERROR の行は出なかった。
+- この結果が示すのは、上の「このスクリプトが示すこと」の (a)〜(e) が、この GLB の形で成り立つことだけ（幾何学的な健全性）。強さ、荷重、基礎の設計、部品の取り付けは示さない（「このスクリプトが示さないこと」を参照）。
+- `far_town.glb` は、このスクリプトの対象外（スクリプトは `street_buildings.glb` の部品名 `b<番号>_...` だけを読む）。far_town 用の検査は無く、この日の実行では結果を出していない。`tools/blender/build_far_town.py` は生成のみで、検査は含まない。
