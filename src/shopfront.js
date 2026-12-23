@@ -212,6 +212,18 @@ function sideCrack(s, dir, z, y, len, ang) {
   s.add(m);
 }
 
+// 店の窓の発光：昼はガラスだけに見え、夜（22時前後）は店の中の灯りが透けて光る。
+// 点光源は使わない。world.setTimeOfDay が毎フレーム決める太陽の強さ（夜 0.33、昼 2.2）から夜の度合いを求め、
+// 描く直前に材質の emissiveIntensity を書き換える（形・配置・乱数の呼び出しは変えない）。
+const GLOW_DAY = 0.4;      // 昼の値（従来どおり）
+const GLOW_NIGHT = 1.8;    // 夜の値
+function glowFor(world) {
+  // k は昼夜と天気の掛け算（夜 0.12〜0.15、曇りの昼 0.85、雨 0.6 前後）。k ≤ 0.2 で全部点き、k ≥ 0.5 で消える
+  const k = world.sun.intensity / 2.2;
+  const night = Math.min(1, Math.max(0, (0.5 - k) / 0.3));
+  return GLOW_DAY + (GLOW_NIGHT - GLOW_DAY) * night;
+}
+
 export function buildShopExterior(world) {
   const s = world.scene;
   const plasterMat = new THREE.MeshStandardMaterial({ map: plaster([2, 2]), color: 0xefe6d2, roughness: 0.9 });
@@ -227,7 +239,7 @@ export function buildShopExterior(world) {
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0xb8b2a4, roughness: 0.9 });   // 敷居の石（側面の窓と同じ）
   const slatMat = new THREE.MeshStandardMaterial({ color: 0x3d2a1a, roughness: 0.9 });
   const frameWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.8 }); // 格子窓の外枠（薄い木）
-  const warmMat = new THREE.MeshStandardMaterial({ color: 0xe9b872, emissive: 0xffa54a, emissiveIntensity: 0.4, roughness: 0.9 }); // 店の中の暖かい灯り
+  const warmMat = new THREE.MeshStandardMaterial({ color: 0xe9b872, emissive: 0xffa54a, emissiveIntensity: GLOW_DAY, roughness: 0.9 }); // 店の中の暖かい灯り（夜だけ強く光る）
 
   // 2階：漆喰の壁（床の上の高さ 3.2〜6.2、店の前面と同じ面）
   box(s, -6.3, 6.3, 3.2, 6.2, -14, -4, plasterMat);
@@ -329,7 +341,8 @@ export function buildShopExterior(world) {
   // sx, sy は格子の間隔（窓ごとに変える）
   const lattice = (x0, x1, y0, y1, z, sx, sy) => {
     // 店の中の暖かい色の板（ガラスの奥、壁の直前）。ガラス越しに明るく見える
-    box(s, x0, x1, y0, y1, z - 0.042, z - 0.032, warmMat, false);
+    const warm = box(s, x0, x1, y0, y1, z - 0.042, z - 0.032, warmMat, false);
+    warm.onBeforeRender = () => { warmMat.emissiveIntensity = glowFor(world); };
     box(s, x0, x1, y0, y1, z - 0.02, z + 0.02, glassMat, false);
     const bw = 0.05, zb = 0.035;
     box(s, x0 - bw, x0, y0 - bw, y1 + bw, z - zb, z + zb, frameWoodMat);
