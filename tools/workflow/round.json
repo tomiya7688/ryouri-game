@@ -1,12 +1,13 @@
 {
-  "round": "2026-12-23-r22",
-  "shortfall_reason": "R21 の残りは、店の前の北側の出入口（街の配置データ）と歩道の小物の移動（同じ配置ファイル）に限られ、担当ファイルが重なるため、並列にできる 6 件に絞った",
+  "round": "2026-12-23-r23",
   "tasks": [
-    {"name": "夜の局所的な点光源を実装する（docs/reference/night-light-r21.md の計画どおり、7 灯、上限 8、点灯は 19:00〜5:00、影なし）。src/world.js の setTimeOfDay に追加し、他のファイルは変えない", "model": "haiku", "files": ["src/world.js"]},
-    {"name": "歩道の小物（GLB の箱と植え込み）の位置を、通路が建物側で 1.2 m 以上空くように、src/assets/models/street_sidewalk.json の位置だけ動かす。当たり判定の数と店の配置は変えない", "model": "haiku", "files": ["src/assets/models/street_sidewalk.json"]},
-    {"name": "店の前の北側に出入口を足す計画を書く（コードは変えない）。docs/reference/north-entrance-plan.md のみ", "model": "haiku", "files": ["docs/reference/north-entrance-plan.md"]},
-    {"name": "R21 の結果（出現点 40、一膳食堂の夜の窓、街灯の保留、手首の首の保留）を docs/decisions.md の行に記録する", "model": "haiku", "files": ["docs/decisions.md"]},
-    {"name": "設計書の実装状況表に、R21 の結果（出現点 40、一膳食堂の夜の窓、点光源は実装中）を反映する（docs/game-design.md のみ）", "model": "haiku", "files": ["docs/game-design.md"]},
-    {"name": "現在の main で通行人の画面内の人数を、正面と側面の 2 視点で計測し docs/reference/walkers-r22.md に記録する（コードは変えない）", "model": "haiku", "files": ["docs/reference/walkers-r22.md"]}
+    {"name": "手で掴んで持ち・置き・落とせる仕組みを作る（設計 13.4）", "model": "sonnet", "sonnet_reason": "視点操作・当たり判定・重力・調理場の状態をまたぐ新しい仕組みの設計が必要", "files": ["src/grab.js", "src/main.js"]},
+    {"name": "夜の点光源を、見える強さに計測して実装する", "model": "haiku", "files": ["src/world.js"]},
+    {"name": "歩道の箱と看板を通路の外へ移し、GLB と JSON を作り直す", "model": "haiku", "files": ["tools/blender/build_sidewalk.py", "src/assets/models/street_sidewalk.glb", "src/assets/models/street_sidewalk.json"]},
+    {"name": "来店の日ごとのばらつき（客が来ない日、複数来る日）を実装する", "model": "haiku", "files": ["src/game/state.js", "src/config.js"]},
+    {"name": "畑の世話を現実に近づける（土の水分、肥料切れ、病害虫、天気の影響）", "model": "haiku", "files": ["src/game/farm.js"]},
+    {"name": "調理の物理を食材ごとの熱の通り方にする", "model": "haiku", "files": ["src/game/cooking.js"]},
+    {"name": "世界の料理を増やす（マイナーな料理を含む、1食分のカロリー目安つき）", "model": "haiku", "files": ["src/data/dishes.js", "src/data/ingredients.js"]},
+    {"name": "設計書の拒否と固定費の読み違いを直し、決定表に記録する", "model": "haiku", "files": ["docs/game-design.md", "docs/decisions.md"]}
   ]
 }
