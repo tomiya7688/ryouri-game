@@ -20,6 +20,9 @@
 //   (c1) 15秒で家に戻した回数（動きとして集計）
 //                         : 止まった時間が STALL_SEC（15 s）を超えて、hideWalker で消えた回数。
 //                           仕組みどおりの動きなので「止まりすぎ」には数えない（参考値として別に出す）
+//   (c3) 静止して家に戻された回数【見出しの数（2つ目）】
+//                         : hideWalker で消える直前に、0.2 m 以内で 10 s 以上静止していた（基準点から離れていない）回数。
+//                           15 s で消えた人は 30 s に届かないので (c2) では 0 になる。その隠れた分をここで見せる。
 
 'use strict';
 const fs = require('fs');
@@ -58,6 +61,8 @@ const STALL_SEC = 15;                         // world.js の STALL_SEC
 const CARRIAGEWAY = [-1.05, 5.55];            // world.js の CARRIAGEWAY
 const STILL_R = 0.2;                          // (c2) 動いていないとみなす距離
 const STILL_STEPS = Math.round(30 / DT);      // (c2) 30 s ぶんのステップ数
+const STILL_HIDE_SEC = 10;                    // (c3) 消える直前にこの秒数以上静止していたら数える
+const STILL_HIDE_STEPS = Math.round(STILL_HIDE_SEC / DT);
 
 // ---- ページの中で動かす処理（文字列で渡す） ----
 const initScript = (seed) => {
@@ -78,19 +83,22 @@ const initScript = (seed) => {
 // driver: 1 seed ぶんを回して結果を返す
 const driver = (opts) => {
   const world = window.__dbg.world;   // デバッグ用の写しが出す world（ページの中で取る）
-  const { steps, DT, STALL_SEC, CARRIAGEWAY, CONTACT_R, STILL_R, STILL_STEPS } = opts;
+  const { steps, DT, STALL_SEC, CARRIAGEWAY, CONTACT_R, STILL_R, STILL_STEPS, STILL_HIDE_STEPS } = opts;
   const N = world.walkers.length;
   const st = world.walkers.map(() => ({
     visible: false, inContact: false, inBand: null,
     anchorX: 0, anchorZ: 0, sinceStep: 0, counted: false,
   }));
-  const res = { contacts: 0, carriageway: 0, stallHides: 0, stallsOver30: 0, contactFrames: 0 };
-  // stallsOver30 = 止まりすぎ（主の数）、stallHides = 15 s で家に戻した回数（参考）
+  const res = { contacts: 0, carriageway: 0, stallHides: 0, stillHides: 0, stallsOver30: 0, contactFrames: 0 };
+  // stallsOver30 = 止まりすぎ（主の数）、stillHides = 10 s 以上静止してから消えた回数（主の2つ目）、stallHides = 15 s で家に戻した回数（参考）
 
   // 止め時間の判定用に hideWalker を包む（呼ぶ直前の w.still を読む）
   const origHide = world.hideWalker;
   world.hideWalker = function (w) {
     if ((w.still || 0) > STALL_SEC) res.stallHides++;
+    // 消える直前の「0.2 m 以内で静止していたステップ数」（(c2) と同じ基準点の数え方）
+    const idx = this.walkers.indexOf(w);
+    if (idx >= 0 && st[idx].sinceStep >= STILL_HIDE_STEPS) res.stillHides++;
     return origHide.call(this, w);
   };
 
@@ -143,7 +151,7 @@ const driver = (opts) => {
       await page.waitForFunction(() => window.__dbg && window.__dbg.world && window.__dbg.world.walkers, null, { timeout: 120000 });
       const steps = Math.round(seconds / DT);
       const r = await page.evaluate(driver, {
-        steps, DT, STALL_SEC, CARRIAGEWAY, CONTACT_R: contactR, STILL_R, STILL_STEPS,
+        steps, DT, STALL_SEC, CARRIAGEWAY, CONTACT_R: contactR, STILL_R, STILL_STEPS, STILL_HIDE_STEPS,
       }).catch(e => ({ error: String(e && e.message || e) }));
       out.push({ seed, file, seconds, ...(r.error ? { error: r.error } : r), errors: errs });
       await context.close();
@@ -155,16 +163,32 @@ const driver = (opts) => {
 })().catch(e => { console.error(e && e.stack || e); process.exit(1); });
 
 function summarize(rows) {
-  const keys = ['stallsOver30', 'stallHides', 'contacts', 'carriageway'];
+  const keys = ['stallsOver30', 'stillHides', 'stallHides', 'contacts', 'carriageway'];
   const avg = {};
   for (const k of keys) avg[k] = rows.reduce((a, r) => a + (r[k] || 0), 0) / rows.length;
-  const total = rows.reduce((a, r) => a + (r.stallsOver30 || 0), 0);
-  if (asJson) { console.log(JSON.stringify({ headline: { 止まりすぎ: total, perSeedAvg: avg.stallsOver30 }, rows, avg }, null, 2)); return; }
-  console.log('止まりすぎ（30 s 以上、0.2 m 以内で静止）: 合計 ' + total + '  / seed 平均 ' + avg.stallsOver30.toFixed(2));
-  console.log('file: ' + file + '  seconds: ' + seconds + '  contact-r: ' + contactR);
-  console.log('seed  止まりすぎ(c2,主)  15秒で家に戻した回数(c1,動きとして集計)  contacts(a)  carriageway(b)  console.error  pageerror');
-  for (const r of rows) {
-    console.log([r.seed, r.stallsOver30, r.stallHides, r.contacts, r.carriageway, r.errors.console, r.errors.pageerror].map(v => String(v).padStart(8)).join(' ') + (r.error ? '  ERROR: ' + r.error : ''));
+  const sum = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
+  const total = sum('stallsOver30');
+  const totalStill = sum('stillHides');
+  const totalStall15 = sum('stallHides');
+  if (asJson) {
+    console.log(JSON.stringify({
+      headline: {
+        '止まりすぎ30s': total,
+        '静止して家に戻された10s': totalStill,
+        '15秒で家に戻した回数': totalStall15,
+        perSeedAvg: { '止まりすぎ30s': avg.stallsOver30, '静止して家に戻された10s': avg.stillHides, '15秒で家に戻した回数': avg.stallHides },
+      },
+      rows, avg,
+    }, null, 2));
+    return;
   }
-  console.log('avg   ' + keys.map(k => avg[k].toFixed(2)).join(' / ') + '   (順: 止まりすぎ / 家に戻した / contacts / carriageway)');
+  console.log('止まりすぎ（30 s 以上、0.2 m 以内で静止）: 合計 ' + total + '  / seed 平均 ' + avg.stallsOver30.toFixed(2));
+  console.log('静止して家に戻された回数（10 秒以上、半径 0.2 m 以内で静止してから消えた）: 合計 ' + totalStill + '  / seed 平均 ' + avg.stillHides.toFixed(2));
+  console.log('15秒で家に戻した回数（止まった時間が 15 s を超えて消えた。仕組みどおりの動き）: 合計 ' + totalStall15 + '  / seed 平均 ' + avg.stallHides.toFixed(2));
+  console.log('file: ' + file + '  seconds: ' + seconds + '  contact-r: ' + contactR);
+  console.log('seed  止まりすぎ(c2,主)  静止して家に戻された(c3,主)  15秒で家に戻した(c1,参考)  contacts(a)  carriageway(b)  console.error  pageerror');
+  for (const r of rows) {
+    console.log([r.seed, r.stallsOver30, r.stillHides, r.stallHides, r.contacts, r.carriageway, r.errors.console, r.errors.pageerror].map(v => String(v).padStart(8)).join(' ') + (r.error ? '  ERROR: ' + r.error : ''));
+  }
+  console.log('avg   ' + keys.map(k => avg[k].toFixed(2)).join(' / ') + '   (順: 止まりすぎ / 静止して家に戻した / 15秒で家に戻した / contacts / carriageway)');
 }
