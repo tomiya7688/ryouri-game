@@ -1,13 +1,12 @@
 {
-  "round": "2026-12-23-r21",
+  "round": "2026-12-23-r22",
+  "shortfall_reason": "R21 の残りは、店の前の北側の出入口（街の配置データ）と歩道の小物の移動（同じ配置ファイル）に限られ、担当ファイルが重なるため、並列にできる 6 件に絞った",
   "tasks": [
-    {"name": "一膳食堂の窓：夜（22時）に窓の明かりが読めるよう、時刻で変わる発光を窓の材質に足す（src/shopfront.js のみ）", "model": "haiku", "files": ["src/shopfront.js"]},
-    {"name": "通行人の出現点を見直し、画面内の人数を増やす（src/world.js の出現点配列のみ。WALKER_COUNT は変えない）", "model": "haiku", "files": ["src/world.js"]},
-    {"name": "通行人の手首の首：手のひらの上端を細くして、指と手首の間に境目を作る（src/people.js のみ。乱数の順番と三角形 7000 以下を守る）", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "歩道の街灯の柱を、歩道の端へ寄せる（src/city.js のみ。電線と当たり判定の数は変えない）", "model": "haiku", "files": ["src/city.js"]},
-    {"name": "夜の点光源の配置案を作る（コードは変えない。docs/reference/night-light-r21.md のみ）", "model": "haiku", "files": ["docs/reference/night-light-r21.md"]},
-    {"name": "静止して家に戻された回数の計測を、デバッグ版で 600 秒・シード 1〜4 で行い、結果を docs/reference/stall-r21.md に記録する", "model": "haiku", "files": ["docs/reference/stall-r21.md"]},
-    {"name": "設計書の実装状況表の撮影確認の欄を、実際の状態（魚市場は見た目実装・画面未確認など）に直す（docs/game-design.md のみ）", "model": "haiku", "files": ["docs/game-design.md"]},
-    {"name": "決定表に R20 の結果の行を足す：夜は点光源が必要、手首の首は保留、通行人の出現点 22 か所（docs/decisions.md のみ）", "model": "haiku", "files": ["docs/decisions.md"]}
+    {"name": "夜の局所的な点光源を実装する（docs/reference/night-light-r21.md の計画どおり、7 灯、上限 8、点灯は 19:00〜5:00、影なし）。src/world.js の setTimeOfDay に追加し、他のファイルは変えない", "model": "haiku", "files": ["src/world.js"]},
+    {"name": "歩道の小物（GLB の箱と植え込み）の位置を、通路が建物側で 1.2 m 以上空くように、src/assets/models/street_sidewalk.json の位置だけ動かす。当たり判定の数と店の配置は変えない", "model": "haiku", "files": ["src/assets/models/street_sidewalk.json"]},
+    {"name": "店の前の北側に出入口を足す計画を書く（コードは変えない）。docs/reference/north-entrance-plan.md のみ", "model": "haiku", "files": ["docs/reference/north-entrance-plan.md"]},
+    {"name": "R21 の結果（出現点 40、一膳食堂の夜の窓、街灯の保留、手首の首の保留）を docs/decisions.md の行に記録する", "model": "haiku", "files": ["docs/decisions.md"]},
+    {"name": "設計書の実装状況表に、R21 の結果（出現点 40、一膳食堂の夜の窓、点光源は実装中）を反映する（docs/game-design.md のみ）", "model": "haiku", "files": ["docs/game-design.md"]},
+    {"name": "現在の main で通行人の画面内の人数を、正面と側面の 2 視点で計測し docs/reference/walkers-r22.md に記録する（コードは変えない）", "model": "haiku", "files": ["docs/reference/walkers-r22.md"]}
   ]
 }
