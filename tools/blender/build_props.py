@@ -187,6 +187,36 @@ def tree_grate(x, z):
         box((x, cy, z + off), (s - t, h, 0.04), GRATE_IRON)
 
 
+def root_flare(x, z):
+    """幹の根元の根張り（見た目だけ）。下が広く、上へ短く絞れて幹に溶け込む平たいすそ。
+    乱数を使わない（LEAF_RNG も幹の乱数列も変えない）。断面は少し波打たせて、丸い筒に見せない。"""
+    # (高さ, 半径) の列。下端は地面の蓋（格子の下）、上端は幹の表面の内側に入れて継ぎ目を隠す
+    prof = [(0.0, 0.44), (0.06, 0.42), (0.12, 0.36), (0.2, 0.3), (0.3, 0.25)]
+    sides = 12
+    bm = bmesh.new()
+    rings = []
+    for h, r in prof:
+        ring = []
+        for k in range(sides):
+            ang = 2 * math.pi * k / sides
+            rr = r * (1 + 0.1 * math.cos(3 * ang))          # 3 か所のこぶ（根の筋）
+            ring.append(bm.verts.new(Vector(bl(x + math.cos(ang) * rr, h, z + math.sin(ang) * rr))))
+        rings.append(ring)
+    for i in range(len(rings) - 1):
+        for k in range(sides):
+            bm.faces.new((rings[i][k], rings[i][(k + 1) % sides], rings[i + 1][(k + 1) % sides], rings[i + 1][k]))
+    bm.faces.new(rings[0])
+    bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    me = bpy.data.meshes.new('root_flare')
+    bm.to_mesh(me); bm.free()
+    obj = bpy.data.objects.new('root_flare', me)
+    bpy.context.collection.objects.link(obj)
+    obj.data.materials.append(BARK)
+    shade_smooth(obj)
+    return obj
+
+
 def tree(x, z):
     """街路樹（ケヤキ風）：根元が張り出し（根張り）、上へ細くなる幹。幹の上部から 5 本の太い枝、
     その枝からさらに小枝が出る。樹冠は小さな葉のカード（平たい四角）の房で、3 段の緑の頂点色を
@@ -196,6 +226,7 @@ def tree(x, z):
     tube([(x, 0.0, z), (x + 0.01, 0.3, z), (x + 0.0, 0.9, z + 0.01), (x - 0.03, 1.7, z + 0.02),
           (x - 0.01, 2.4, z), (x + 0.04, 2.9, z - 0.02)],
          [0.36, 0.24, 0.19, 0.15, 0.12, 0.09], 12, BARK, noise=0.08)
+    root_flare(x, z)
     tree_grate(x, z)
     tones = sorted(random.sample(LEAF_COLS, 3), key=LEAF_COLS.index)   # この木の葉の 3 段（濃い・中・黄緑）
     cards = []
