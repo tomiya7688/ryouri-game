@@ -14,13 +14,13 @@
 //   (a) contacts        : 見えている通行人が、当たり判定の箱から半径 0.3 m（--contact-r で変更可）以内に入った回数
 //                         （world.blocked(x, z, 0.3) が「true」に変わった所を 1 回と数える）
 //   (b) carriageway     : 見えている通行人の z が、車道の帯（-1.05..5.55）の外から中へ入った回数
-//   (c2) 止まりすぎ     : 見えていて、直前の基準点から 0.2 m 以上離れずに 30 s たった区間の数【見出しの数（主）】
+//   (c2) 止まりすぎ 30 s : 見えていて、直前の基準点から 0.2 m 以上離れずに 30 s たった区間の数（消える前の止まりは数えられない。参考）
 //                         （離れたら基準点を今の位置に取り直す。1 つの区間は 1 回だけ数える）
 //                         決定（docs/decisions.md）: 半径 0.2 m 以内で 30 s 以上止まったら「止まりすぎ」
 //   (c1) 15秒で家に戻した回数（動きとして集計）
 //                         : 止まった時間が STALL_SEC（15 s）を超えて、hideWalker で消えた回数。
 //                           仕組みどおりの動きなので「止まりすぎ」には数えない（参考値として別に出す）
-//   (c3) 静止して家に戻された回数【見出しの数（2つ目）】
+//   (c3) 静止して家に戻された 10 秒【見出しの数（主）】
 //                         : hideWalker で消える直前に、0.2 m 以内で 10 s 以上静止していた（基準点から離れていない）回数。
 //                           15 s で消えた人は 30 s に届かないので (c2) では 0 になる。その隠れた分をここで見せる。
 
@@ -183,20 +183,20 @@ function summarize(rows) {
   if (asJson) {
     console.log(JSON.stringify({
       headline: {
-        '止まりすぎ30s': total,
         '静止して家に戻された10s': totalStill,
+        '止まりすぎ30s': total,
         '15秒で家に戻した回数': totalStall15,
-        perSeedAvg: { '止まりすぎ30s': avg.stallsOver30, '静止して家に戻された10s': avg.stillHides, '15秒で家に戻した回数': avg.stallHides },
+        perSeedAvg: { '静止して家に戻された10s': avg.stillHides, '止まりすぎ30s': avg.stallsOver30, '15秒で家に戻した回数': avg.stallHides },
       },
       rows, avg,
     }, null, 2));
     return;
   }
-  console.log('止まりすぎ（30 s 以上、0.2 m 以内で静止）: 合計 ' + total + '  / seed 平均 ' + avg.stallsOver30.toFixed(2));
-  console.log('静止して家に戻された回数（10 秒以上、半径 0.2 m 以内で静止してから消えた）: 合計 ' + totalStill + '  / seed 平均 ' + avg.stillHides.toFixed(2));
+  console.log('静止して家に戻された 10 秒（10 秒以上、半径 0.2 m 以内で静止してから消えた）: 合計 ' + totalStill + '  / seed 平均 ' + avg.stillHides.toFixed(2));
+  console.log('止まりすぎ 30 s（消える前の止まりは数えられない）（30 s 以上、0.2 m 以内で静止）: 合計 ' + total + '  / seed 平均 ' + avg.stallsOver30.toFixed(2));
   console.log('15秒で家に戻した回数（止まった時間が 15 s を超えて消えた。仕組みどおりの動き）: 合計 ' + totalStall15 + '  / seed 平均 ' + avg.stallHides.toFixed(2));
   console.log('file: ' + file + '  seconds: ' + seconds + '  contact-r: ' + contactR);
-  console.log('seed  止まりすぎ(c2,主)  静止して家に戻された(c3,主)  15秒で家に戻した(c1,参考)  contacts(a)  carriageway(b)  console.error  pageerror');
+  console.log('seed  止まりすぎ30s(c2,参考)  静止して家に戻された10s(c3,主)  15秒で家に戻した(c1,参考)  contacts(a)  carriageway(b)  console.error  pageerror');
   for (const r of rows) {
     console.log([r.seed, r.stallsOver30, r.stillHides, r.stallHides, r.contacts, r.carriageway, r.errors.console, r.errors.pageerror].map(v => String(v).padStart(8)).join(' ') + (r.error ? '  ERROR: ' + r.error : ''));
   }
