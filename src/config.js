@@ -11,7 +11,6 @@ const deepFreeze = (o) => {
 export const CONFIG = deepFreeze({
   // 時間（分単位。1440 = 24:00）
   startDay: 1,                   // 設計に値なし（code: state.js:21 で使う開始日。現状の値を維持）
-  startMinute: 6 * 60,           // 一日の始まり 6:00。設計 docs/game-design.md §2、決定は docs/decisions.md「一日の始まり」（実装は次のラウンドで state.js に反映）
   wakeMinute: 6 * 60,            // 設計 §2：一日の始まり 6:00（前日の 24:00 に就寝）
   walkInStart: 9 * 60,           // 設計 §2：営業（来店注文）9:00〜
   walkInEnd: 17 * 60,            // 設計 §2：営業（来店注文）〜17:00
