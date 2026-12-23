@@ -1384,6 +1384,21 @@ def house_window(M, xa, xb, ya, yb, zf, s, name):
     box(xa - 0.45, xa - 0.07, ya - 0.05, yb + 0.05, zf, zf + s * 0.03, M['shutter'], name + '_shutter')
 
 
+def house_window_end(M, za, zb, ya, yb, xf, s, name):
+    """横の壁（家の両端の壁、x の面）に付く窓。house_window と同じ部品（枠、ガラス、窓台、雨戸）を、
+    壁の向き（x）に付ける。za, zb は窓の奥行き方向（z）の範囲、xf は壁の面（x）、s は外向き（-1 西、+1 東）。"""
+    def xr(d0, d1):
+        return sorted([xf + s * d0, xf + s * d1])
+    lo, hi = xr(0, 0.05)
+    box(lo, hi, ya - 0.05, yb + 0.05, za - 0.05, zb + 0.05, M['wood'], name + '_frame')
+    lo, hi = xr(0.05, 0.06)
+    box(lo, hi, ya, yb, za, zb, M['glass'], name + '_glass')
+    lo, hi = xr(0, 0.14)
+    box(lo, hi, ya - 0.1, ya - 0.05, za - 0.1, zb + 0.1, M['wood'], name + '_sill')
+    lo, hi = xr(0, 0.03)
+    box(lo, hi, ya - 0.05, yb + 0.05, za - 0.45, za - 0.07, M['shutter'], name + '_shutter')
+
+
 def house_wall(name, x0, x1, y0, y1, z0, z1, M):
     """家の壁の 1 部品。UV を付け、頂点色（HOUSE_TINT）で白っぽいクリームに寄せる。"""
     o = s2_uv(box(x0, x1, y0, y1, z0, z1, M['wall'], name))
@@ -1467,6 +1482,13 @@ def build_house(h, i, M):
         house_window(M, x0 + ra, x0 + rb, 4.1, 4.9, zf, s, f'{tag}_win2_{k}')
     for k, (ra, rb) in enumerate([(0.6, 1.3), (4.3, 5.0)]):
         house_window(M, x0 + ra, x0 + rb, 1.3, 2.1, zf, s, f'{tag}_win1_{k}')
+    # 両端の壁（x0 側の西、x1 側の東）にも各階 2 つ。奥行きの中心（z0 + 3.75）に対して左右対称。
+    # 1 階は、横の壁の戸（door: 'side'）と表札・玄関の段の位置（z0 + 3.2 .. 4.8）を避ける
+    for xf, se, side in ((x0, -1, 'w'), (x1, 1, 'e')):
+        for k, (za, zb) in enumerate([(z0 + 1.9, z0 + 2.6), (z0 + 4.9, z0 + 5.6)]):
+            house_window_end(M, za, zb, 4.1, 4.9, xf, se, f'{tag}_endwin2{side}_{k}')
+        for k, (za, zb) in enumerate([(z0 + 1.0, z0 + 1.7), (z0 + 5.8, z0 + 6.5)]):
+            house_window_end(M, za, zb, 1.3, 2.1, xf, se, f'{tag}_endwin1{side}_{k}')
     # 洗濯竿と洗濯物（2 階の窓の下）
     box(x0 + 0.2, x0 + 0.9, 3.6, 3.7, zf, zf + s * 0.5, M['wood'], f'{tag}_rod')
     box(x0 + 0.3, x0 + 0.7, 2.9, 3.6, zf + s * 0.45, zf + s * 0.5, M['cloth'], f'{tag}_cloth')
