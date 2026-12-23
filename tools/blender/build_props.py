@@ -114,6 +114,7 @@ def tube(path, radii, sides, material, noise=0.0):
     return obj
 
 
+LEAF_RNG = random.Random(1307)                    # 葉カード専用の乱数（幹・枝・植え込みの乱数列を変えない）
 LEAF_CARD = bpy.data.materials.new('leaf_card')
 LEAF_CARD.use_nodes = True
 _nt = LEAF_CARD.node_tree
@@ -131,27 +132,27 @@ def leaf_card_cluster(cards, center, spread, n, tones):
     dark, mid, light = tones
     for _ in range(n):
         while True:
-            p = Vector((random.uniform(-1, 1), random.uniform(-1, 1), random.uniform(-1, 1)))
+            p = Vector((LEAF_RNG.uniform(-1, 1), LEAF_RNG.uniform(-1, 1), LEAF_RNG.uniform(-1, 1)))
             if p.length <= 1:
                 break
         x = center[0] + p.x * spread
         y = max(center[1] + p.y * spread * 0.6, 2.62)   # 葉の下端が歩道から 2.6 m を割らないように
         z = center[2] + p.z * spread
-        w = random.uniform(0.022, 0.03)
-        h = w * random.uniform(0.75, 1.0)
-        rot = (Matrix.Rotation(random.uniform(0, 2 * math.pi), 4, 'Y')
-               @ Matrix.Rotation(random.uniform(-1.1, 1.1), 4, 'X')
-               @ Matrix.Rotation(random.uniform(-0.5, 0.5), 4, 'Z'))
+        w = LEAF_RNG.uniform(0.025, 0.034)   # 前より約 13% 大きく（密に見せる）
+        h = w * LEAF_RNG.uniform(0.75, 1.0)
+        rot = (Matrix.Rotation(LEAF_RNG.uniform(0, 2 * math.pi), 4, 'Y')
+               @ Matrix.Rotation(LEAF_RNG.uniform(-1.1, 1.1), 4, 'X')
+               @ Matrix.Rotation(LEAF_RNG.uniform(-0.5, 0.5), 4, 'Z'))
         c = Vector(bl(x, y, z))
         corners = [rot @ Vector(q) + c for q in ((-w / 2, 0, -h / 2), (w / 2, 0, -h / 2),
                                                  (w / 2, 0, h / 2), (-w / 2, 0, h / 2))]
         if p.y < -0.3:
             base = dark
         elif p.y < 0.2:
-            base = random.choice((dark, mid))
+            base = LEAF_RNG.choice((dark, mid))
         else:
-            base = random.choice((mid, light))
-        j = random.uniform(-0.03, 0.03)
+            base = LEAF_RNG.choice((mid, light))
+        j = LEAF_RNG.uniform(-0.03, 0.03)
         cards.append((corners, tuple(min(1.0, max(0.0, v + j)) for v in base)))
 
 
@@ -229,15 +230,15 @@ def tree(x, z):
         for _ in range(4 if is_main else 3):
             c = (tip[0] + random.uniform(-0.18, 0.18), tip[1] + 0.06 + random.uniform(-0.06, 0.12),
                  tip[2] + random.uniform(-0.18, 0.18))
-            leaf_card_cluster(cards, c, 0.2 if is_main else 0.15, 36 if is_main else 20, tones)
+            leaf_card_cluster(cards, c, 0.2 if is_main else 0.15, 42 if is_main else 24, tones)
     for p1, p2, _a in mids:                 # 太い枝の途中にも、房を付ける
         for _ in range(2):
             c = (p2[0] + random.uniform(-0.15, 0.15), p2[1] + 0.2 + random.uniform(-0.05, 0.1),
                  p2[2] + random.uniform(-0.15, 0.15))
-            leaf_card_cluster(cards, c, 0.22, 20, tones)
+            leaf_card_cluster(cards, c, 0.22, 24, tones)
     for _ in range(6):                      # 樹冠の内側：まばらに（枝が透けて見えるように）
         leaf_card_cluster(cards, (x + random.uniform(-0.6, 0.6), 3.4 + random.uniform(-0.2, 0.2),
-                                  z + random.uniform(-0.6, 0.6)), 0.3, 30, tones)
+                                  z + random.uniform(-0.6, 0.6)), 0.3, 36, tones)
     canopy = leaf_canopy(cards)
     CARD_COUNTS.append(len(cards))
     # 最後の保証：葉の頂点が 2.55 m より下に出たら持ち上げる（塊の下端が歩道から 2.5 m を割らないように）
