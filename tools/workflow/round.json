@@ -1,13 +1,13 @@
 {
-  "round": "2026-12-23-r15",
+  "round": "2026-12-23-r16",
   "tasks": [
-    {"name": "家 10 番の西側の端の壁に窓を付ける（build_house の端の壁。street_houses.glb のみ再生成。JSON は変えない）", "model": "haiku", "files": ["tools/blender/build_street.py", "src/assets/models/street_houses.glb"]},
-    {"name": "コンビニの東の面（見える側）に、窓と看板帯の見た目だけを足す（当たり判定は追加しない）", "model": "haiku", "files": ["src/districts.js"]},
-    {"name": "止まりの計測に、静止して 10 秒以上で家に戻された回数を追加する（tools/sim/stall_check.cjs のみ。シミュレーションは変えない）", "model": "haiku", "files": ["tools/sim/stall_check.cjs"]},
-    {"name": "車の向きと駐車場を撮影で確かめ、docs/reference/cars-check-r15.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/cars-check-r15.md"]},
-    {"name": "人の頭と顔の陰影を整える（乱数の順番・身長・色は変えない。三角形は 7000 未満）", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "切った面の見える隙間を約 1 cm に広げる（見た目のみ。当たり判定と駒の数は変えない）", "model": "haiku", "files": ["src/cutting3d.js"]},
-    {"name": "南の歩道の通路の歩行を撮影で確かめ、docs/reference/walk-check-r15.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/walk-check-r15.md"]},
-    {"name": "決定表と実装状況の表を、r12〜r14 の結果に合わせて更新する（コードは変えない）", "model": "haiku", "files": ["docs/game-design.md", "docs/decisions.md"]}
+    {"name": "駐車場の撮り直し：指定の視点で駐車場が映る位置を探し、docs/reference/lot-check-r16.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/lot-check-r16.md"]},
+    {"name": "トマトの中身の色を皮と区別できる色にする（切り口の見え方のみ。物理・ピース数は変えない）", "model": "haiku", "files": ["src/cutting3d.js"]},
+    {"name": "止まりの計測の再現性：同じ seed で 39 と 49 が出る原因を調べ、stall_check.cjs を直す（シミュレーションは変えない）", "model": "haiku", "files": ["tools/sim/stall_check.cjs"]},
+    {"name": "遠景の町並みを、通りの高さ（1.6m）から見える位置と高さに合わせて作り直す（far_town の生成のみ。当たり判定を増やさない）", "model": "haiku", "files": ["tools/blender/build_far_town.py", "src/assets/models/far_town.glb", "src/assets/models/far_town.json"]},
+    {"name": "夜 22:00 の店先（一膳食堂とコンビニ）の見え方を撮影し、docs/reference/night-shop-check.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/night-shop-check.md"]},
+    {"name": "1階の店内の明かりを、通りの高さから見えるように、店先の窓の奥の面を明るくする（src/shopfront.js のみ）", "model": "haiku", "files": ["src/shopfront.js"]},
+    {"name": "街路樹の根元を広げ、幹の根本に小さな根張りを付ける（build_props.py と street_props.glb のみ。JSON は変えない）", "model": "haiku", "files": ["tools/blender/build_props.py", "src/assets/models/street_props.glb"]},
+    {"name": "街の通行人の数を、見た目が寂しくない数に増やす（WALKER_COUNT の定数のみ。16 から上げ、上限は 24。撮影で確認し、歩行テストも通す）", "model": "haiku", "files": ["src/world.js"]}
   ]
 }
