@@ -109,6 +109,17 @@ function buildConvenience(world) {
   vbox(world, 1.4, 2.35, 0.06, -73.2, 1.2, zf + 0.08, 0x9cc3d8, 0x5f8397);   // 出入口の戸
   for (const x of [-75.2, -69.4]) vbox(world, 0.14, 2.5, 0.12, x, 1.6, zf + 0.05, 0xdfe4e8, 0xb8bec6);
   vbox(world, 0.12, 2.5, 0.12, gx + 0.8, 1.6, zf + 0.05, 0xdfe4e8, 0xb8bec6);
+  // 東の面（x -67）：ガラスの窓帯と、赤い看板帯（正面と同じ作り。当たり判定は足さない）
+  const xe = x0 + w;                     // -67
+  const ez = z0 + d / 2;                 // -10（東の面の中央）
+  vbox(world, 0.08, 2.5, 6.4, xe + 0.04, 1.6, ez, 0x3b5469, 0x1c2630);            // 窓ガラス
+  for (const dz of [-3.2, 0, 3.2]) vbox(world, 0.1, 2.5, 0.12, xe + 0.05, 1.6, ez + dz, 0xdfe4e8, 0xb8bec6);
+  vbox(world, 0.12, 2.5, 0.12, xe + 0.05, 1.6, ez - 3.26, 0xdfe4e8, 0xb8bec6);
+  vbox(world, 0.12, 2.5, 0.12, xe + 0.05, 1.6, ez + 3.26, 0xdfe4e8, 0xb8bec6);
+  vbox(world, 0.18, 0.12, 7.8, xe + 0.01, 4.1, ez, 0xffffff, 0xe6e6e6);           // 看板の白い縁（上）
+  vbox(world, 0.18, 0.9, 7.8, xe + 0.01, 3.6, ez, 0xd32f2f, 0xa51f1f);            // 赤い地
+  vbox(world, 0.18, 0.12, 7.8, xe + 0.01, 3.1, ez, 0xffffff, 0xe6e6e6);           // 看板の白い縁（下）
+  vbox(world, 0.2, 0.36, 6.2, xe + 0.01, 3.6, ez, 0xffffff, 0xeeeeee);            // 白い文字の線
   // ATM（正面の脇、ガラスの右）
   vbox(world, 0.8, 1.7, 0.55, -68.4, 0.85, zf + 0.28, 0x4a5058, 0x2c3138);
   vbox(world, 0.46, 0.26, 0.02, -68.4, 1.35, zf + 0.57, 0x7fd0ff, 0x2a6fb0, { emissive: 0x3a9ee0, intensity: 0.6 });
