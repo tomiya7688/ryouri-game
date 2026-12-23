@@ -230,15 +230,15 @@ def tree(x, z):
         for _ in range(4 if is_main else 3):
             c = (tip[0] + random.uniform(-0.18, 0.18), tip[1] + 0.06 + random.uniform(-0.06, 0.12),
                  tip[2] + random.uniform(-0.18, 0.18))
-            leaf_card_cluster(cards, c, 0.2 if is_main else 0.15, 42 if is_main else 24, tones)
+            leaf_card_cluster(cards, c, 0.2 if is_main else 0.15, 53 if is_main else 30, tones)
     for p1, p2, _a in mids:                 # 太い枝の途中にも、房を付ける
         for _ in range(2):
             c = (p2[0] + random.uniform(-0.15, 0.15), p2[1] + 0.2 + random.uniform(-0.05, 0.1),
                  p2[2] + random.uniform(-0.15, 0.15))
-            leaf_card_cluster(cards, c, 0.22, 24, tones)
+            leaf_card_cluster(cards, c, 0.22, 30, tones)
     for _ in range(6):                      # 樹冠の内側：まばらに（枝が透けて見えるように）
         leaf_card_cluster(cards, (x + random.uniform(-0.6, 0.6), 3.4 + random.uniform(-0.2, 0.2),
-                                  z + random.uniform(-0.6, 0.6)), 0.3, 36, tones)
+                                  z + random.uniform(-0.6, 0.6)), 0.3, 45, tones)
     canopy = leaf_canopy(cards)
     CARD_COUNTS.append(len(cards))
     # 最後の保証：葉の頂点が 2.55 m より下に出たら持ち上げる（塊の下端が歩道から 2.5 m を割らないように）
