@@ -1,13 +1,13 @@
 {
-  "round": "2026-12-21-r12",
+  "round": "2026-12-23-r13",
   "tasks": [
-    {"name": "街の建物の GLB を作り直して、風化したモルタルの見た目を街に出す（ビルドの出力のみ）", "model": "haiku", "files": ["src/assets/models/street_buildings.glb"]},
-    {"name": "通行人の手のひらに関節の線を入れ、ミトンに見えないようにする", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "設計書の数値（初期資金、評判、店の料金など）を、ゲームの設定ファイルにまとめる（動きは変えない）", "model": "haiku", "files": ["src/config.js"]},
-    {"name": "スーパーとコンビニの外観を、道から区別できるように作る（既存の区域の位置に合わせる）", "model": "haiku", "files": ["src/districts.js"]},
-    {"name": "包丁で切った面の色を、食材の種類で変える（見た目のみ）", "model": "haiku", "files": ["src/cutting3d.js"]},
-    {"name": "A 型看板の文字の大きさと余白を整える（JSON は変えない）", "model": "haiku", "files": ["tools/blender/build_sidewalk.py"]},
-    {"name": "店の2階の漆喰面に、雨だれの染みと小さなひびを足す（テクスチャ生成の外で、家のファイルは変えない）", "model": "haiku", "files": ["src/shopfront.js"]},
-    {"name": "docs/game-design.md の実装状況を、r11 の取り込み後の状態に合わせて直す（コードは変えない）", "model": "haiku", "files": ["docs/game-design.md"]}
+    {"name": "通行人の手：手首に向かって細くなる手のひらの輪郭と、親指の別形状（見た目のみ、乱数の順番は変えない）", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "スーパーの正面を塞ぐ非コライダーの建物（x −83〜−69、z 9〜20）の正体を特定し、報告書を書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/supermarket-block.md"]},
+    {"name": "通り全体を撮り直して、指摘項目ごとの状態を書く（撮影と報告のみ、コードは変えない）", "model": "haiku", "files": ["docs/reference/street-check-r13.md"]},
+    {"name": "一日の始まりを 6:00 にする（決定表どおり、src/game/state.js の startMinute のみ）", "model": "haiku", "files": ["src/game/state.js"]},
+    {"name": "止まりすぎの計測を、決定表の基準（30 秒、半径 0.2 m）で数えるように tools/sim/stall_check.cjs を直す", "model": "haiku", "files": ["tools/sim/stall_check.cjs"]},
+    {"name": "南の電柱（z 7.4）を縁石側（z 5.6）へ移す（src/city.js のみ）", "model": "haiku", "files": ["src/city.js"]},
+    {"name": "木の上限を 4 MB にし、葉のカードを少し大きくして樹冠の密度を上げる（build_props.py と street_props.glb のみ）", "model": "haiku", "files": ["tools/blender/build_props.py", "src/assets/models/street_props.glb"]},
+    {"name": "決定表の値を src/config.js に反映する（止まりすぎ 30 秒、歩く速さ、一日の始まり 6:00。他のファイルは変えない）", "model": "haiku", "files": ["src/config.js"]}
   ]
 }
