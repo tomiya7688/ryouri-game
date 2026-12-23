@@ -12,7 +12,7 @@ const COLORS = {
 // 切った面（中身）の色。外側の皮の色（COLORS）とは別にする
 const INSIDE = {
   '玉ねぎ': 0xf1ecf6, 'ビーツ': 0xb3244f, 'ジャガイモ': 0xf4ecd6, 'キャベツ': 0xd3ecaa,
-  'ニンジン': 0xf9a450, 'トマト': 0xe8523f, 'ナス': 0xe6efc2, '大根': 0xfbfaf2,
+  'ニンジン': 0xf9a450, 'トマト': 0xf3e2a8, 'ナス': 0xe6efc2, '大根': 0xfbfaf2,
 };
 
 export class CutView {
