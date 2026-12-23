@@ -242,9 +242,12 @@ def nobori(idx, x, z, pole_color):
     o.data.materials.append(mat(f'nobori_base_{idx}', pole_color, 0.7))
 
 
-BICYCLES = [(-19, -3.4, 'blue', False), (1.5, -3.1, 'red', True), (15, -3.6, 'black', False)]
-BINS = [(0.5, -3.7, BIN_GREEN), (-4, -3.7, BIN_BLUE)]
-ABOARDS = [(-5, -3.5), (13, -3.5)]   # 北側の歩道（z -4.5..-2.4）の中。縁石（z -2.4）から 0.6 m 以上あける
+# 北側の歩道：建物の面 z -4.5、縁石 z -1.5。建物側に 1.2 m 以上あける（物の奥側の端を z -3.25 より手前にする）。
+# ゴミ箱は z -3.25..-2.75（中心 -3.0）、A 型看板は z -3.25..-2.35（中心 -2.8）。
+# 自転車（x 1.5）は、ゴミ箱（x 0.25..0.75）の位置に後輪が重ならないよう、奥行きを z -2.5 へ出す。
+BICYCLES = [(-19, -3.4, 'blue', False), (1.5, -2.5, 'red', True), (15, -3.6, 'black', False)]
+BINS = [(0.5, -3.0, BIN_GREEN), (-4, -3.0, BIN_BLUE)]
+ABOARDS = [(-5, -2.8), (13, -2.8)]
 NOBORI = [(-20, -3.2), (8, -3.2), (19, -3.2)]
 
 def game_bounds(objs):
