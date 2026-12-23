@@ -76,6 +76,11 @@ export class CutView {
     const tmp = new THREE.BoxGeometry(1, 1, 1);     // 面の順は +x,-x,+y,-y,+z,-z（各 4 頂点）
     const tp = tmp.attributes.position, tn = tmp.attributes.normal, ti = tmp.index;
     const L = session.L, W = session.W, eps = 1e-6;
+    // 真上から見たときの見え方：切った面は縦の薄い板で、真上からはほぼ見えない。
+    // そこで各ピースの上面（天板）の中央に、中身の色の小さな面を入れ、周りを皮の色の縁にする。
+    // 形（頂点の位置・当たり判定）は変えない。見た目だけ。
+    const TOP_FACE = 2;        // BoxGeometry の面の順で +y（4 頂点ずつ）
+    const INNER = 0.55;        // 中身の面の大きさ（天板の幅に対する比）
     for (const p of list) {
       const sx = Math.max(p.dx * CM - GAP_CM * CM, p.dx * CM * MIN_RATIO, 0.0005);
       const sy = this.H * CM * 0.98;
@@ -94,7 +99,34 @@ export class CutView {
         const c = cutFace[Math.floor(v / 4)] ? inside : skin;
         col.push(c.r, c.g, c.b);
       }
-      for (let k = 0; k < ti.count; k++) idx.push(base + ti.getX(k));
+      for (let k = 0; k < ti.count; k++) {
+        // 天板は下の 4 頂点（縁）と内側の 4 頂点で作り直すので、箱の天板の三角形は使わない
+        if (Math.floor(ti.getX(k) / 4) === TOP_FACE) continue;
+        idx.push(base + ti.getX(k));
+      }
+      // 天板：外周 4 頂点（皮）と内側 4 頂点（中身）。箱の天板と同じ巻き方にそろえる
+      // 外周の 4 隅（上から見て反時計回り）
+      const top = [[-0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0.5, -0.5]];
+      const capBase = pos.length / 3;
+      const yTop = BOARD_TOP_Y + this.H * CM / 2 + 0.5 * sy;
+      for (const [x, z] of top) {
+        pos.push(x * sx + cx, yTop, z * sz + cz);
+        nrm.push(0, 1, 0);
+        col.push(skin.r, skin.g, skin.b);
+      }
+      for (const [x, z] of top) {
+        pos.push(x * INNER * sx + cx, yTop, z * INNER * sz + cz);
+        nrm.push(0, 1, 0);
+        col.push(inside.r, inside.g, inside.b);
+      }
+      for (let i = 0; i < 4; i++) {
+        const j = (i + 1) % 4;
+        // 外周 i→j と内側 j, i の四角形（2 つの三角形）
+        idx.push(capBase + i, capBase + j, capBase + 4 + j);
+        idx.push(capBase + i, capBase + 4 + j, capBase + 4 + i);
+      }
+      idx.push(capBase + 4, capBase + 5, capBase + 6);
+      idx.push(capBase + 4, capBase + 6, capBase + 7);
     }
     tmp.dispose();
     const geo = new THREE.BufferGeometry();
