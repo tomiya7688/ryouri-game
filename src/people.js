@@ -216,8 +216,13 @@ const HAND_TILT = 0.16;
 function hand(B, s, W, skin) {
   const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -HAND_TILT);
   const at = p => new THREE.Vector3(...p).applyQuaternion(q).add(new THREE.Vector3(...W)).toArray();
-  // 手のひら（幅 0.08・長さ 0.1・厚さ 0.036）
-  B.put(new THREE.SphereGeometry(0.04, 10, 7), skin, at([0, -0.05, 0]), q, [0.45, 1.25, 1]);
+  // 手のひら。手首（上、幅 0.044）から指の付け根（下、幅 0.078）へ広がる、先細りの形。厚さは 0.036 で一定。
+  // 球の頂点を、高さごとの幅で書き換えて作る（だ円体にしない）
+  const palm = reshape(new THREE.SphereGeometry(1, 10, 7), (x, y, z) => {
+    const w = 0.031 - 0.009 * y;                       // 高さ y（+1 が手首、-1 が指の付け根）での半幅
+    return [x * 0.018, y * 0.05, z * w];
+  });
+  B.put(palm, skin, at([0, -0.05, 0]), q);
   // 指（親指側の人差し指が +z。長さは 人差し指・中指・薬指・小指）。4本は別々の管で、指どうしは 0.0045 m ほど離す。
   // 付け根は手のひらの下端より 0.005 m 上（手のひらの中）に入れ、指の先は丸いカプセル
   const fingers = [[0.0278, 0.05], [0.0093, 0.056], [-0.0093, 0.05], [-0.0278, 0.04]];
@@ -225,9 +230,14 @@ function hand(B, s, W, skin) {
   for (const [z, L] of fingers) {
     B.put(new THREE.CapsuleGeometry(FR, L, 3, 6), skin, at([-s * 0.002, -0.095 - (L / 2 + FR), z]), q);
   }
-  // 親指（手のひらの前側から、下へ斜めに出る）
-  const dir = new THREE.Vector3(-s * 0.2, -0.75, 0.6).normalize();
-  B.put(new THREE.CapsuleGeometry(0.011, 0.028, 3, 6), skin, at([-s * 0.012, -0.075, 0.042]),
+  // 親指。手のひらの親指側（手首寄り）から外へ斜めに出る、短く細まる独立した形（根が太く、先が細い）
+  const TL = 0.02, TA = 0.0135, TB = 0.0085;          // 半分の長さ、根の半径、先の半径
+  const tpts = [];
+  for (let i = 0; i <= 3; i++) { const a = -Math.PI / 2 + (Math.PI / 2) * i / 3; tpts.push(new THREE.Vector2(TA * Math.cos(a), -TL + TA * Math.sin(a))); }
+  for (let i = 0; i <= 3; i++) { const a = (Math.PI / 2) * i / 3; tpts.push(new THREE.Vector2(TB * Math.cos(a), TL + TB * Math.sin(a))); }
+  const dir = new THREE.Vector3(-s * 0.3, -0.7, 0.65).normalize();
+  const root = new THREE.Vector3(-s * 0.014, -0.068, 0.03).addScaledVector(dir, TL);   // 根から TL だけ先が中心（手のひらの中の根）
+  B.put(new THREE.LatheGeometry(tpts, 10), skin, at(root.toArray()),
     q.clone().multiply(new THREE.Quaternion().setFromUnitVectors(Y, dir)));
 }
 
