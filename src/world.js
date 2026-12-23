@@ -37,7 +37,7 @@ const MAX_STROLL_RETRY = 20;                               // 散歩の行き先
 const STALL_SEC = 15;                                      // この秒数、ほとんど動けなければ（道がない）その場で消す
 const MOUTH_Z = { N: -4.5, S: 9.0 };                       // 店の列の前の線（路地の入口）
 const EXIT_SHIFT = [0, -0.6, 0.6, -1.2, 1.2];              // 出口を横へずらす候補（歩道の小物を避ける）
-const WALKER_COUNT = 20;                                   // 通行人の人数（街が空に見えないように、10 人から増やす）
+const WALKER_COUNT = 28;                                   // 通行人の人数（街が空に見えないように、10 人から 20 人、R20 で 28 人に増やす）
 const SPAWN_GAP = 3;                                       // 発生点から 3 m 以内に歩いている通行人がいれば、その発生点は使わない（固まらないように）
 
 function spawnAt(x, z, side, kind, door = null) {
