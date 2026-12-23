@@ -238,27 +238,34 @@ function hand(B, s, W, skin) {
     return [x * 0.018, y * 0.05, z * w];
   });
   B.put(palm, skin, at([0, -0.05, 0]), q);
-  // 指（親指側の人差し指が +z。長さは 人差し指・中指・薬指・小指）。4本は別々の管で、指どうしは 0.0045 m ほど離す。
-  // 付け根は手のひらの下端より 0.005 m 上（手のひらの中）に入れ、指の先は丸いカプセル
-  // 指は付け根を支点に、手のひらの面内（y と z の面）で扇形に開く。a は下向きからの開き角（ラジアン、+ で小指側）。
-  // 人差し指から小指へ a が増える。中指が一番長い。
-  const fingers = [[0.0278, 0.05, -0.09], [0.0093, 0.056, -0.03], [-0.0093, 0.05, 0.03], [-0.0278, 0.04, 0.09]];
-  const FR = 0.007;
+  // 指（親指側の人差し指が +z）。4本は別々のカプセルで、付け根の間を 0.0085 m 空け、先は扇形に大きく開く（a は下向きからの開き角、+ で小指側）。
+  // 付け根（-0.095）から開き角だけ傾けた中心に置く。中指が一番長い。
+  const fingers = [[0.0308, 0.05, -0.16], [0.0103, 0.056, -0.05], [-0.0103, 0.05, 0.05], [-0.0308, 0.04, 0.15]];
+  const FR = 0.0062;
   for (const [z, L, a] of fingers) {
     const h = L / 2 + FR;                                   // カプセルの半分の長さ（丸い先を含む）
     const c = [-s * 0.002, -0.095 - h * Math.cos(a), z - h * Math.sin(a)];  // 付け根（-0.095）から開き角だけ傾けた中心
     const fq = q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI + a));
     B.put(new THREE.CapsuleGeometry(FR, L, 3, 6), skin, at(c), fq);
   }
-  // 親指。手のひらの親指側（手首寄り）から外へ斜めに出る、短く細まる独立した形（根が太く、先が細い）
-  const TL = 0.02, TA = 0.0135, TB = 0.0085;          // 半分の長さ、根の半径、先の半径
-  const tpts = [];
-  for (let i = 0; i <= 3; i++) { const a = -Math.PI / 2 + (Math.PI / 2) * i / 3; tpts.push(new THREE.Vector2(TA * Math.cos(a), -TL + TA * Math.sin(a))); }
-  for (let i = 0; i <= 3; i++) { const a = (Math.PI / 2) * i / 3; tpts.push(new THREE.Vector2(TB * Math.cos(a), TL + TB * Math.sin(a))); }
-  const dir = new THREE.Vector3(-s * 0.3, -0.7, 0.65).normalize();
-  const root = new THREE.Vector3(-s * 0.014, -0.068, 0.03).addScaledVector(dir, TL);   // 根から TL だけ先が中心（手のひらの中の根）
-  B.put(new THREE.LatheGeometry(tpts, 10), skin, at(root.toArray()),
-    q.clone().multiply(new THREE.Quaternion().setFromUnitVectors(Y, dir)));
+  // 親指。手のひらの親指側の付け根（手首寄り）から前へ斜めに出る2節。関節（母指の付け根）で少し曲がり、
+  // 1節目は太く、関節で細まり、先は丸い。各節は両端が丸い回転体（周方向 8 分割）。
+  const thumbPiece = (P, Qv, rA, rB) => {
+    const d = new THREE.Vector3().subVectors(Qv, P), h = d.length() / 2;
+    const pts = [];
+    for (let i = 0; i <= 2; i++) { const a = -Math.PI / 2 + (Math.PI / 2) * i / 2; pts.push(new THREE.Vector2(rA * Math.cos(a), -h + rA * Math.sin(a))); }
+    for (let i = 0; i <= 2; i++) { const a = (Math.PI / 2) * i / 2; pts.push(new THREE.Vector2(rB * Math.cos(a), h + rB * Math.sin(a))); }
+    const mid = new THREE.Vector3().addVectors(P, Qv).multiplyScalar(0.5);
+    B.put(new THREE.LatheGeometry(pts, 8), skin, at(mid.toArray()),
+      q.clone().multiply(new THREE.Quaternion().setFromUnitVectors(Y, d.clone().normalize())));
+  };
+  const T0 = new THREE.Vector3(-s * 0.012, -0.06, 0.028);                 // 親指の根（手のひらの親指側の縁）
+  const d1 = new THREE.Vector3(-s * 0.35, -0.35, 0.87).normalize();       // 1節目：前へ斜めに出す
+  const d2 = new THREE.Vector3(-s * 0.1, -0.8, 0.6).normalize();          // 2節目：関節で下へ曲がる
+  const T1 = T0.clone().addScaledVector(d1, 0.026);
+  const T2 = T1.clone().addScaledVector(d2, 0.022);
+  thumbPiece(T0, T1, 0.0118, 0.0095);
+  thumbPiece(T1, T2, 0.0095, 0.0072);
 }
 
 // 肩幅（o.sw）で腕の付け根と手を横へ動かす
