@@ -1,13 +1,13 @@
 {
-  "round": "2026-12-23-r17",
+  "round": "2026-12-23-r18",
   "tasks": [
-    {"name": "南の入口（x −43.5〜−41.5）を、入口の真上か南の歩道から撮って確かめ、docs/reference/south-entrance-r17.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/south-entrance-r17.md"]},
-    {"name": "店先の窓の奥の面の、窓の影の楕円（道路の中央の暗い影）の原因を調べ、直す。窓の中を暖色に明るく読ませる（src/shopfront.js のみ）", "model": "haiku", "files": ["src/shopfront.js"]},
-    {"name": "遠景の高さにばらつきを付け、一様なビルの壁に見えないようにする（build_far_town.py と far_town.glb/json のみ。当たり判定を増やさない）", "model": "haiku", "files": ["tools/blender/build_far_town.py", "src/assets/models/far_town.glb", "src/assets/models/far_town.json"]},
-    {"name": "切った面を上から見て見えるように、切り口の見え方を調整する（src/cutting3d.js の見た目のみ。物理・ピース数・当たり判定は変えない）", "model": "haiku", "files": ["src/cutting3d.js"]},
-    {"name": "街路樹の根張りと幹の継ぎ目を、近くから見て目立たないように整える（build_props.py と street_props.glb のみ。JSON は変えない）", "model": "haiku", "files": ["tools/blender/build_props.py", "src/assets/models/street_props.glb"]},
-    {"name": "止まりの計測を seeds 1〜8 で実行し、結果を docs/reference/stall-r17.md に書く（コードは変えない。止まりすぎ 0 が偶然かを判断する）", "model": "haiku", "files": ["docs/reference/stall-r17.md"]},
-    {"name": "街の通行人の見え方を撮影し、画面内に映る人数と大きさを docs/reference/walkers-r17.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/walkers-r17.md"]},
-    {"name": "docs/game-design.md の未決定の事項（14 節）を docs/decisions.md の決定に合わせて書き直す（コードは変えない）", "model": "haiku", "files": ["docs/game-design.md"]}
+    {"name": "夜の照明：22時で店の窓の明かりが見えるように、時間帯の照明（setTimeOfDay）を夜だけ暗くする。昼の見た目は変えない", "model": "haiku", "files": ["src/world.js"]},
+    {"name": "店先の窓の明かり：1階の店内の窓を、通りの高さから暖かい明かりの部屋に見せる（既存の材質と発光のみ、テクスチャ追加なし）", "model": "haiku", "files": ["src/shopfront.js"]},
+    {"name": "道路の中央の暗い楕円の影の原因を調べ、報告を書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/shadow-r18.md"]},
+    {"name": "真上の切る画面で、包丁の線が食材を隠さないようにする（見た目のみ、物理と当たり判定は変えない）", "model": "haiku", "files": ["src/cutting3d.js"]},
+    {"name": "通行人の手が手袋（ミトン）に見えないよう、指の分け方を直す（見た目のみ、乱数の順番は変えない）", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "src/fartown.js の古い「146 棟」の注記を、現在の 140 棟と遠景の高さの決定に合わせて直す（コメントのみ）", "model": "haiku", "files": ["src/fartown.js"]},
+    {"name": "src/config.js の使われていない startMinute を削除し、使用箇所がないことを確かめて決定表に 1 行書く", "model": "haiku", "files": ["src/config.js", "docs/decisions.md"]},
+    {"name": "docs/reference/supermarket-block.md の古い記述（146 棟など）を、現在の状態に直す（ドキュメントのみ）", "model": "haiku", "files": ["docs/reference/supermarket-block.md"]}
   ]
 }
