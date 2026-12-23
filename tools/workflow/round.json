@@ -1,13 +1,13 @@
 {
-  "round": "2026-12-23-r14",
+  "round": "2026-12-23-r15",
   "tasks": [
-    {"name": "決定表どおり、遊べる範囲（x −90〜−60、z 0〜30）の遠景の箱を build_far_town.py のフィルタで除く（far_town.glb と far_town.json を再生成。他の配置の乱数の順番は変えない）", "model": "haiku", "files": ["tools/blender/build_far_town.py", "src/assets/models/far_town.glb", "src/assets/models/far_town.json"]},
-    {"name": "東側の無窓の白い箱（街の東の端、docs/reference/street-check-r13.md の NG 項目）の正体を特定し、docs/reference/white-box.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/white-box.md"]},
-    {"name": "家の玄関を路地か通路の側に向ける（tools/blender/build_street.py の build_house のみ）。houses GLB だけを再生成してコミットし、street_houses.json は cmp で同一のままにする。街の店の GLB はコミットしない", "model": "haiku", "files": ["tools/blender/build_street.py", "src/assets/models/street_houses.glb"]},
-    {"name": "葉カードを増やして樹冠の密度を上げる（密度の次のレバーはカードの枚数。GLB は 4 MB 以下）", "model": "haiku", "files": ["tools/blender/build_props.py", "src/assets/models/street_props.glb"]},
-    {"name": "人の指を少し開き、指の並びを平行な 4 本から扇状にする（乱数の順番と身長・色は変えない。三角形は 7000 未満）", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "南の電柱と変圧器の位置を撮影で確認し、結果を docs/reference/south-pole-check.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/south-pole-check.md"]},
-    {"name": "現在の main で止まりすぎ（30 秒静止）と 15 秒の家戻しを 3 シードで計測し、docs/reference/stall-r14.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/stall-r14.md"]},
-    {"name": "スーパーの正面を撮影し、窓と看板が見えるかを docs/reference/supermarket-front.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/supermarket-front.md"]}
+    {"name": "家 10 番の西側の端の壁に窓を付ける（build_house の端の壁。street_houses.glb のみ再生成。JSON は変えない）", "model": "haiku", "files": ["tools/blender/build_street.py", "src/assets/models/street_houses.glb"]},
+    {"name": "コンビニの東の面（見える側）に、窓と看板帯の見た目だけを足す（当たり判定は追加しない）", "model": "haiku", "files": ["src/districts.js"]},
+    {"name": "止まりの計測に、静止して 10 秒以上で家に戻された回数を追加する（tools/sim/stall_check.cjs のみ。シミュレーションは変えない）", "model": "haiku", "files": ["tools/sim/stall_check.cjs"]},
+    {"name": "車の向きと駐車場を撮影で確かめ、docs/reference/cars-check-r15.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/cars-check-r15.md"]},
+    {"name": "人の頭と顔の陰影を整える（乱数の順番・身長・色は変えない。三角形は 7000 未満）", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "切った面の見える隙間を約 1 cm に広げる（見た目のみ。当たり判定と駒の数は変えない）", "model": "haiku", "files": ["src/cutting3d.js"]},
+    {"name": "南の歩道の通路の歩行を撮影で確かめ、docs/reference/walk-check-r15.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/walk-check-r15.md"]},
+    {"name": "決定表と実装状況の表を、r12〜r14 の結果に合わせて更新する（コードは変えない）", "model": "haiku", "files": ["docs/game-design.md", "docs/decisions.md"]}
   ]
 }
