@@ -225,10 +225,15 @@ function hand(B, s, W, skin) {
   B.put(palm, skin, at([0, -0.05, 0]), q);
   // 指（親指側の人差し指が +z。長さは 人差し指・中指・薬指・小指）。4本は別々の管で、指どうしは 0.0045 m ほど離す。
   // 付け根は手のひらの下端より 0.005 m 上（手のひらの中）に入れ、指の先は丸いカプセル
-  const fingers = [[0.0278, 0.05], [0.0093, 0.056], [-0.0093, 0.05], [-0.0278, 0.04]];
+  // 指は付け根を支点に、手のひらの面内（y と z の面）で扇形に開く。a は下向きからの開き角（ラジアン、+ で小指側）。
+  // 人差し指から小指へ a が増える。中指が一番長い。
+  const fingers = [[0.0278, 0.05, -0.09], [0.0093, 0.056, -0.03], [-0.0093, 0.05, 0.03], [-0.0278, 0.04, 0.09]];
   const FR = 0.007;
-  for (const [z, L] of fingers) {
-    B.put(new THREE.CapsuleGeometry(FR, L, 3, 6), skin, at([-s * 0.002, -0.095 - (L / 2 + FR), z]), q);
+  for (const [z, L, a] of fingers) {
+    const h = L / 2 + FR;                                   // カプセルの半分の長さ（丸い先を含む）
+    const c = [-s * 0.002, -0.095 - h * Math.cos(a), z - h * Math.sin(a)];  // 付け根（-0.095）から開き角だけ傾けた中心
+    const fq = q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI + a));
+    B.put(new THREE.CapsuleGeometry(FR, L, 3, 6), skin, at(c), fq);
   }
   // 親指。手のひらの親指側（手首寄り）から外へ斜めに出る、短く細まる独立した形（根が太く、先が細い）
   const TL = 0.02, TA = 0.0135, TB = 0.0085;          // 半分の長さ、根の半径、先の半径
