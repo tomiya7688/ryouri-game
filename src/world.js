@@ -40,6 +40,29 @@ const EXIT_SHIFT = [0, -0.6, 0.6, -1.2, 1.2];              // 出口を横へず
 const WALKER_COUNT = 28;                                   // 通行人の人数（街が空に見えないように、10 人から 20 人、R20 で 28 人に増やす）
 const SPAWN_GAP = 3;                                       // 発生点から 3 m 以内に歩いている通行人がいれば、その発生点は使わない（固まらないように）
 
+// R21 で足した発生点。玄関の面を 1 m ずらした所（店の前の家、東端と西端の家の玄関の両脇）と、路地の入口の左右 0.6 m。
+// どれも玄関の前 1.2 m が空いていて（frontClear）、出口へ歩ける道（EXIT_SHIFT の中で通る候補）があり、当たり判定の中にない点だけ。
+const EXTRA_SPAWNS = [
+  { x: 60.7, z: -9.25, side: 'N', kind: 'door', door: { x: 61.5, z: -9.25, dx: -1, dz: 0 } },
+  { x: 60.7, z: -7.25, side: 'N', kind: 'door', door: { x: 61.5, z: -7.25, dx: -1, dz: 0 } },
+  { x: -11.25, z: -3.7, side: 'N', kind: 'door', door: { x: -11.25, z: -4.5, dx: 0, dz: 1 } },
+  { x: -8.25, z: -3.7, side: 'N', kind: 'door', door: { x: -8.25, z: -4.5, dx: 0, dz: 1 } },
+  { x: -7.25, z: -3.7, side: 'N', kind: 'door', door: { x: -7.25, z: -4.5, dx: 0, dz: 1 } },
+  { x: -61.2, z: 11.75, side: 'S', kind: 'door', door: { x: -62, z: 11.75, dx: 1, dz: 0 } },
+  { x: -61.2, z: 13.75, side: 'S', kind: 'door', door: { x: -62, z: 13.75, dx: 1, dz: 0 } },
+  { x: 60.7, z: 11.75, side: 'S', kind: 'door', door: { x: 61.5, z: 11.75, dx: -1, dz: 0 } },
+  { x: 60.7, z: 13.75, side: 'S', kind: 'door', door: { x: 61.5, z: 13.75, dx: -1, dz: 0 } },
+  { x: 42.202, z: -5.3, side: 'N', kind: 'alley', door: null },
+  { x: 43.402, z: -5.3, side: 'N', kind: 'alley', door: null },
+  { x: -30.779, z: 9.8, side: 'S', kind: 'alley', door: null },
+  { x: -29.579, z: 9.8, side: 'S', kind: 'alley', door: null },
+  { x: -17.513, z: 9.8, side: 'S', kind: 'alley', door: null },
+  { x: -16.313, z: 9.8, side: 'S', kind: 'alley', door: null },
+  { x: 2.459, z: 9.8, side: 'S', kind: 'alley', door: null },
+  { x: 20.301, z: 9.8, side: 'S', kind: 'alley', door: null },
+  { x: 21.502, z: 9.8, side: 'S', kind: 'alley', door: null },
+];
+
 function spawnAt(x, z, side, kind, door = null) {
   return { x, z, side, kind, door, exit: { x, z: EXIT_Z[side] } };
 }
@@ -67,6 +90,7 @@ export function buildSpawnPoints() {
     const z = side === 'N' ? MOUTH_Z.N - SPAWN_OFFSET : MOUTH_Z.S + SPAWN_OFFSET;
     pts.push(spawnAt(xc, z, side, 'alley'));
   }
+  for (const e of EXTRA_SPAWNS) pts.push(spawnAt(e.x, e.z, e.side, e.kind, e.door));
   return pts;
 }
 
