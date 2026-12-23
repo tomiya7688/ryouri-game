@@ -64,8 +64,8 @@ export const CONFIG = deepFreeze({
   },
 
   orders: {
-    walkInPerHour: 0.6,          // 設計に値なし（来店確率。code: state.js:105 の現状の値を維持）
-    phonePerHour: 0.4,           // 設計に値なし（電話の確率。code: state.js:113 の現状の値を維持）
+    walkInPerHour: 0.25,         // 店主1人の高級店に合わせ、1日およそ4件になる値（decisions.md）
+    phonePerHour: 0.15,          // 同上（電話）
     phoneWaitMinutes: 60,        // 設計 §2：電話に出ないまま 60 分経つと注文は逃げる
     maxIncoming: 8,              // 設計に値なし（同時に待てる注文の上限。code: state.js:104 の現状の値を維持）
     // 日ごとの客の多さ（設計に値なし。R23 で追加）。朝の一日ごとに 1 つ選び、

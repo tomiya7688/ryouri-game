@@ -74,13 +74,17 @@ export function standardKcal(dishName) { return Math.round(kcalOf(dishInfo(dishN
 
 // ----- 注文 -----
 
-// 1食分（1〜4品、目安の合計が 650kcal ±10%）を組み立てる
+// 1食分（1〜4品、目安の合計が 650kcal ±10%）を組み立てる。
+// 品数を先に引いてから組み合わせを探す（料理が多いと、1品だけで目安に入る組が先に当たり続けるため）。
+const DISH_COUNT_WEIGHTS = [0.3, 0.4, 0.22, 0.08]; // 1〜4品
+
 export function composeMeal(rng = Math.random) {
   const target = CONFIG.meal.kcalTarget;
   const lo = target * 0.9, hi = target * 1.1;
+  let r = rng(), k = 1;
+  while (k < 4 && (r -= DISH_COUNT_WEIGHTS[k - 1]) >= 0) k++;
   let best = null;
-  for (let attempt = 0; attempt < 400; attempt++) {
-    const k = 1 + Math.floor(rng() * 4);
+  for (let attempt = 0; attempt < 600; attempt++) {
     const pool = [...DISHES];
     const picks = [];
     for (let i = 0; i < k && pool.length; i++) picks.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
@@ -199,7 +203,7 @@ export function canCook(state, dishName, weights) {
   const d = dishInfo(dishName);
   if (!d) return { ok: false, msg: '不明な料理' };
   const w = weights ?? d.ingredients;
-  const missing = Object.keys(d.ingredients).filter(n => (state.stock[ingKey(d, n)] ?? 0) < (w[n] ?? 0));
+  const missing = Object.keys(d.ingredients).filter(n => n !== '水' && (state.stock[ingKey(d, n)] ?? 0) < (w[n] ?? 0));
   if (missing.length) return { ok: false, msg: `まだ用意できていない：${missing.map(n => ingKey(d, n)).join('、')}`, missing };
   return { ok: true };
 }
@@ -243,7 +247,7 @@ export function cook(state, dishName, weights, rng = Math.random, opts = {}) {
   const check = canCook(state, dishName, w);
   if (!check.ok) return check;
   const keys = Object.keys(w).map(n => ingKey(d, n));
-  Object.entries(w).forEach(([n, g]) => { state.stock[ingKey(d, n)] -= g; });
+  Object.entries(w).forEach(([n, g]) => { if (n !== '水') state.stock[ingKey(d, n)] -= g; });
   cleanStock(state);
   const grams = Object.values(w).reduce((s, g) => s + g, 0);
   const kcal = Math.round(kcalOf(w));

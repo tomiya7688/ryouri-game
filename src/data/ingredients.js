@@ -2,6 +2,7 @@
 // kcal: 100gあたりのカロリー（目安）。price: 100gあたりの通販価格（null なら通販なし）。
 // hours: 配送までの時間。farm: 畑で収穫できるか（収穫量は crops.js 側で管理）。
 export const INGREDIENTS = {
+  '水':            { kcal: 0,   price: null, hours: 0 },   // 水道水。在庫なしでいつでも使える
   '米':            { kcal: 356, price: 200, hours: 1 },
   '小麦粉':        { kcal: 364, price: 80,  hours: 1 },
   '牛肉':          { kcal: 250, price: 500, hours: 6 },
