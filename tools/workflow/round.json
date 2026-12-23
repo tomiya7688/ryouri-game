@@ -1,13 +1,13 @@
 {
-  "round": "2026-12-23-r13",
+  "round": "2026-12-23-r14",
   "tasks": [
-    {"name": "通行人の手：手首に向かって細くなる手のひらの輪郭と、親指の別形状（見た目のみ、乱数の順番は変えない）", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "スーパーの正面を塞ぐ非コライダーの建物（x −83〜−69、z 9〜20）の正体を特定し、報告書を書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/supermarket-block.md"]},
-    {"name": "通り全体を撮り直して、指摘項目ごとの状態を書く（撮影と報告のみ、コードは変えない）", "model": "haiku", "files": ["docs/reference/street-check-r13.md"]},
-    {"name": "一日の始まりを 6:00 にする（決定表どおり、src/game/state.js の startMinute のみ）", "model": "haiku", "files": ["src/game/state.js"]},
-    {"name": "止まりすぎの計測を、決定表の基準（30 秒、半径 0.2 m）で数えるように tools/sim/stall_check.cjs を直す", "model": "haiku", "files": ["tools/sim/stall_check.cjs"]},
-    {"name": "南の電柱（z 7.4）を縁石側（z 5.6）へ移す（src/city.js のみ）", "model": "haiku", "files": ["src/city.js"]},
-    {"name": "木の上限を 4 MB にし、葉のカードを少し大きくして樹冠の密度を上げる（build_props.py と street_props.glb のみ）", "model": "haiku", "files": ["tools/blender/build_props.py", "src/assets/models/street_props.glb"]},
-    {"name": "決定表の値を src/config.js に反映する（止まりすぎ 30 秒、歩く速さ、一日の始まり 6:00。他のファイルは変えない）", "model": "haiku", "files": ["src/config.js"]}
+    {"name": "決定表どおり、遊べる範囲（x −90〜−60、z 0〜30）の遠景の箱を build_far_town.py のフィルタで除く（far_town.glb と far_town.json を再生成。他の配置の乱数の順番は変えない）", "model": "haiku", "files": ["tools/blender/build_far_town.py", "src/assets/models/far_town.glb", "src/assets/models/far_town.json"]},
+    {"name": "東側の無窓の白い箱（街の東の端、docs/reference/street-check-r13.md の NG 項目）の正体を特定し、docs/reference/white-box.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/white-box.md"]},
+    {"name": "家の玄関を路地か通路の側に向ける（tools/blender/build_street.py の build_house のみ）。houses GLB だけを再生成してコミットし、street_houses.json は cmp で同一のままにする。街の店の GLB はコミットしない", "model": "haiku", "files": ["tools/blender/build_street.py", "src/assets/models/street_houses.glb"]},
+    {"name": "葉カードを増やして樹冠の密度を上げる（密度の次のレバーはカードの枚数。GLB は 4 MB 以下）", "model": "haiku", "files": ["tools/blender/build_props.py", "src/assets/models/street_props.glb"]},
+    {"name": "人の指を少し開き、指の並びを平行な 4 本から扇状にする（乱数の順番と身長・色は変えない。三角形は 7000 未満）", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "南の電柱と変圧器の位置を撮影で確認し、結果を docs/reference/south-pole-check.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/south-pole-check.md"]},
+    {"name": "現在の main で止まりすぎ（30 秒静止）と 15 秒の家戻しを 3 シードで計測し、docs/reference/stall-r14.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/stall-r14.md"]},
+    {"name": "スーパーの正面を撮影し、窓と看板が見えるかを docs/reference/supermarket-front.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/supermarket-front.md"]}
   ]
 }
