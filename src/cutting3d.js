@@ -38,6 +38,18 @@ export class CutView {
     this.knife.visible = false;
     this.group.add(this.knife);
 
+    // 狙いの印（押していない間）。食材の手前と奥の、まな板の上に置く細い目盛り。食材の外に出すので食材は隠さない（見た目だけ）
+    this.aim = new THREE.Group();
+    const aimMat = new THREE.MeshBasicMaterial({ color: 0x3a3a3a, transparent: true, opacity: 0.45, depthWrite: false });
+    const tickGeo = new THREE.BoxGeometry(0.003, 0.001, 0.026);
+    this.aimNear = new THREE.Mesh(tickGeo, aimMat);
+    this.aimFar = new THREE.Mesh(tickGeo, aimMat);
+    this.aim.add(this.aimNear, this.aimFar);
+    this.aim.visible = false;
+    this.group.add(this.aim);
+    this.L = 0;
+    this.W = 0;
+
     this.raycaster = new THREE.Raycaster();
     this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP_Y);
   }
@@ -48,6 +60,8 @@ export class CutView {
     const [L, W, H] = CUT_ITEMS[name];
     this.name = name;
     this.H = H;
+    this.L = L;
+    this.W = W;
     this.origin = { x: this.center.x - L * CM / 2, z: this.center.z - W * CM / 2 };
     const mat = new THREE.MeshStandardMaterial({ color: COLORS[name] ?? 0xcccccc, roughness: 0.6 });
     this.whole = new THREE.Mesh(new THREE.BoxGeometry(L * CM, H * CM, W * CM), mat);
@@ -155,11 +169,27 @@ export class CutView {
   }
 
   // 包丁を置く。押している間（切る動作中）だけ、少し浮かせて表示する。離している間は隠す
+  // 押していない間は、狙いの印（食材の手前と奥の外側に、切る位置の x に細い目盛り）を出す
   moveKnife(p, pressed) {
-    if (!p || !pressed) { this.knife.visible = false; return; }
+    if (!p) { this.knife.visible = false; this.aim.visible = false; return; }
+    if (!pressed) {
+      this.knife.visible = false;
+      this.placeAim(p.wx);
+      return;
+    }
+    this.aim.visible = false;
     this.knife.visible = true;
     this.knife.position.set(p.wx, BOARD_TOP_Y + 0.05, p.wz);
     this.knife.rotation.y = 0;
+  }
+
+  placeAim(wx) {
+    const zBack = this.origin.z;                 // 食材の奥の辺
+    const zFront = this.origin.z + this.W * CM;  // 食材の手前の辺
+    const y = BOARD_TOP_Y + 0.0015;
+    this.aimFar.position.set(wx, y, zBack - 0.02);
+    this.aimNear.position.set(wx, y, zFront + 0.02);
+    this.aim.visible = true;
   }
 
   // 真上に近い角度から見る
@@ -173,5 +203,6 @@ export class CutView {
     if (this.whole) { this.group.remove(this.whole); this.whole.geometry.dispose(); this.whole.material.dispose(); this.whole = null; }
     if (this.pieces) { this.group.remove(this.pieces); this.pieces.geometry.dispose(); this.pieces.material.dispose(); this.pieces = null; }
     this.knife.visible = false;
+    this.aim.visible = false;
   }
 }
