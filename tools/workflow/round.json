@@ -1,13 +1,10 @@
 {
-  "round": "2026-12-23-r18",
+  "round": "2026-12-23-r19",
+  "shortfall_reason": "店先の窓の夜の発光と世界の時間帯の呼び出しは、buildings3d.js の夜の発光の関数が入ってから出す（順番に依存する）。ファイルが重ならない作業だけを出した",
   "tasks": [
-    {"name": "夜の照明：22時で店の窓の明かりが見えるように、時間帯の照明（setTimeOfDay）を夜だけ暗くする。昼の見た目は変えない", "model": "haiku", "files": ["src/world.js"]},
-    {"name": "店先の窓の明かり：1階の店内の窓を、通りの高さから暖かい明かりの部屋に見せる（既存の材質と発光のみ、テクスチャ追加なし）", "model": "haiku", "files": ["src/shopfront.js"]},
-    {"name": "道路の中央の暗い楕円の影の原因を調べ、報告を書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/shadow-r18.md"]},
-    {"name": "真上の切る画面で、包丁の線が食材を隠さないようにする（見た目のみ、物理と当たり判定は変えない）", "model": "haiku", "files": ["src/cutting3d.js"]},
-    {"name": "通行人の手が手袋（ミトン）に見えないよう、指の分け方を直す（見た目のみ、乱数の順番は変えない）", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "src/fartown.js の古い「146 棟」の注記を、現在の 140 棟と遠景の高さの決定に合わせて直す（コメントのみ）", "model": "haiku", "files": ["src/fartown.js"]},
-    {"name": "src/config.js の使われていない startMinute を削除し、使用箇所がないことを確かめて決定表に 1 行書く", "model": "haiku", "files": ["src/config.js", "docs/decisions.md"]},
-    {"name": "docs/reference/supermarket-block.md の古い記述（146 棟など）を、現在の状態に直す（ドキュメントのみ）", "model": "haiku", "files": ["docs/reference/supermarket-block.md"]}
+    {"name": "buildings3d.js に夜の発光の係数を変える関数を作る。点灯していない店の内側の発光（INTERIOR_GLOW 0.42）を、係数で夜だけ下げる。点灯している店（LIT_INTERIOR_GLOW）は下げない。呼び出しは入れない", "model": "haiku", "files": ["src/buildings3d.js"]},
+    {"name": "tools/sim/stall_check.cjs の見出しを、10 秒の基準（静止して家に戻された 10 秒）に切り替える。30 秒の見出しは、消える前の止まりを数えられないと注記して残す", "model": "haiku", "files": ["tools/sim/stall_check.cjs"]},
+    {"name": "src/people.js：全 seed（1〜200）で、通行人の三角形が 7000 を超えないように、手や頭の細部を少し減らす（乱数の呼び出しは変えない）", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "docs/game-design.md の実装状況の表を、R17・R18 の結果に合わせて更新する（コードは変えない）", "model": "haiku", "files": ["docs/game-design.md"]}
   ]
 }
