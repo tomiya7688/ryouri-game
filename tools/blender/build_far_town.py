@@ -14,7 +14,8 @@
   これらは |x| <= 67 かつ |z| <= 28 の内側にしか無いため、帯の外に置けば重ならない。
 - 乱数はシードを固定する（再実行で同じ町になる）。
 
-出力: far_town.glb（箱の本体、屋根、窓の帯）、far_town.json（箱の一覧。x0, z0, w, d は床の範囲、h は壁の高さ。床は y = 0）。
+出力: far_town.glb（箱の本体、屋根、窓の帯、段）、far_town.json（箱の一覧。x0, z0, w, d は床の範囲、h は壁の高さ。床は y = 0。段の箱だけ y0（下端の高さ）を持ち、h は上端）。
+高さの決め方：原点から 60 m 以上の箱は、目の高さ（1.6 m）から約 14 度上の高さ（規則の最低の階数）を下回らない。その上に、低め・中くらい・高い（段あり）の散らばりを付ける。
 """
 import bpy, bmesh, json, math, os, random, sys
 
@@ -32,6 +33,7 @@ FLOOR_H = 3.2                   # 1 階の高さ
 EYE_H = 1.6                     # 通りの目の高さ
 SKY_D0 = 60.0                   # これより原点から遠い箱は、下の傾きの高さまで上げる
 SKY_SLOPE = 0.25                # 目の高さから見た遠景の屋根の傾き（約 14 度）
+SETBACK_IN = 1.5                # 段（セットバック）を体の壁から内側に引っ込める量
 
 # 遠景の色（くすんだクリーム、灰、茶、淡い緑。彩度を抑える）
 PALETTE = [
@@ -243,26 +245,32 @@ def cell_block(cx, cz):
     roof = random.choice(['gable', 'gable', 'flat'])
     color_i = random.randrange(6)
     plaster = random.random() < 0.25
-    # ここから見た目の決め方（style の乱数）
-    # プレイ範囲からの距離（おおよそ）。中くらいの距離には背の高い建物を混ぜる
-    gap = max(abs(x0 + w / 2) - PLAY_X, abs(z0 + d / 2) - PLAY_Z)
-    if 20.0 <= gap <= 50.0 and style.random() < 0.35:
-        floors = style.choice([7, 8, 9, 10])
-        h = floors * FLOOR_H + style.uniform(0.0, 0.6)
-    # 通りの高さ（目の高さ 1.6 m）から、手前の店の上に遠くの屋根が見えるように、
-    # 原点からの距離に応じた最低の高さを決める（遠いほど高い）。配置は変えない。
+    # ここから見た目の決め方（style の乱数）。配置の乱数は引かない。
+    # 原点から遠い箱（SKY_D0 以上）は、通りの目の高さから遠くの屋根が見える最低の高さ（規則）を守る。
+    # その上で、低め・中くらい・高い（段を引っ込めた上の階を含む）に分けて高さを散らす。
     D = math.hypot(x0 + w / 2, z0 + d / 2)
+    sb = 0                                      # 上に乗せる段（セットバック）の階数。0 は無し
     if D >= SKY_D0:
         need = EYE_H + SKY_SLOPE * D
-        if h < need:
-            floors = int(math.ceil(need / FLOOR_H)) + style.choice([0, 1, 2])
-            h = floors * FLOOR_H + style.uniform(0.0, 0.6)
+        base = int(math.ceil(need / FLOOR_H))   # 規則が決める最低の階数（base * FLOOR_H >= need）
+        r = style.random()
+        if r < 0.45:                            # 低め：最低の高さのまま
+            floors = base
+        elif r < 0.75:                          # 中くらい：最低の 1〜2 階上
+            floors = base + style.choice([1, 2])
+        elif style.random() < 0.6:              # 高い（段）：体は最低の高さ、上に 2〜4 階の段
+            floors = base
+            sb = style.choice([2, 3, 4])
+            roof = 'flat'                       # 段が体の上に乗るので、体は陸屋根にする
+        else:                                   # 高い：最低の 3〜5 階上（少数）
+            floors = base + style.choice([3, 4, 5])
+        h = floors * FLOOR_H + style.uniform(0.0, 0.6)
     if roof == 'gable' and style.random() < 0.45:
         roof = 'hip'
     if style.random() < 0.3:
         color_i = style.choice([6, 7])          # 淡い緑
     return dict(x0=round(x0, 3), z0=round(z0, 3), w=round(w, 3), d=round(d, 3),
-                h=round(h, 3), floors=floors, roof=roof, color=color_i, plaster=plaster)
+                h=round(h, 3), floors=floors, sb=sb, roof=roof, color=color_i, plaster=plaster)
 
 
 def add_strip(xs, zs):
@@ -324,12 +332,27 @@ for i, b in enumerate(blocks):
         build('far_parapet_%03d' % i, v, f, solid_mat('parapet', PARAPET_COLOR))
 
     # 窓の帯：3 階以上の建物の、2 階から上の各階に 1 本ずつ（屋根の下には付けない）
+    win = []
     if b['floors'] >= 3:
         bands = [(k * FLOOR_H + 1.0, k * FLOOR_H + 2.2) for k in range(1, b['floors'])
                  if k * FLOOR_H + 2.2 <= h - 0.2]
-        if bands:
-            v, f = merge(*[band_pts(x0, x1, z0, z1, y0, y1) for y0, y1 in bands])
-            build('far_window_%03d' % i, v, f, solid_mat('window', WINDOW_COLOR, 0.7))
+        win += [band_pts(x0, x1, z0, z1, y0, y1) for y0, y1 in bands]
+    # 段（セットバック）：体の陸屋根の上に、一回り小さい箱を乗せ、その上にパラペットを付ける
+    if b['sb']:
+        sx0, sx1, sz0, sz1 = x0 + SETBACK_IN, x1 - SETBACK_IN, z0 + SETBACK_IN, z1 - SETBACK_IN
+        sy1 = h + b['sb'] * FLOOR_H
+        sobj = build('far_setback_%03d' % i, *box_pts(sx0, sx1, h, sy1, sz0, sz1), body)
+        if b['plaster']:
+            uv_box(sobj)
+        build('far_setback_parapet_%03d' % i, *parapet_pts(sx0, sx1, sz0, sz1, sy1, 0.6),
+              solid_mat('parapet', PARAPET_COLOR))
+        for k in range(b['sb']):
+            y0 = h + k * FLOOR_H + 1.0
+            if y0 + 1.2 <= sy1 - 0.2:
+                win.append(band_pts(sx0, sx1, sz0, sz1, y0, y0 + 1.2))
+    if win:
+        v, f = merge(*win)
+        build('far_window_%03d' % i, v, f, solid_mat('window', WINDOW_COLOR, 0.7))
 
 # 配置の確認：軒の出と窓の帯を含めても、プレイ範囲に入らないことを確かめる
 viol = 0
@@ -351,11 +374,26 @@ os.makedirs(OUT, exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'far_town.glb'), export_format='GLB',
                           use_selection=False, export_yup=True, export_apply=True)
 
-out_blocks = [{'x0': b['x0'], 'z0': b['z0'], 'w': b['w'], 'd': b['d'], 'h': b['h']} for b in blocks]
+out_blocks = []
+for b in blocks:
+    out_blocks.append({'x0': b['x0'], 'z0': b['z0'], 'w': b['w'], 'd': b['d'], 'h': b['h']})
+    if b['sb']:
+        # 段は体の上に乗る（y0 は下端の高さ、h は上端の高さ）
+        sx0, sz0 = b['x0'] + SETBACK_IN, b['z0'] + SETBACK_IN
+        out_blocks.append({'x0': round(sx0, 3), 'z0': round(sz0, 3), 'w': round(b['w'] - 2 * SETBACK_IN, 3),
+                           'd': round(b['d'] - 2 * SETBACK_IN, 3), 'h': round(b['h'] + b['sb'] * FLOOR_H, 3),
+                           'y0': round(b['h'], 3)})
 with open(os.path.join(OUT, 'far_town.json'), 'w', encoding='utf-8') as f:
     json.dump(out_blocks, f, ensure_ascii=False, indent=1)
 
-tall = sum(1 for b in blocks if b['floors'] >= 7)
+# 高さの分布（階数の帯。段を含む全体の階数）
+total = [b['floors'] + b['sb'] for b in blocks]
+bands_n = {'1-3': 0, '4-6': 0, '7-9': 0, '10+': 0}
+for t in total:
+    key = '1-3' if t <= 3 else '4-6' if t <= 6 else '7-9' if t <= 9 else '10+'
+    bands_n[key] += 1
+tall = sum(1 for t in total if t >= 7)
+print('height bands (floors):', bands_n, ' setbacks:', sum(1 for b in blocks if b['sb']))
 print('exported', len(blocks), 'far blocks to', OUT, '(tall 7+ floors:', tall, ')')
 # 境界の確認（ゲームの座標に直して、全体の範囲を出す）
 allv = []
