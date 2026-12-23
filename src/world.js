@@ -16,6 +16,24 @@ import alleysLayout from './assets/models/street_alleys.json';
 export const BOARD_CENTER = { x: -4.3, z: -12.2 };
 
 export const SHOP_SPAWN = { x: 0, z: -9 };
+
+// 夜の点光源 [x, y, z, 基準 intensity, distance]。配置は docs/reference/night-light-r21.md、数値は R23 で 22:00 の見え方を見て調整した。
+// 街灯 2（city.js の lamp 列の南側、灯の下）、ガソリンスタンドの庇、自分の店の店先、コンビニ、スーパー 2。
+const NIGHT_LIGHTS = [
+  [0.25, 5.0, 6.0, 60, 14],      // 街灯 S0（店の前）
+  [-23.75, 5.0, 5.85, 60, 14],   // 街灯 S-24（ガソリンスタンドの横）
+  [-22, 2.4, 7.5, 20, 8],        // ガソリンスタンドの庇の下
+  [0, 2.6, -3.2, 16, 9],         // 自分の店の店先（正面の外、庇の下。店の正面と歩道を照らす）
+  [-71.5, 3.3, -10, 16, 10],     // コンビニ
+  [-84, 4.2, 28.4, 24, 16],      // スーパー（西）
+  [-70, 4.2, 28.4, 24, 16],      // スーパー（東）
+];
+
+// 夜の明るさの係数（0〜1）。0:00〜5:00 は 1、5:00〜6:00 に 0 へ、18:00〜19:00 に 1 へ。
+function nightFactor(minute) {
+  const h = (((minute % 1440) + 1440) % 1440) / 60;
+  return h < 5 ? 1 : h < 6 ? 1 - (h - 5) : h < 18 ? 0 : h < 19 ? h - 18 : 1;
+}
 export const FARM_ORIGIN = { x: 300, z: 0 };
 export const FARM_SPAWN = { x: 300, z: 10 };
 
@@ -129,6 +147,18 @@ export class World {
     this.sun.shadow.normalBias = 0.03;
     this.sun.shadow.radius = 3;     // 影の縁をぼかす
     this.scene.add(this.hemi, this.sun, this.sun.target);
+
+    // 夜の局所的な明かり（点光源 7 本・本数は固定。docs/reference/night-light-r21.md）
+    // 本数を変えるとシェーダーが作り直されるので、起動時に作って intensity だけを setTimeOfDay で変える。
+    // 影は落とさない（castShadow = false）。visible と add/remove は使わない。
+    this.nightLights = NIGHT_LIGHTS.map(([x, y, z, intensity, distance]) => {
+      const l = new THREE.PointLight(0xffd9a0, 0, distance, 2);
+      l.position.set(x, y, z);
+      l.castShadow = false;
+      l.userData.baseIntensity = intensity;
+      this.scene.add(l);
+      return l;
+    });
 
     this.colliders = [];      // {minX,maxX,minZ,maxZ} 歩けない場所
     this.interactables = [];  // {id, loc, x, z, label}
@@ -507,15 +537,22 @@ export class World {
   // 天気・時刻による明るさ
   setTimeOfDay(minute, weather) {
     const h = minute / 60;
+    // 夜の床（NIGHT）。昼（12:00）は 1 のままなので、昼の見た目は変わらない。
+    const NIGHT = 0.08;
     let daylight;
-    if (h < 5 || h >= 20.5) daylight = 0.15;
-    else if (h < 7) daylight = 0.15 + (h - 5) / 2 * 0.85;
+    if (h < 5 || h >= 20.5) daylight = NIGHT;
+    else if (h < 7) daylight = NIGHT + (h - 5) / 2 * (1 - NIGHT);
     else if (h < 18) daylight = 1;
-    else daylight = 1 - (h - 18) / 2.5 * 0.85;
+    else daylight = 1 - (h - 18) / 2.5 * (1 - NIGHT);
     const cloud = weather === 'rain' ? 0.6 : weather === 'cloudy' ? 0.85 : 1;
-    const k = Math.max(0.12, daylight) * cloud;
+    const k = daylight * cloud;
+    // 0（夜）〜1（昼）。空の環境光（hemi）は夜に大きく落とし、点光源が目立つようにする。
+    const dayness = (daylight - NIGHT) / (1 - NIGHT);
     this.sun.intensity = 2.2 * k;
-    this.hemi.intensity = 0.8 * (0.5 + 0.5 * k);
+    this.hemi.intensity = 0.8 * (0.5 + 0.5 * k) * (0.3 + 0.7 * dayness);
+    this.scene.environmentIntensity = 0.35 * (0.2 + 0.8 * dayness);   // 環境光（RoomEnvironment）も夜は落とす
+    const night = nightFactor(minute);
+    for (const l of this.nightLights) l.intensity = l.userData.baseIntensity * night;
     const sky = new THREE.Color(0x9fd3ff).multiplyScalar(0.12 + 0.88 * k);
     if (weather === 'rain') sky.lerp(new THREE.Color(0x6b7680), 0.5);
     if (h >= 17 && h < 20) sky.lerp(new THREE.Color(0xf39a5b), (1 - Math.abs(h - 18.5) / 1.5) * 0.4);
