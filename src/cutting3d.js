@@ -67,16 +67,19 @@ export class CutView {
     const list = session.pieces();
     const skin = new THREE.Color(COLORS[this.name] ?? 0xcccccc);
     const inside = new THREE.Color(INSIDE[this.name] ?? 0xf2f2f2);
-    const gap = 0.97;                     // ピースの間に隙間をあける
+    // ピースの間の見た目の隙間（1 cm）。各ピースを中心のまま縮めるので、隣との隙間が約 1 cm になる。
+    // 薄いピースが消えないよう、幅は元の 25% を下限にする（表示だけで、物理や当たり判定は変えない）
+    const GAP_CM = 1;
+    const MIN_RATIO = 0.25;
     // 全ピースを 1 つの形状にまとめる（面ごとに色を変えるため）
     const pos = [], nrm = [], col = [], idx = [];
     const tmp = new THREE.BoxGeometry(1, 1, 1);     // 面の順は +x,-x,+y,-y,+z,-z（各 4 頂点）
     const tp = tmp.attributes.position, tn = tmp.attributes.normal, ti = tmp.index;
     const L = session.L, W = session.W, eps = 1e-6;
     for (const p of list) {
-      const sx = Math.max(p.dx * CM * gap, 0.0005);
+      const sx = Math.max(p.dx * CM - GAP_CM * CM, p.dx * CM * MIN_RATIO, 0.0005);
       const sy = this.H * CM * 0.98;
-      const sz = Math.max(p.dz * CM * gap, 0.0005);
+      const sz = Math.max(p.dz * CM - GAP_CM * CM, p.dz * CM * MIN_RATIO, 0.0005);
       const cx = this.origin.x + (p.x0 + p.x1) / 2 * CM;
       const cy = BOARD_TOP_Y + this.H * CM / 2;
       const cz = this.origin.z + (p.z0 + p.z1) / 2 * CM;
