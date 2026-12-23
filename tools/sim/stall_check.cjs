@@ -84,6 +84,16 @@ const initScript = (seed) => {
 const driver = (opts) => {
   const world = window.__dbg.world;   // デバッグ用の写しが出す world（ページの中で取る）
   const { steps, DT, STALL_SEC, CARRIAGEWAY, CONTACT_R, STILL_R, STILL_STEPS, STILL_HIDE_STEPS } = opts;
+  // 乱数を、ここで seed から取り直す。読み込みの途中で three.js の非同期の読み込み（GLTF の解析など）が
+  // Math.random（UUID の生成）を消費すると、消費の位置が読み込みの速さで変わる。そこで、シミュレーションの直前に固定する。
+  let rs = opts.seed >>> 0;
+  Math.random = function () {
+    rs = (rs + 0x6D2B79F5) >>> 0;
+    let t = rs;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
   const N = world.walkers.length;
   const st = world.walkers.map(() => ({
     visible: false, inContact: false, inBand: null,
@@ -151,7 +161,7 @@ const driver = (opts) => {
       await page.waitForFunction(() => window.__dbg && window.__dbg.world && window.__dbg.world.walkers, null, { timeout: 120000 });
       const steps = Math.round(seconds / DT);
       const r = await page.evaluate(driver, {
-        steps, DT, STALL_SEC, CARRIAGEWAY, CONTACT_R: contactR, STILL_R, STILL_STEPS, STILL_HIDE_STEPS,
+        steps, seed, DT, STALL_SEC, CARRIAGEWAY, CONTACT_R: contactR, STILL_R, STILL_STEPS, STILL_HIDE_STEPS,
       }).catch(e => ({ error: String(e && e.message || e) }));
       out.push({ seed, file, seconds, ...(r.error ? { error: r.error } : r), errors: errs });
       await context.close();
