@@ -55,8 +55,8 @@ function addDistributionLine(world, z, xs, { transformer = false } = {}) {
   // 柱の 1 本（中央の x 0）に変圧器の箱（南の列だけ）。柱の南側に付け、高さは約 5.4〜6.2 m（頭より上）
   if (transformer) {
     const tx = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.4), metal);
-    // 街灯（x 0, z 6.0）と重ならないよう、x 方向に 0.45 ずらす（柱の腕に付いている見た目）
-    tx.position.set(0.45, 5.8, z + 0.3);
+    // 街灯（x 0, z 6.0）と重ならないよう、x 方向に 0.38 ずらして柱の面に付ける（柱の腕に付いている見た目）
+    tx.position.set(0.38, 5.8, z + 0.3);
     tx.castShadow = true;
     world.scene.add(tx);
   }
