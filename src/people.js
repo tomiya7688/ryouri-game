@@ -246,17 +246,17 @@ function hand(B, s, W, skin) {
     const h = L / 2 + FR;                                   // カプセルの半分の長さ（丸い先を含む）
     const c = [-s * 0.002, -0.095 - h * Math.cos(a), z - h * Math.sin(a)];  // 付け根（-0.095）から開き角だけ傾けた中心
     const fq = q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI + a));
-    B.put(new THREE.CapsuleGeometry(FR, L, 3, 6), skin, at(c), fq);
+    B.put(new THREE.CapsuleGeometry(FR, L, 2, 6), skin, at(c), fq);
   }
   // 親指。手のひらの親指側の付け根（手首寄り）から前へ斜めに出る2節。関節（母指の付け根）で少し曲がり、
-  // 1節目は太く、関節で細まり、先は丸い。各節は両端が丸い回転体（周方向 8 分割）。
+  // 1節目は太く、関節で細まり、先は丸い。各節は両端が丸い回転体（周方向 6 分割）。
   const thumbPiece = (P, Qv, rA, rB) => {
     const d = new THREE.Vector3().subVectors(Qv, P), h = d.length() / 2;
     const pts = [];
     for (let i = 0; i <= 2; i++) { const a = -Math.PI / 2 + (Math.PI / 2) * i / 2; pts.push(new THREE.Vector2(rA * Math.cos(a), -h + rA * Math.sin(a))); }
     for (let i = 0; i <= 2; i++) { const a = (Math.PI / 2) * i / 2; pts.push(new THREE.Vector2(rB * Math.cos(a), h + rB * Math.sin(a))); }
     const mid = new THREE.Vector3().addVectors(P, Qv).multiplyScalar(0.5);
-    B.put(new THREE.LatheGeometry(pts, 8), skin, at(mid.toArray()),
+    B.put(new THREE.LatheGeometry(pts, 6), skin, at(mid.toArray()),
       q.clone().multiply(new THREE.Quaternion().setFromUnitVectors(Y, d.clone().normalize())));
   };
   const T0 = new THREE.Vector3(-s * 0.012, -0.06, 0.028);                 // 親指の根（手のひらの親指側の縁）
