@@ -68,6 +68,17 @@ export const CONFIG = deepFreeze({
     phonePerHour: 0.4,           // 設計に値なし（電話の確率。code: state.js:113 の現状の値を維持）
     phoneWaitMinutes: 60,        // 設計 §2：電話に出ないまま 60 分経つと注文は逃げる
     maxIncoming: 8,              // 設計に値なし（同時に待てる注文の上限。code: state.js:104 の現状の値を維持）
+    // 日ごとの客の多さ（設計に値なし。R23 で追加）。朝の一日ごとに 1 つ選び、
+    // 来店と電話の確率に掛ける（口コミの arrivalFactor と掛け合わせる）。
+    // factor 0 は客が来ない日。重みの合計は 1、factor の重み付き平均は約 1 にして、
+    // 1 日の平均の客数を今の値のまま保つ。
+    dailyDemand: [
+      { factor: 0,   weight: 0.15 }, // 客が来ない日
+      { factor: 0.6, weight: 0.22 }, // 少ない日
+      { factor: 1.0, weight: 0.33 }, // いつも通りの日
+      { factor: 1.5, weight: 0.20 }, // 混む日
+      { factor: 2.5, weight: 0.10 }, // 大入りの日（複数の客が続けて来る）
+    ],
   },
 
   // 車・ガソリン（設計 §12.2）

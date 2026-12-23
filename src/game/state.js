@@ -16,6 +16,16 @@ let nextId = 1;
 const newId = () => nextId++;
 
 // 状態。now は「0日目 0:00 からの経過分」。食材の在庫は g（グラム）、種・肥料は袋（個）。
+// 日ごとの客の多さ（CONFIG.orders.dailyDemand の重みで 1 つ選ぶ）
+export function rollDemand(rng = Math.random) {
+  let r = rng();
+  for (const d of CONFIG.orders.dailyDemand) {
+    r -= d.weight;
+    if (r < 0) return d.factor;
+  }
+  return CONFIG.orders.dailyDemand[CONFIG.orders.dailyDemand.length - 1].factor;
+}
+
 export function createState(rng = Math.random) {
   return {
     now: (CONFIG.startDay - 1) * DAY + CONFIG.wakeMinute,
@@ -23,6 +33,7 @@ export function createState(rng = Math.random) {
     reputation: CONFIG.shop.startReputation,
     location: 'shop',        // 'shop' | 'farm'
     weather: randomWeather(rng),
+    demand: rollDemand(rng), // 今日の客の多さ（来店と電話の確率に掛ける）
     fuel: CONFIG.car.startLiters,
     stock: {},               // 食材 name -> g ／ 種 '種:X' ・肥料 '肥料:X' -> 袋
     plates: [],              // 料理 { id, dish, kcal, grams, quality }
@@ -101,8 +112,9 @@ function makeOrder(state, channel, rng) {
 
 function rollCustomers(state, events, rng) {
   const m = minuteOf(state.now);
+  const demand = state.demand ?? 1;
   if (m >= CONFIG.walkInStart && m < CONFIG.walkInEnd && state.incoming.length < CONFIG.orders.maxIncoming) {
-    if (rng() < CONFIG.orders.walkInPerHour / 60 * arrivalFactor(state.reviews)) {
+    if (rng() < CONFIG.orders.walkInPerHour / 60 * arrivalFactor(state.reviews) * demand) {
       const o = makeOrder(state, 'walkin', rng);
       state.incoming.push(o);
       addLog(state, '来店客が注文を頼んでいる（注文ボードで確認）');
@@ -110,7 +122,7 @@ function rollCustomers(state, events, rng) {
     }
   }
   if (m >= CONFIG.phoneStart && m < CONFIG.phoneEnd && !state.ringing) {
-    if (rng() < CONFIG.orders.phonePerHour / 60 * arrivalFactor(state.reviews)) {
+    if (rng() < CONFIG.orders.phonePerHour / 60 * arrivalFactor(state.reviews) * demand) {
       state.ringing = { at: state.now };
       addLog(state, '電話が鳴った（電話に出ると注文を聞ける）');
     }
@@ -522,6 +534,7 @@ function newDay(state, events, rng) {
   state.money -= fixed;
   addLog(state, `固定費を支払い（家賃・光熱費・水道 計${yen(fixed)}）`);
   state.weather = randomWeather(rng);
+  state.demand = rollDemand(rng);
   for (const r of dailyFarmTick(state.plots, state.weather, rng)) addLog(state, r);
   // 受付していない注文は 1 日過ぎたら流れる
   state.incoming = state.incoming.filter(o => o.createdAt >= state.now - DAY);
