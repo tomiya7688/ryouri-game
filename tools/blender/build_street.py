@@ -1473,11 +1473,12 @@ def build_house(h, i, M):
     if h['door'] == 'front':
         # 路地の奥の家：玄関は道（路地）に面する壁の中央。木の引き戸（2 枚）、小さな瓦の庇、表札、石の段
         xc = h['entrance']['x']
-        dx0, dx1 = xc - 0.45, xc + 0.45
-        box(dx0 - 0.06, dx1 + 0.06, 0, 2.3, zf, zf + s * 0.06, M['wood'], f'{tag}_door_frame')
-        box(dx0, xc, 0, 2.2, zf + s * 0.06, zf + s * 0.10, M['wood'], f'{tag}_door_a')
-        box(xc, dx1, 0, 2.2, zf + s * 0.09, zf + s * 0.13, M['wood'], f'{tag}_door_b')
-        s2_uv(prism_x(xc - 0.7, xc + 0.7, [(zf, 2.85), (zf + s * 0.8, 2.60), (zf + s * 0.8, 2.52), (zf, 2.75)],
+        dx0, dx1 = xc - 0.45, xc + 0.45          # 表札と石の段の位置（表札の位置は JSON に出すので変えない）
+        # 戸：幅 0.8 m、高さ 2.0 m の 2 枚（枠は戸より 3 cm ずつ広い）。戸の上に小さな瓦の庇（床から 2.5 m 以上）
+        box(xc - 0.43, xc + 0.43, 0, 2.03, zf, zf + s * 0.06, M['wood'], f'{tag}_door_frame')
+        box(xc - 0.40, xc, 0, 2.0, zf + s * 0.06, zf + s * 0.10, M['wood'], f'{tag}_door_a')
+        box(xc, xc + 0.40, 0, 2.0, zf + s * 0.09, zf + s * 0.13, M['wood'], f'{tag}_door_b')
+        s2_uv(prism_x(xc - 0.5, xc + 0.5, [(zf, 2.85), (zf + s * 0.7, 2.62), (zf + s * 0.7, 2.54), (zf, 2.75)],
                       M['roof'], f'{tag}_canopy'))
         box(dx1 + 0.12, dx1 + 0.52, 1.3, 1.75, zf, zf + s * 0.03, M['plate'], f'{tag}_nameplate')
         box(dx0 - 0.25, dx1 + 0.25, 0, 0.16, zf, zf + s * 0.6, M['stone'], f'{tag}_step')
@@ -1490,10 +1491,11 @@ def build_house(h, i, M):
         xs = h['entrance']['x']
         zc = h['entrance']['z']
         sx = -1 if h.get('side') == 'west' else 1    # 外向き（横の壁から通路へ）
-        box(xs, xs + sx * 0.06, 0, 2.3, zc - 0.55, zc + 0.55, M['wood'], f'{tag}_door_frame')
-        box(xs + sx * 0.06, xs + sx * 0.10, 0, 2.2, zc - 0.5, zc + 0.02, M['wood'], f'{tag}_door_a')
-        box(xs + sx * 0.09, xs + sx * 0.13, 0, 2.2, zc - 0.02, zc + 0.5, M['wood'], f'{tag}_door_b')
-        s2_uv(prism_z(zc - 0.7, zc + 0.7, [(xs, 2.85), (xs + sx * 0.8, 2.60), (xs + sx * 0.8, 2.52), (xs, 2.75)],
+        # 戸：幅 0.8 m、高さ 2.0 m の 2 枚（枠は戸より 3 cm ずつ広い）。戸の上に小さな瓦の庇（床から 2.5 m 以上）
+        box(xs, xs + sx * 0.06, 0, 2.03, zc - 0.43, zc + 0.43, M['wood'], f'{tag}_door_frame')
+        box(xs + sx * 0.06, xs + sx * 0.10, 0, 2.0, zc - 0.40, zc, M['wood'], f'{tag}_door_a')
+        box(xs + sx * 0.09, xs + sx * 0.13, 0, 2.0, zc, zc + 0.40, M['wood'], f'{tag}_door_b')
+        s2_uv(prism_z(zc - 0.5, zc + 0.5, [(xs, 2.85), (xs + sx * 0.7, 2.62), (xs + sx * 0.7, 2.54), (xs, 2.75)],
                       M['roof'], f'{tag}_canopy'))
         box(xs, xs + sx * 0.03, 1.3, 1.75, zc + 0.62, zc + 1.0, M['plate'], f'{tag}_nameplate')
         box(xs, xs + sx * 0.6, 0, 0.16, zc - 0.7, zc + 0.7, M['stone'], f'{tag}_step')
