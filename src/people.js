@@ -147,7 +147,7 @@ function hatDome(B, r, color) {
 // 頭の断面。[半径, 高さ] を下（あご先）から上（頭頂）へ並べる。HEAD_S で横と奥行きを縮めて楕円の頭にする。
 // 下あごは幅を保って前へ張り、頬の下でくびれ、額と頭頂へ丸く細まる。
 const HEAD_S = [0.74, 1, 0.9];
-const HEAD_P = [[0, 1.488], [0.03, 1.494], [0.055, 1.508], [0.074, 1.526], [0.088, 1.546], [0.099, 1.567],
+const HEAD_P = [[0, 1.486], [0.042, 1.49], [0.068, 1.504], [0.086, 1.524], [0.096, 1.546], [0.1, 1.567],
   [0.106, 1.592], [0.109, 1.618], [0.106, 1.645], [0.101, 1.67], [0.094, 1.69], [0.072, 1.704], [0.04, 1.712], [0, 1.7135]];
 const HEAD_TOP = 1.7135;
 // 高さ y での断面の半径（回転体の断面 pts を線形に補間）
@@ -175,6 +175,21 @@ function faceZ(x, y) {
 // 髪は頭の断面（HEAD_P）に一定の厚みで沿わせた回転体の殻にする。別の丸い椀（ドーム）にしない。
 const HAIR_T = 0.006;                // 髪の厚み（頭の表面からの距離。頭と髪の間に隙間を作らない）
 const HAIRLINE = 1.665;               // 前の生え際（額の上）。横の生え際は下の band で作る
+// 髪の束（筋）の凹凸。殻を外へ少しだけ押し出し、光の当たり方で筋の陰影を出す（色は増やさない）
+const HAIR_RIB = 0.0042;
+function hairRibs(geo) {
+  return reshape(geo, (x, y, z) => {
+    const r = Math.hypot(x, z);
+    if (r < 1e-6) return [x, y, z];
+    const phi = Math.atan2(x, z);
+    const rib = Math.max(0, Math.cos(7 * phi)) ** 2;     // 筋の山（前から後ろへ回る）
+    const back = 0.5 + 0.5 * Math.cos(phi);             // 後ろほど強い（0 が前、1 が後ろ）
+    const top = y > 1.6 ? 1 : 0.45;                     // 頭頂と上側ほど強い
+    const d = HAIR_RIB * rib * (0.4 + 0.6 * back) * top;
+    const k = (r + d) / r;
+    return [x * k, y, z * k];
+  });
+}
 // 殻の一部。y0〜y1 の高さで、phi0 から phiLen の角度だけ覆う（phi=0 が前、π が後ろ）
 function shell(B, color, t, y0, y1, phi0, phiLen, seg = 14) {
   const ys = [y0];
@@ -182,7 +197,7 @@ function shell(B, color, t, y0, y1, phi0, phiLen, seg = 14) {
   ys.push(y1);
   const pts = ys.map(y => new THREE.Vector2(headR(y) + t, y));
   if (y1 >= HEAD_TOP) pts.push(new THREE.Vector2(0, HEAD_TOP + t)); // 頭頂は閉じる
-  B.put(new THREE.LatheGeometry(pts, seg, phi0, phiLen), color, [0, 0, 0], null, HEAD_S);
+  B.put(hairRibs(new THREE.LatheGeometry(pts, seg, phi0, phiLen)), color, [0, 0, 0], null, HEAD_S);
 }
 
 // 髪の形。bald は無し、buzz は短い刈り（耳の上まで、薄い）、short は前髪つき（耳の上まで）、
