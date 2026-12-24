@@ -91,15 +91,15 @@ export const INGREDIENTS = {
   'うなぎ':        { kcal: 240, price: 800, hours: 6 },
   'エグシ種':      { kcal: 600, price: 500, hours: 24 },
   // 畑の収穫物（通販なし）
-  'トマト':        { kcal: 19,  price: null },
-  'ナス':          { kcal: 22,  price: null },
-  'ジャガイモ':    { kcal: 76,  price: null },
-  'ニンジン':      { kcal: 37,  price: null },
-  '唐辛子':        { kcal: 40,  price: null },
-  'バジル':        { kcal: 23,  price: null },
-  'キュウリ':      { kcal: 14,  price: null },
-  'ほうれん草':    { kcal: 20,  price: null },
-  'とうもろこし':  { kcal: 86,  price: null },
+  'トマト':        { kcal: 19,  price: 80, hours: 6 },
+  'ナス':          { kcal: 22,  price: 70, hours: 6 },
+  'ジャガイモ':    { kcal: 76,  price: 40, hours: 6 },
+  'ニンジン':      { kcal: 37,  price: 45, hours: 6 },
+  '唐辛子':        { kcal: 40,  price: 200, hours: 6 },
+  'バジル':        { kcal: 23,  price: 300, hours: 6 },
+  'キュウリ':      { kcal: 14,  price: 60, hours: 6 },
+  'ほうれん草':    { kcal: 20,  price: 120, hours: 6 },
+  'とうもろこし':  { kcal: 86,  price: 60, hours: 6 },
 };
 
 // 通販で買える食材の一覧（種・肥料は別扱い）
