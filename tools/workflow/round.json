@@ -1,13 +1,12 @@
 {
-  "round": "2026-12-24-r24",
+  "round": "2026-12-24-r25",
+  "shortfall_reason": "手で料理する流れの担当（R24）が main.js・state.js・grab.js を編集中のため、それらに触る作業は終了後に出す",
   "tasks": [
-    {"name": "掴んだ食材を、まな板で切り、鍋に入れ、火にかけ、皿に盛るまで手の操作でつなぐ", "model": "sonnet", "sonnet_reason": "掴む操作・切る画面・在庫・調理の物理・表示をまたぐ中核の設計", "files": ["src/grab.js", "src/main.js", "src/cooking3d.js", "src/game/state.js"]},
-    {"name": "調理場を業務用厨房らしい見た目に作り直す（当たり判定と天板の高さは変えない）", "model": "haiku", "files": ["src/world.js"]},
-    {"name": "通販と料理の長い一覧を、分類して畳めるようにし、畑の状態を読みやすくする", "model": "haiku", "files": ["src/ui.js"]},
-    {"name": "建物側を塞いでいる自転車を通路の外へ移し、GLB と JSON を作り直す", "model": "haiku", "files": ["tools/blender/build_sidewalk.py", "src/assets/models/street_sidewalk.glb", "src/assets/models/street_sidewalk.json"]},
-    {"name": "南側の歩道のゴミ箱を通路の外へ移し、GLB と JSON を作り直す", "model": "haiku", "files": ["tools/blender/build_props.py", "src/assets/models/street_props.glb", "src/assets/models/street_props.json"]},
-    {"name": "天気の予報と、水・肥料の量を選べる仕組みを畑の計算に足す", "model": "haiku", "files": ["src/game/farm.js"]},
-    {"name": "客の意味不明な要望、理不尽な文句、口コミの文章を増やす", "model": "haiku", "files": ["src/game/customers.js"]},
-    {"name": "経営が成り立つかを、実際のゲームの処理で模擬して記録する", "model": "haiku", "files": ["tools/sim/economy_check.mjs", "docs/reference/economy-r24.md"]}
+    {"name": "厨房機器を Blender でモデル化して置き換える", "model": "haiku", "files": ["tools/blender/build_kitchen.py", "src/assets/models/kitchen.glb", "src/world.js", "src/buildings3d.js"]},
+    {"name": "車を箱と円柱から、Blender の車のモデルに置き換える", "model": "haiku", "files": ["tools/blender/build_cars.py", "src/assets/models/cars.glb", "src/city.js"]},
+    {"name": "通行人と客の体形・顔・服を作り込む", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "コンビニ・スーパー・魚市場・直売所の見た目を作り込む", "model": "haiku", "files": ["src/districts.js"]},
+    {"name": "田舎の畑・農家・道の見た目を作り込む", "model": "haiku", "files": ["src/rural.js"]},
+    {"name": "アスファルト・舗装・壁の質感を高める", "model": "haiku", "files": ["tools/make_textures.py", "src/assets/tex", "src/textures.js"]}
   ]
 }
