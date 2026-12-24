@@ -1,13 +1,13 @@
 {
-  "round": "2026-12-23-r23",
+  "round": "2026-12-24-r24",
   "tasks": [
-    {"name": "手で掴んで持ち・置き・落とせる仕組みを作る（設計 13.4）", "model": "sonnet", "sonnet_reason": "視点操作・当たり判定・重力・調理場の状態をまたぐ新しい仕組みの設計が必要", "files": ["src/grab.js", "src/main.js"]},
-    {"name": "夜の点光源を、見える強さに計測して実装する", "model": "haiku", "files": ["src/world.js"]},
-    {"name": "歩道の箱と看板を通路の外へ移し、GLB と JSON を作り直す", "model": "haiku", "files": ["tools/blender/build_sidewalk.py", "src/assets/models/street_sidewalk.glb", "src/assets/models/street_sidewalk.json"]},
-    {"name": "来店の日ごとのばらつき（客が来ない日、複数来る日）を実装する", "model": "haiku", "files": ["src/game/state.js", "src/config.js"]},
-    {"name": "畑の世話を現実に近づける（土の水分、肥料切れ、病害虫、天気の影響）", "model": "haiku", "files": ["src/game/farm.js"]},
-    {"name": "調理の物理を食材ごとの熱の通り方にする", "model": "haiku", "files": ["src/game/cooking.js"]},
-    {"name": "世界の料理を増やす（マイナーな料理を含む、1食分のカロリー目安つき）", "model": "haiku", "files": ["src/data/dishes.js", "src/data/ingredients.js"]},
-    {"name": "設計書の拒否と固定費の読み違いを直し、決定表に記録する", "model": "haiku", "files": ["docs/game-design.md", "docs/decisions.md"]}
+    {"name": "掴んだ食材を、まな板で切り、鍋に入れ、火にかけ、皿に盛るまで手の操作でつなぐ", "model": "sonnet", "sonnet_reason": "掴む操作・切る画面・在庫・調理の物理・表示をまたぐ中核の設計", "files": ["src/grab.js", "src/main.js", "src/cooking3d.js", "src/game/state.js"]},
+    {"name": "調理場を業務用厨房らしい見た目に作り直す（当たり判定と天板の高さは変えない）", "model": "haiku", "files": ["src/world.js"]},
+    {"name": "通販と料理の長い一覧を、分類して畳めるようにし、畑の状態を読みやすくする", "model": "haiku", "files": ["src/ui.js"]},
+    {"name": "建物側を塞いでいる自転車を通路の外へ移し、GLB と JSON を作り直す", "model": "haiku", "files": ["tools/blender/build_sidewalk.py", "src/assets/models/street_sidewalk.glb", "src/assets/models/street_sidewalk.json"]},
+    {"name": "南側の歩道のゴミ箱を通路の外へ移し、GLB と JSON を作り直す", "model": "haiku", "files": ["tools/blender/build_props.py", "src/assets/models/street_props.glb", "src/assets/models/street_props.json"]},
+    {"name": "天気の予報と、水・肥料の量を選べる仕組みを畑の計算に足す", "model": "haiku", "files": ["src/game/farm.js"]},
+    {"name": "客の意味不明な要望、理不尽な文句、口コミの文章を増やす", "model": "haiku", "files": ["src/game/customers.js"]},
+    {"name": "経営が成り立つかを、実際のゲームの処理で模擬して記録する", "model": "haiku", "files": ["tools/sim/economy_check.mjs", "docs/reference/economy-r24.md"]}
   ]
 }
