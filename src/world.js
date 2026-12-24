@@ -34,6 +34,143 @@ function nightFactor(minute) {
   const h = (((minute % 1440) + 1440) % 1440) / 60;
   return h < 5 ? 1 : h < 6 ? 1 - (h - 5) : h < 18 ? 0 : h < 19 ? h - 18 : 1;
 }
+// ---- 店内（厨房・客席）の質感と小物（R24）。見た目だけを足す ----
+// 当たり判定は一切足さない・変えない。天板の高さと広さも変えない。
+// 天板の上に出す小物は、奥の壁ぎわか、天板から数 cm 以内にする（置く物の場所をあけるため）。
+function canvasTexture(size, draw) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+function drawPlanks(g, s, base, n) {          // 床の板目（n 枚の板、継ぎ目は板ごとにずらす）
+  g.fillStyle = base; g.fillRect(0, 0, s, s);
+  const h = s / n;
+  for (let r = 0; r < n; r++) {
+    const y0 = r * h, tone = rand(-0.07, 0.07);
+    g.fillStyle = tone > 0 ? `rgba(255,240,215,${tone})` : `rgba(40,20,5,${-tone})`;
+    g.fillRect(0, y0, s, h);
+    for (let k = 0; k < 10; k++) {
+      const yy = y0 + rand(1, h - 1);
+      g.strokeStyle = `rgba(60,30,10,${rand(0.05, 0.14)})`;
+      g.lineWidth = rand(0.5, 1.4);
+      g.beginPath(); g.moveTo(0, yy);
+      for (let x = 0; x <= s; x += 16) g.lineTo(x, yy + Math.sin(x * 0.03 + k) * rand(0.3, 1.2));
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(35,20,8,0.6)';
+    g.fillRect(0, y0, s, 1.5);
+    g.fillRect(rand(0, s), y0, 1.5, h);
+  }
+}
+function drawGrain(g, s, base) {              // 木目（テーブル・椅子・カウンター）
+  g.fillStyle = base; g.fillRect(0, 0, s, s);
+  for (let k = 0; k < 40; k++) {
+    const y = rand(0, s), a = rand(0.04, 0.12);
+    g.strokeStyle = Math.random() < 0.5 ? `rgba(40,20,8,${a})` : `rgba(255,230,190,${a * 0.6})`;
+    g.lineWidth = rand(0.6, 2.2);
+    g.beginPath(); g.moveTo(0, y);
+    for (let x = 0; x <= s; x += 16) g.lineTo(x, y + Math.sin(x * 0.02 + k) * rand(1, 4));
+    g.stroke();
+  }
+}
+function drawBoards(g, s, base) {             // 腰の羽目板（縦の細い板）
+  const n = 6, w = s / n;
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = base; g.fillRect(i * w, 0, w, s);
+    for (let k = 0; k < 8; k++) {
+      const x = i * w + rand(2, w - 2);
+      g.strokeStyle = `rgba(40,20,8,${rand(0.05, 0.12)})`;
+      g.lineWidth = rand(0.5, 1.2);
+      g.beginPath(); g.moveTo(x, 0);
+      for (let y = 0; y <= s; y += 16) g.lineTo(x + Math.sin(y * 0.02 + k) * rand(0.5, 2), y);
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(25,12,4,0.7)';
+    g.fillRect(i * w, 0, 1.5, s);
+  }
+}
+function drawPlaster(g, s) {                  // 漆喰の壁（ざらつき）
+  g.fillStyle = '#f3ead8'; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = `rgba(120,100,70,${rand(0.02, 0.07)})`;
+    g.fillRect(rand(0, s), rand(0, s), rand(1, 3), rand(1, 3));
+  }
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = 'rgba(200,180,140,0.018)';
+    g.beginPath(); g.arc(rand(0, s), rand(0, s), rand(10, 40), 0, 7); g.fill();
+  }
+}
+function drawSteel(g, s) {                    // ヘアライン仕上げのステンレス
+  g.fillStyle = '#b9c0c6'; g.fillRect(0, 0, s, s);
+  for (let k = 0; k < 260; k++) {
+    const y = rand(0, s);
+    g.strokeStyle = Math.random() < 0.5 ? `rgba(255,255,255,${rand(0.05, 0.25)})` : `rgba(70,78,86,${rand(0.05, 0.2)})`;
+    g.lineWidth = rand(0.5, 1.5);
+    g.beginPath(); g.moveTo(0, y); g.lineTo(s, y + rand(-0.5, 0.5)); g.stroke();
+  }
+}
+function drawQuarry(g, s) {                   // 厨房の床（暗い石目のタイル、2 x 2 枚）
+  g.fillStyle = '#c9c3b5'; g.fillRect(0, 0, s, s);
+  const t = s / 2;
+  for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+    const v = Math.round(rand(-8, 8));
+    g.fillStyle = `rgb(${111 + v},${115 + v},${119 + v})`;
+    g.fillRect(i * t + 3, j * t + 3, t - 6, t - 6);
+    for (let k = 0; k < 6; k++) {
+      g.strokeStyle = `rgba(30,30,30,${rand(0.05, 0.12)})`;
+      g.beginPath(); g.moveTo(i * t + rand(4, t - 4), j * t + rand(4, t - 4));
+      g.lineTo(i * t + rand(4, t - 4), j * t + rand(4, t - 4)); g.stroke();
+    }
+  }
+}
+function drawSubway(g, s) {                   // 厨房の壁（白いサブウェイタイル）
+  g.fillStyle = '#b9bdc0'; g.fillRect(0, 0, s, s);
+  const cw = s / 6, ch = s / 12;
+  for (let r = 0; r < 12; r++) for (let c = -1; c < 6; c++) {
+    const x = c * cw + (r % 2) * cw / 2;
+    const v = 236 + Math.round(rand(-6, 6));
+    g.fillStyle = `rgb(${v},${v},${v - 4})`;
+    g.fillRect(x + 1.5, r * ch + 1.5, cw - 3, ch - 3);
+  }
+}
+// 当たり判定を変えずに、箱の UV を「メートル単位」に直す（面の大きさによらず木目や石目の密度をそろえる）
+function worldUV(geom, tileM) {
+  const pos = geom.attributes.position, nor = geom.attributes.normal, uv = geom.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(nor.getX(i)), ay = Math.abs(nor.getY(i)), az = Math.abs(nor.getZ(i));
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (ax >= ay && ax >= az) uv.setXY(i, z / tileM, y / tileM);
+    else if (ay >= az) uv.setXY(i, x / tileM, z / tileM);
+    else uv.setXY(i, x / tileM, y / tileM);
+  }
+  uv.needsUpdate = true;
+}
+// 見た目だけの箱（当たり判定なし）。x0..x1, y0..y1, z0..z1
+function decoBox(scene, x0, x1, y0, y1, z0, z1, mat, tileM = 0.6) {
+  const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+  worldUV(g, tileM);
+  const m = new THREE.Mesh(g, mat);
+  m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  m.castShadow = true; m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
+// 見た目だけの円柱（中心 cx, cy, cz。axis は 'y' か 'z' か 'x'）
+function decoCyl(scene, cx, cy, cz, r, h, mat, axis = 'y', seg = 16) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
+  if (axis === 'z') m.rotation.x = Math.PI / 2;
+  if (axis === 'x') m.rotation.z = Math.PI / 2;
+  m.position.set(cx, cy, cz);
+  m.castShadow = true; m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
+
 export const FARM_ORIGIN = { x: 300, z: 0 };
 export const FARM_SPAWN = { x: 300, z: 10 };
 
@@ -254,14 +391,15 @@ export class World {
 
   buildShop() {
     const wall = 0xf3ead8, floor = 0xb98b5e;
-    this.block(-6, 6, 0, 0.03, -14, -4, floor, { collide: false, shadow: false });
-    this.block(-6, 6, 3, 3.2, -14, -4, 0xffffff, { collide: false, shadow: false }); // 天井
-    this.block(-6, 6, 0, 3, -14.3, -14, wall);                 // 奥の壁
-    this.block(-6.3, -6, 0, 3, -14, -4, wall);                 // 左の壁
-    this.block(6, 6.3, 0, 3, -14, -4, wall);                   // 右の壁
-    this.block(-6.3, -1, 0, 3, -4.3, -4, wall);                // 正面（左）
-    this.block(1, 6.3, 0, 3, -4.3, -4, wall);                  // 正面（右）
-    this.block(-1, 1, 2.4, 3, -4.3, -4, wall, { collide: false }); // ドアの上
+    const floorMesh = this.block(-6, 6, 0, 0.03, -14, -4, floor, { collide: false, shadow: false });
+    const ceiling = this.block(-6, 6, 3, 3.2, -14, -4, 0xffffff, { collide: false, shadow: false }); // 天井
+    const wallBack = this.block(-6, 6, 0, 3, -14.3, -14, wall);                 // 奥の壁
+    const wallLeft = this.block(-6.3, -6, 0, 3, -14, -4, wall);                 // 左の壁
+    const wallRight = this.block(6, 6.3, 0, 3, -14, -4, wall);                  // 右の壁
+    const wallFrontL = this.block(-6.3, -1, 0, 3, -4.3, -4, wall);              // 正面（左）
+    const wallFrontR = this.block(1, 6.3, 0, 3, -4.3, -4, wall);                // 正面（右）
+    const wallDoor = this.block(-1, 1, 2.4, 3, -4.3, -4, wall, { collide: false }); // ドアの上
+    const shopParts = { floorMesh, ceiling, walls: [wallBack, wallLeft, wallRight, wallFrontL, wallFrontR, wallDoor] };
     // 店の外観（看板・暖簾・ガラス戸・屋根など）。店名は shopfront.js の signTex で変える
     buildShopExterior(this);
     // 横の面の1階の見た目（当たり判定は上の block のまま。外側に重ねるだけ）
@@ -269,7 +407,8 @@ export class World {
     buildShopSide(this, 1);
 
     // 厨房のカウンター
-    this.block(-5.8, -3.0, 0, 1.0, -13.5, -7.5, 0x8c8c8c);
+    const counter = this.block(-5.8, -3.0, 0, 1.0, -13.5, -7.5, 0x8c8c8c);
+    shopParts.counter = counter;
     const stove = this.block(-4.9, -4.1, 1.0, 1.08, -10.2, -8.8, 0x2b2b2b, { collide: false });
     this.stoveMesh = stove;
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.3, 18), new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.5 }));
@@ -282,7 +421,7 @@ export class World {
     this.interact('cutboard', 'shop', -2.6, -12.2, 'まな板（包丁で切る）');
 
     // レジ・電話
-    this.block(-3.2, -1.8, 0, 1.0, -6.5, -5.5, 0x6b4a2e);
+    shopParts.register = this.block(-3.2, -1.8, 0, 1.0, -6.5, -5.5, 0x6b4a2e);
     const phone = this.block(-2.8, -2.2, 1.0, 1.12, -6.2, -5.9, 0x111111, { collide: false });
     this.phoneMesh = phone;
     this.interact('phone', 'shop', -2.5, -4.7, '電話');
@@ -292,20 +431,171 @@ export class World {
     this.interact('board', 'shop', 0, -12.2, '注文ボード');
 
     // PC（ネット注文・レシピ）
-    this.block(3.5, 5.5, 0, 0.9, -13.5, -11.5, 0x7b5e3c);
+    shopParts.pcDesk = this.block(3.5, 5.5, 0, 0.9, -13.5, -11.5, 0x7b5e3c);
     this.block(4.3, 4.7, 0.9, 1.6, -13.1, -12.9, 0x222222, { collide: false });
     this.interact('pc', 'shop', 4.5, -10.7, 'PC（ネット注文・レシピ）');
 
     // 客席（テーブル3つ）
     const tables = [[2.0, -8.0], [4.2, -8.0], [3.1, -10.8]];
+    shopParts.tables = [];
     for (const [x, z] of tables) {
-      this.block(x - 0.6, x + 0.6, 0, 0.8, z - 0.6, z + 0.6, 0x9c6b3c);
+      // 当たり判定の箱（0..0.8）はそのまま。見た目は decorShop で脚と天板に作り直す（箱は隠す）
+      const tb = this.block(x - 0.6, x + 0.6, 0, 0.8, z - 0.6, z + 0.6, 0x9c6b3c);
+      tb.visible = false;
+      shopParts.tables.push({ x, z });
       this.seats.push({ x, z: z + 1.0 }, { x, z: z - 1.0 });
     }
 
     // 裏手の直売台（店の後ろ）
     this.block(-1, 1, 0, 1, -17, -16.4, 0xc49a6c);
     this.interact('stall', 'shop', 0, -15.2, '裏手の直売台');
+
+    this.decorShop(shopParts);
+  }
+
+  // 厨房と客席の見た目（R24）。当たり判定は足さない・変えない。天板の高さと広さは今のまま。
+  decorShop(p) {
+    const S = this.scene;
+    const tx = {
+      floor: canvasTexture(256, (g, s) => drawPlanks(g, s, '#a8784c', 6)),
+      tile: canvasTexture(256, drawQuarry),
+      plaster: canvasTexture(256, drawPlaster),
+      subway: canvasTexture(256, drawSubway),
+      wainscot: canvasTexture(256, (g, s) => drawBoards(g, s, '#6b4628')),
+      steel: canvasTexture(256, drawSteel),
+      wood: canvasTexture(256, (g, s) => drawGrain(g, s, '#8a5a32')),
+      walnut: canvasTexture(256, (g, s) => drawGrain(g, s, '#6e4424')),
+    };
+    const M = {
+      floor: new THREE.MeshStandardMaterial({ map: tx.floor, roughness: 0.75 }),
+      tile: new THREE.MeshStandardMaterial({ map: tx.tile, roughness: 0.6 }),
+      plaster: new THREE.MeshStandardMaterial({ map: tx.plaster, roughness: 0.95 }),
+      subway: new THREE.MeshStandardMaterial({ map: tx.subway, roughness: 0.35 }),
+      wainscot: new THREE.MeshStandardMaterial({ map: tx.wainscot, roughness: 0.7 }),
+      steel: new THREE.MeshStandardMaterial({ map: tx.steel, roughness: 0.32, metalness: 0.6 }),
+      steelFlat: new THREE.MeshStandardMaterial({ color: 0xc4cad0, roughness: 0.3, metalness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      sinkDark: new THREE.MeshStandardMaterial({ color: 0x25282b, roughness: 0.5, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      darkMetal: new THREE.MeshStandardMaterial({ color: 0x2b2e31, roughness: 0.45, metalness: 0.5 }),
+      chrome: new THREE.MeshStandardMaterial({ color: 0xe2e6ea, roughness: 0.15, metalness: 0.9 }),
+      wood: new THREE.MeshStandardMaterial({ map: tx.wood, roughness: 0.6 }),
+      woodTop: new THREE.MeshStandardMaterial({ map: tx.walnut, roughness: 0.4 }),
+      walnut: new THREE.MeshStandardMaterial({ map: tx.walnut, roughness: 0.5 }),
+      glass: new THREE.MeshStandardMaterial({ color: 0xc8924a, roughness: 0.15, transparent: true, opacity: 0.85 }),
+      jarWhite: new THREE.MeshStandardMaterial({ color: 0xf2eee4, roughness: 0.4 }),
+      pan: new THREE.MeshStandardMaterial({ color: 0x3a3e43, roughness: 0.5, metalness: 0.5 }),
+      shade: new THREE.MeshStandardMaterial({ color: 0xf4ead6, roughness: 0.9, side: THREE.DoubleSide }),
+      bulb: new THREE.MeshStandardMaterial({ color: 0xfff0c0, emissive: 0xffe6a0, emissiveIntensity: 0.8 }),
+    };
+
+    // 床・壁・天井（面の大きさによらず材質の密度をそろえる）
+    worldUV(p.floorMesh.geometry, 1.0);
+    p.floorMesh.material = M.floor;
+    for (const w of p.walls) { worldUV(w.geometry, 1.5); w.material = M.plaster; }
+    worldUV(p.ceiling.geometry, 1.5);
+    p.ceiling.material = M.plaster;
+    // 腰の羽目板（y 0..1）を室内側の面に重ねる。奥の壁の厨房側だけ、白いタイルを 1.9 m まで
+    decoBox(S, -6, 6, 0, 1.0, -14.0, -13.98, M.wainscot);
+    decoBox(S, -6, -5.98, 0, 1.0, -14, -4.3, M.wainscot);
+    decoBox(S, 5.98, 6, 0, 1.0, -14, -4.3, M.wainscot);
+    decoBox(S, -6, -1, 0, 1.0, -4.32, -4.3, M.wainscot);
+    decoBox(S, 1, 6, 0, 1.0, -4.32, -4.3, M.wainscot);
+    decoBox(S, -5.9, -2.1, 1.0, 1.9, -14.0, -13.98, M.subway);
+    // 厨房の床だけ暗い石目のタイル（x -6..-1、奥の方 z -14..-7.5）
+    decoBox(S, -6, -1, 0.03, 0.034, -14, -7.5, M.tile, 0.6);
+    // 梁（天井の下、z 方向に 3 本）
+    for (const bx of [-3.0, 0.0, 5.0]) decoBox(S, bx - 0.1, bx + 0.1, 2.8, 3.0, -14, -4.3, M.wood, 0.6);
+
+    // ---- 厨房のカウンター（天板は今の高さ 1.0、広さも同じ）----
+    // 箱の材質をヘアライン仕上げのステンレスにする（天板も側面もステンレス）
+    p.counter.material = M.steel;
+    worldUV(p.counter.geometry, 0.6);
+    // 前の縁の帯（天板より下、前に 1 cm）と、足元の黒い腰板（前に出す薄い板）
+    decoBox(S, -5.8, -3.0, 0.94, 1.0, -7.5, -7.49, M.chrome, 0.3);
+    decoBox(S, -5.8, -3.0, 0.0, 0.12, -7.5, -7.47, M.darkMetal, 0.3);
+    // 立ち上がり（背面のバックスプラッシュ。奥の壁ぎわ、天板の端だけ。置く物の場所は空けてある）
+    decoBox(S, -5.8, -3.0, 1.0, 1.4, -13.52, -13.46, M.steel, 0.6);
+    // ガスコンロの操作パネルとつまみ（前の面）
+    decoBox(S, -5.0, -4.0, 0.45, 0.8, -7.5, -7.46, M.darkMetal, 0.3);
+    for (const kx of [-4.8, -4.6, -4.4, -4.2]) decoCyl(S, kx, 0.62, -7.45, 0.035, 0.03, M.chrome, 'z');
+
+    // ガスコンロの五徳（既存のコンロの板の上、1.08〜1.10。鍋は中で隠れる）
+    const grate = (x0, x1, z0, z1) => decoBox(S, x0, x1, 1.08, 1.10, z0, z1, M.darkMetal, 0.3);
+    grate(-4.9, -4.1, -10.2, -10.14);  grate(-4.9, -4.1, -8.86, -8.8);
+    grate(-4.9, -4.84, -10.2, -8.8);   grate(-4.16, -4.1, -10.2, -8.8);
+    grate(-4.52, -4.48, -10.2, -8.8);  grate(-4.9, -4.1, -9.52, -9.48);
+
+    // レンジフード（コンロの真上。下端は 2.0 m。煙突は天井まで）
+    decoBox(S, -5.25, -3.75, 2.0, 2.15, -10.2, -8.8, M.steel, 0.6);
+    decoBox(S, -5.2, -3.8, 1.97, 2.0, -10.15, -8.85, M.darkMetal, 0.3);
+    decoBox(S, -4.75, -4.25, 2.15, 3.0, -9.8, -9.3, M.steel, 0.6);
+
+    // シンク（天板にはめ込んだ見た目。縁は薄い帯で 6 mm、中は 3 mm 下げて暗く）と水栓（奥の縁ぎわ）
+    const rimY = [1.0, 1.006], basinY = [1.0, 1.003];
+    decoBox(S, -5.55, -4.65, ...rimY, -13.05, -12.99, M.steelFlat, 0.3);
+    decoBox(S, -5.55, -4.65, ...rimY, -11.61, -11.55, M.steelFlat, 0.3);
+    decoBox(S, -5.55, -5.49, ...rimY, -12.99, -11.61, M.steelFlat, 0.3);
+    decoBox(S, -4.71, -4.65, ...rimY, -12.99, -11.61, M.steelFlat, 0.3);
+    decoBox(S, -5.49, -4.71, ...basinY, -12.99, -11.61, M.sinkDark, 0.3);
+    decoCyl(S, -5.1, 1.0035, -12.3, 0.03, 0.002, M.darkMetal);
+    decoCyl(S, -5.1, 1.16, -13.25, 0.022, 0.32, M.chrome);             // 水栓の立ち上がり（1.0〜1.32）
+    decoCyl(S, -5.1, 1.32, -13.14, 0.018, 0.22, M.chrome, 'z');        // 吐水口（シンクの上へ）
+    decoBox(S, -5.2, -5.0, 1.3, 1.36, -13.3, -13.22, M.chrome, 0.2);   // レバー
+
+    // 奥の壁の棚（2 段）と、瓶・鍋（棚は 1.75 と 2.30 の高さ。レンジフードや天板の上には出ない）
+    decoBox(S, -5.8, -2.2, 1.75, 1.79, -14.0, -13.7, M.wood, 0.4);
+    decoBox(S, -5.8, -2.2, 2.3, 2.34, -14.0, -13.7, M.wood, 0.4);
+    for (const bx of [-5.5, -2.55]) for (const by of [1.55, 2.1]) decoBox(S, bx, bx + 0.05, by, by + 0.2, -13.85, -13.7, M.darkMetal, 0.2);
+    for (const jx of [-5.5, -5.2, -4.9, -4.6]) {
+      decoCyl(S, jx, 1.89, -13.85, 0.065, 0.2, M.glass);
+      decoCyl(S, jx, 2.005, -13.85, 0.05, 0.03, M.darkMetal);
+    }
+    for (const jx of [-4.3, -3.9, -3.5, -3.1]) decoCyl(S, jx, 1.87, -13.85, 0.06, 0.16, M.jarWhite);
+    for (const px of [-5.4, -4.9]) {
+      for (let k = 0; k < 3; k++) decoCyl(S, px, 2.36 + 0.04 * k, -13.85, 0.14 - 0.01 * k, 0.04, M.pan, 'y', 20);
+      decoBox(S, px + 0.14, px + 0.26, 2.4, 2.43, -13.9, -13.8, M.darkMetal, 0.2);
+    }
+    decoCyl(S, -4.2, 2.42, -13.85, 0.12, 0.14, M.pan, 'y', 20);
+    decoBox(S, -4.06, -3.94, 2.45, 2.48, -13.9, -13.8, M.darkMetal, 0.2);
+
+    // ---- 業務用冷蔵庫（左の壁ぎわ、入口寄り。ステンレスの扉と取っ手）----
+    decoBox(S, -5.95, -5.2, 0, 1.9, -5.75, -4.4, M.steel, 0.6);
+    decoBox(S, -5.2, -5.18, 0.96, 0.99, -5.75, -4.4, M.darkMetal, 0.3);     // 扉の継ぎ目
+    decoBox(S, -5.2, -5.15, 1.2, 1.65, -4.65, -4.6, M.chrome, 0.2);          // 上の扉の取っ手
+    decoBox(S, -5.2, -5.15, 0.25, 0.7, -4.65, -4.6, M.chrome, 0.2);          // 下の扉の取っ手
+
+    // ---- 客席（テーブル 3 つ、椅子 6 脚）----
+    // 天板は今の箱と同じ 0.8 の高さ、同じ広さ（1.2 m 角）。脚と幕板で支える
+    for (const t of p.tables) {
+      const { x, z } = t;
+      decoBox(S, x - 0.6, x + 0.6, 0.75, 0.8, z - 0.6, z + 0.6, M.woodTop, 0.8);   // 天板
+      decoBox(S, x - 0.52, x + 0.52, 0.66, 0.75, z - 0.52, z - 0.48, M.wood, 0.4);  // 幕板（手前）
+      decoBox(S, x - 0.52, x + 0.52, 0.66, 0.75, z + 0.48, z + 0.52, M.wood, 0.4);  // 幕板（奥）
+      decoBox(S, x - 0.52, x - 0.48, 0.66, 0.75, z - 0.48, z + 0.48, M.wood, 0.4);  // 幕板（左）
+      decoBox(S, x + 0.48, x + 0.52, 0.66, 0.75, z - 0.48, z + 0.48, M.wood, 0.4);  // 幕板（右）
+      for (const sx of [-0.5, 0.5]) for (const sz of [-0.5, 0.5]) {
+        decoBox(S, x + sx - 0.03, x + sx + 0.03, 0, 0.75, z + sz - 0.03, z + sz + 0.03, M.wood, 0.3);
+      }
+      // 客席の上の電灯（天井の梁を避けた位置。天板の上には出ない）
+      decoCyl(S, x, 2.35, z, 0.008, 1.0, M.darkMetal);
+      const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.28, 0.2, 24, 1, true), M.shade);   // 口の開いた笠
+      shade.position.set(x, 1.75, z); shade.castShadow = true; S.add(shade);
+      decoCyl(S, x, 1.7, z, 0.05, 0.05, M.bulb, 'y', 10);
+      // 椅子：手前と奥の 2 脚。背もたれは客の外側（奥）
+      for (const dz of [1, -1]) {
+        const cz = z + dz * 1.0, rz = cz + dz * 0.19;   // rz は背もたれ側の脚の位置
+        decoBox(S, x - 0.22, x + 0.22, 0.42, 0.46, cz - 0.22, cz + 0.22, M.wood, 0.4);   // 座面
+        for (const lx of [-0.19, 0.19]) {
+          decoBox(S, x + lx - 0.017, x + lx + 0.017, 0, 0.42, cz - dz * 0.19 - 0.017, cz - dz * 0.19 + 0.017, M.wood, 0.2);  // 前脚
+          decoBox(S, x + lx - 0.017, x + lx + 0.017, 0, 0.95, rz - 0.017, rz + 0.017, M.wood, 0.2);                           // 後ろ脚（背もたれへ）
+        }
+        decoBox(S, x - 0.2, x + 0.2, 0.82, 0.95, rz - 0.02, rz + 0.02, M.wood, 0.4);   // 背もたれの上の桟
+        decoBox(S, x - 0.2, x + 0.2, 0.6, 0.64, rz - 0.02, rz + 0.02, M.wood, 0.4);    // 背もたれの中の桟
+      }
+    }
+
+    // レジ台と PC 台、まな板の周りは木の質感に（箱の形と高さは変えない）
+    p.register.material = M.walnut; worldUV(p.register.geometry, 0.6);
+    p.pcDesk.material = M.wood; worldUV(p.pcDesk.geometry, 0.6);
   }
 
   buildFarm() {
