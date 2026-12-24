@@ -4,17 +4,27 @@
 // 服は上半身と下半身で色を分け、襟・袖・裾・ベルトの段差で服の形を読めるようにする。
 // 体の部品は色ごとに1つのメッシュへまとめ、描画の回数を減らす。
 // 服は 6 種類（ジャケットとジーンズ、シャツとスラックス、浴衣、エプロン、制服、作業服）。
-// 1人ごとに seed から乱数を作り、服・髪・肌・体格をすべてそこから決める。
+// 年代（若い・中年・高齢）で身長と前傾（高齢は背中が丸い）、髪型（おさげ・巻き毛・薄毛など）、
+// 顔（口の上くちびる、眉、高齢はしわとめがね）、持ち物（手さげ・肩掛け・リュック）、帽子（高齢の女性は日よけ）を変える。
+// 1人ごとに seed から乱数を作り、服・髪・肌・体格・持ち物をすべてそこから決める。
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const BASE_HEIGHT = 1.70;
 const SKIN = [0xf1c7a5, 0xe0a97d, 0xc68642, 0x8d5524, 0xffdbb4];
 const HAIR = [0x1d1a17, 0x2f2118, 0x6b4a2b, 0x9a9a9a, 0xd8d8d8]; // 黒・茶・灰・白髪
+const GREY = [0x9a9a9a, 0xd8d8d8];
 const EYE = 0x2a2420;
 const Y = new THREE.Vector3(0, 1, 0);
 const LEAN = 0.15;     // 上半身の前傾（高さに比例して前へずらす割合。約 8.5 度。頭の高さで腰から約 0.10 m 前へ）
 const LEAN_Y = 0.97;   // 前傾の支点の高さ（腰）
+// 年代ごとの値。身長の倍率、前傾（高齢は背中が丸く頭が前へ出る）、髪型の候補
+const AGE_H = { young: 1, middle: 0.99, elder: 0.95 };
+const AGE_LEAN = { young: LEAN, middle: 0.13, elder: 0.24 };
+const HAIR_STYLES = {
+  f: { young: ['bob', 'long', 'bun', 'short', 'ponytail', 'curly'], middle: ['bob', 'bun', 'ponytail', 'long', 'short'], elder: ['bun', 'short', 'bob', 'thin'] },
+  m: { young: ['short', 'buzz', 'short', 'curly', 'bald'], middle: ['short', 'buzz', 'thin', 'bald'], elder: ['thin', 'bald', 'short', 'buzz'] },
+};
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -43,13 +53,13 @@ function materialFor(color) {
 
 // 上半身の前傾。LEAN_Y より上の頂点を前（+z）へずらす（せん断）。法線も同じ変形に合わせる。
 // 腰より下（脚・骨盤の下半分）はずれないので、脚と胴はつながったまま。
-function leanGeo(geo) {
+function leanGeo(geo, lean) {
   const p = geo.attributes.position, n = geo.attributes.normal;
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i);
     if (y <= LEAN_Y) continue;
-    p.setZ(i, p.getZ(i) + LEAN * (y - LEAN_Y));
-    if (n) n.setY(i, n.getY(i) - LEAN * n.getZ(i));
+    p.setZ(i, p.getZ(i) + lean * (y - LEAN_Y));
+    if (n) n.setY(i, n.getY(i) - lean * n.getZ(i));
   }
 }
 
@@ -84,13 +94,13 @@ function torsoShape(fk) {
 
 // 部品を色ごとに集め、最後に色ごとに1メッシュへまとめる
 class Body {
-  constructor() { this.buckets = new Map(); }
+  constructor(lean = LEAN) { this.buckets = new Map(); this.lean = lean; }
 
   put(geo, color, pos, quat = null, scale = [1, 1, 1]) {
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(...pos), quat || new THREE.Quaternion(), new THREE.Vector3(...(scale || [1, 1, 1])));
     geo.applyMatrix4(m);
-    leanGeo(geo);
+    leanGeo(geo, this.lean);
     let list = this.buckets.get(color);
     if (!list) this.buckets.set(color, list = []);
     list.push(geo);
@@ -200,20 +210,41 @@ function shell(B, color, t, y0, y1, phi0, phiLen, seg = 14) {
   B.put(hairRibs(new THREE.LatheGeometry(pts, seg, phi0, phiLen)), color, [0, 0, 0], null, HEAD_S);
 }
 
+// 巻き毛。頭の周りに小さな球を並べて、もじゃもじゃの輪郭を出す（前の生え際は空ける）
+function curlyHair(B, color) {
+  for (const y of [1.6, 1.65, 1.7]) {
+    const n = y > 1.68 ? 5 : 9;
+    for (let i = 0; i < n; i++) {
+      const phi = (i + (y > 1.68 ? 0.5 : 0.2)) / n * Math.PI * 2;
+      if (Math.cos(phi) > 0.55 && y < 1.68) continue;      // 前の生え際は空ける
+      const r = headR(y);
+      const x = Math.sin(phi) * (r * HEAD_S[0] + 0.012), z = Math.cos(phi) * (r * HEAD_S[2] + 0.012);
+      B.ball([x, y, z], 0.024, color, null, [6, 4]);
+    }
+  }
+  B.ball([0, 1.7, -0.01], 0.04, color, null, [8, 5]);     // 頭頂の束
+}
+
 // 髪の形。bald は無し、buzz は短い刈り（耳の上まで、薄い）、short は前髪つき（耳の上まで）、
 // bob はあご下まで、long は肩まで（後ろに垂れる髪の塊）、bun は後ろで結う。
 // 頭頂は全周を覆い、前の生え際は額の上（HAIRLINE）、横と後ろは耳の上から後頭部へ回り込む。
 function hair(B, style, color) {
   if (style === 'bald') return;
+  if (style === 'curly') return curlyHair(B, color);
   const GAP = 0.8;                                    // 前の生え際の隙間（前から片側の角度）
-  const t = style === 'buzz' ? 0.003 : HAIR_T;
-  const crownLow = style === 'buzz' ? 1.645 : HAIRLINE;
+  const thin = style === 'buzz' || style === 'thin';  // 短い刈り・薄毛は薄い殻
+  const t = thin ? 0.003 : HAIR_T;
+  const crownLow = style === 'buzz' ? 1.645 : style === 'thin' ? 1.67 : HAIRLINE;
   shell(B, color, t, crownLow, HEAD_TOP, 0, Math.PI * 2);                  // 頭頂（全周）
-  const low = { buzz: 1.60, short: 1.60, bun: 1.56, bob: 1.52, long: 1.52 }[style];
+  const low = { buzz: 1.60, short: 1.60, thin: 1.58, ponytail: 1.56, bun: 1.56, bob: 1.52, long: 1.52 }[style];
   shell(B, color, t, low, crownLow, GAP, Math.PI * 2 - 2 * GAP);          // 側頭部と後ろ
-  if (style === 'buzz') return;
-  if (style === 'short' || style === 'bob') {
+  if (thin) return;
+  if (style === 'short' || style === 'bob' || style === 'ponytail') {
     shell(B, color, t + 0.002, 1.645, 1.672, -0.6, 1.2, 8);                // 前髪（額に少しかかる）
+  }
+  if (style === 'ponytail') {
+    // おさげ（後ろで結んで下へ垂らす細い束）
+    B.taper([0, 1.62, -0.085], [0, 1.43, -0.16], 0.034, 0.02, color);
   }
   if (style === 'long') {
     // 背中へ垂れる髪（後ろ半分の塊。頭の後ろに沿って肩の上まで）
@@ -276,7 +307,7 @@ function arm(B, s, o) {
   const S = [x(0.19), 1.37, 0], E = [x(0.21), 1.11, 0.02 + 0.06 * fw], W = [x(0.215), 0.875, 0.08 + 0.14 * fw]; // 腕は前後へ大きく振る（前へ振る腕は肘を曲げ、後ろへ振る腕は伸ばす）
   const upper = o.sleeve === 'none' ? o.skin : o.sleeveCol;   // 上腕
   const lower = o.sleeve === 'long' ? o.sleeveCol : o.skin;   // 前腕
-  B.ball(S, 0.062, upper, null, [12, 8]);                  // 肩の丸み
+  B.ball([S[0], S[1] - 0.008, S[2]], 0.055, upper, null, [12, 8]); // 肩の丸み（袖の上の出っ張りを抑える）
   B.taper(S, E, 0.056, 0.042, upper);                      // 上腕（肘へ細まり、両端が丸い）
   B.taper(E, W, 0.042, 0.03, lower);                       // 前腕（手首へ細まる。肘の丸みを兼ねる）
   if (o.sleeve === 'long') B.ring(0.034, 0.034, W[1] + 0.004, 0.024, shade(o.sleeveCol, 0.8)); // 袖口の帯
@@ -321,6 +352,47 @@ function lapels(B, col, y, z) {
   for (const s of [-1, 1]) B.box([0.045, 0.2, 0.012], [s * 0.062, y, z], col, rot(s * 0.3));
 }
 
+// めがね（目の前に細い輪。ブリッジで両目をつなぐ）
+function glasses(B) {
+  for (const s of [-1, 1]) {
+    const ex = s * 0.032, ey = 1.6;
+    B.put(new THREE.TorusGeometry(0.0125, 0.0009, 5, 12), 0x2b2b2b, [ex, ey, faceZ(ex, ey) + 0.006]);
+  }
+  B.box([0.014, 0.0009, 0.0015], [0, 1.6, faceZ(0, 1.6) + 0.006], 0x2b2b2b);
+}
+
+// 年をとった顔のほうれい線（小鼻から口の両わきへ下がる、暗い細い板を面の上に置く）
+function wrinkles(B, skin) {
+  const c = shade(skin, 0.5);
+  for (const s of [-1, 1]) B.box([0.006, 0.034, 0.003], [s * 0.042, 1.55, faceZ(s * 0.042, 1.55) + 0.002], c, rot(-s * 0.35));
+}
+
+// 持ち物。bag は 'tote'（手さげ）・'shoulder'（肩掛け）・'backpack'（背負い）。
+// 手さげは手（肩幅の外、腕の先）にぶら下げる。手の向きは腕と同じ式で決める
+function bagItem(B, o) {
+  const { bag, bagCol, bagHand: s } = o;
+  const handle = shade(bagCol, 0.7);
+  if (bag === 'tote') {
+    const fw = s === -o.stride ? 1 : -1, z = 0.08 + 0.14 * fw, x = s * 0.215 * o.sw;
+    B.box([0.13, 0.13, 0.07], [x, 0.7, z], bagCol);                                       // 手さげの本体
+    B.put(new THREE.TorusGeometry(0.035, 0.005, 4, 10, Math.PI), handle, [x, 0.765, z]);  // 持ち手（上の半円）
+  } else if (bag === 'shoulder') {
+    // 肩から反対側の腰へ斜めに掛けたベルト、腰の横のかばん
+    B.taper([s * 0.12 * o.sw, 1.4, 0.12], [-s * 0.12 * o.hw, 0.98, 0.135], 0.006, 0.006, handle);
+    B.box([0.16, 0.14, 0.06], [-s * 0.12 * o.hw, 0.9, 0.14], bagCol);
+    B.box([0.165, 0.03, 0.062], [-s * 0.12 * o.hw, 0.97, 0.14], shade(bagCol, 0.8));     // ふた
+  } else if (bag === 'backpack') {
+    B.box([0.26, 0.34, 0.13], [0, 1.3, -0.175], bagCol);                                  // 背中のリュック
+    for (const t of [-1, 1]) B.box([0.035, 0.22, 0.02], [t * 0.09, 1.3, 0.1], handle);   // 肩ひも（前）
+  }
+}
+
+// 日よけの帽子（つば広・高い帽子の頭）。頭の上に重ねる
+function sunHat(B, col) {
+  B.put(new THREE.CylinderGeometry(0.2, 0.2, 0.008, 20, 1), col, [0, 1.665, 0]);
+  B.put(new THREE.CylinderGeometry(0.11, 0.12, 0.1, 16, 1), col, [0, 1.72, 0]);
+}
+
 function figure(B, o) {
   const f = o.female;
   const sx = f ? 1.35 : 1.55, sz = f ? 0.78 : 0.8;
@@ -356,15 +428,20 @@ function figure(B, o) {
   B.ball([0, 1.563, 0.098], 0.0105, o.skin, [1, 0.9, 1], [6, 5]);                      // 鼻先
   for (const s of [-1, 1]) B.ball([s * 0.005, 1.556, 0.09], 0.0032, shade(o.skin, 0.6), null, [4, 3]); // 小鼻の影
   B.box([0.032, 0.0045, 0.008], [0, 1.537, faceZ(0, 1.537) + 0.001], 0x6b3a36);        // 口の線（表面の上）
+  B.ball([0, 1.547, faceZ(0, 1.547) + 0.003], 0.0065, 0xb06c66, [2.0, 0.5, 0.6], [6, 4]); // 上くちびる（口の線の上）
   B.ball([0, 1.527, faceZ(0, 1.527) + 0.005], 0.006, 0xa35f5a, [1.8, 0.55, 0.6], [6, 4]); // 下くちびるの丸み
   for (const s of [-1, 1]) B.ball([s * 0.08, 1.58, 0], 0.024, o.skin, [0.45, 1, 0.7], [8, 6]); // 耳（楕円体）
+  if (o.age === 'elder') wrinkles(B, o.skin);
+  if (o.glasses) glasses(B);
   for (const s of [-1, 1]) arm(B, s, o);
+  if (o.bag) bagItem(B, o);
   if (o.cap) {
     hatDome(B, 0.125, o.cap);
     B.box([0.2, 0.02, 0.11], [0, 1.645, 0.12], o.cap);                                // 帽子のひさし
   } else {
     hair(B, o.hair, o.hairCol);
   }
+  if (o.sunHat) sunHat(B, o.sunHat);
   if (o.extra) o.extra(B, o);
 }
 
@@ -382,14 +459,16 @@ const OUTFITS = [
         } };
     },
   },
-  { // シャツとスラックス（白い襟、ネクタイは半分、ベルト）
-    make: R => {
+  { // シャツとスラックス（白い襟、ネクタイは半分、ベルト）。女性は時々スカート
+    make: (R, c) => {
       const top = pickR(R, [0xf4f4f0, 0xd9eaf7, 0xf6e9d7, 0xcfe3cf, 0xffffff]);
       const tie = R() < 0.5 ? pickR(R, [0x8b1e1e, 0x1f3b63, 0x3b3b3b]) : null;
-      return { top, sleeveCol: top, sleeve: R() < 0.5 ? 'long' : 'short', bottom: pickR(R, [0x3a3a40, 0x6b6257, 0x4a4f5c, 0x2f2f2f, 0x8a7d6b]), shoe: pickR(R, [0x2a1d14, 0x111111]), legs: 'pants',
+      const skirt = c.female && R() < 0.5;
+      return { top, sleeveCol: top, sleeve: R() < 0.5 ? 'long' : 'short', bottom: pickR(R, [0x3a3a40, 0x6b6257, 0x4a4f5c, 0x2f2f2f, 0x8a7d6b]), shoe: pickR(R, [0x2a1d14, 0x111111]), legs: skirt ? 'skin' : 'pants',
         extra: (B, o) => {
           collar(B, 0xffffff);
-          B.put(new THREE.CylinderGeometry(0.135, 0.135, 0.028, 20, 1), 0x222222, [0, 0.97, 0], null, [1.6, 1, 0.84]); // ベルト
+          if (skirt) B.put(new THREE.CylinderGeometry(0.19, 0.22, 0.42, 16, 1), o.bottom, [0, 0.76, 0], null, [1, 1, 0.75]); // スカート
+          else B.put(new THREE.CylinderGeometry(0.135, 0.135, 0.028, 20, 1), 0x222222, [0, 0.97, 0], null, [1.6, 1, 0.84]); // ベルト
           if (tie) {
             B.box([0.035, 0.2, 0.02], [0, 1.3, 0.112 + o.dz(1.3)], tie);
             B.box([0.05, 0.04, 0.03], [0, 1.4, 0.113 + o.dz(1.4)], tie);  // 結び目
@@ -427,10 +506,10 @@ const OUTFITS = [
     },
   },
   { // 学校の制服（紺のブレザー、白い襟、リボン、女子はスカート）
-    make: (R, female) => {
+    make: (R, c) => {
       const navy = pickR(R, [0x1f2f4f, 0x2b3a55]);
       const tie = R() < 0.5 ? 0xa23b3b : 0x1f2f4f;
-      return { top: navy, sleeveCol: navy, sleeve: 'long', bottom: 0x2a2f4a, shoe: 0x111111, legs: female ? 'skin' : 'pants',
+      return { top: navy, sleeveCol: navy, sleeve: 'long', bottom: 0x2a2f4a, shoe: 0x111111, legs: c.female ? 'skin' : 'pants',
         extra: (B, o) => {
           collar(B, 0xf4f4f4);                                            // 白い襟
           hemBand(B, o, shade(navy, 0.7));                                // 上着の裾の帯
@@ -463,29 +542,44 @@ const OUTFITS = [
 export function createPerson() {
   const R = mulberry32(Math.floor(Math.random() * 4294967296));
   const female = R() < 0.5;
-  const outfit = OUTFITS[Math.floor(R() * OUTFITS.length)].make(R, female);
-  const hairStyle = female ? pickR(R, ['bob', 'long', 'bun', 'short']) : pickR(R, ['short', 'buzz', 'bald', 'short']);
-  const skin = pickR(R, SKIN);                       // 乱数の順は HEAD と同じ（髪型、肌、髪の色）
-  const hairCol = pickR(R, HAIR);
+  const ar = R();
+  const age = ar < 0.4 ? 'young' : ar < 0.75 ? 'middle' : 'elder';   // 若い 40%・中年 35%・高齢 25%
+  const outfit = OUTFITS[Math.floor(R() * OUTFITS.length)].make(R, { female, age });
+  const hairStyle = pickR(R, HAIR_STYLES[female ? 'f' : 'm'][age]);
+  const skin = pickR(R, SKIN);
+  let hairCol = pickR(R, HAIR);
+  if (age === 'elder' && R() < 0.7) hairCol = pickR(R, GREY);       // 高齢は白髪が多い
+  const bag = R() < 0.4 ? pickR(R, ['tote', 'shoulder', 'backpack']) : null;
+  const bagCol = pickR(R, [0x8c5a3a, 0x2f3b4f, 0xc2526a, 0xe8e0cf, 0x4f6b4a, 0x3a3a3a]);
+  const bagHand = R() < 0.5 ? 1 : -1;
+  const hatCol = age === 'elder' && female && R() < 0.35 ? pickR(R, [0xe8d8a8, 0x6b8e5a, 0xf2f2f2]) : null;
+  const glasses = age === 'elder' ? R() < 0.55 : R() < 0.1;
   const o = {
     female,
+    age,
     skin,
     warm: warmSkin(skin),
     hair: hairStyle,
     hairCol,
     cap: null,
     robe: false,
+    bag,
+    bagCol,
+    bagHand,
+    sunHat: hatCol,
+    glasses,
     ...outfit,
   };
   // 身長と体格は、服・髪・肌の乱数の後に引く（同じ seed なら服と髪は変わらない）
-  const height = BASE_HEIGHT * (0.97 + R() * 0.06); // 1.65〜1.75 m
+  const height = BASE_HEIGHT * (female ? 0.95 : 1) * AGE_H[age] * (0.97 + R() * 0.06); // 女性は少し低く、高齢は約 5% 低い
   o.sw = 0.93 + R() * 0.14;                          // 肩幅（±7%）
   o.hw = 0.94 + R() * 0.12;                          // 腰幅（±6%）
   o.stride = o.sw >= 1 ? 1 : -1;                     // 前へ出す脚の側（乱数は使わず、肩幅から決める）
-  const B = new Body();
+  const B = new Body(AGE_LEAN[age]);
   figure(B, o);
   const g = B.build();
   g.scale.setScalar(height / BASE_HEIGHT);
   g.userData.height = height;
+  g.userData.age = age;
   return g;
 }
