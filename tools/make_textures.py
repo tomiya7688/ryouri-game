@@ -33,91 +33,248 @@ def to_image(arr_rgb):
     return Image.fromarray(np.clip(arr_rgb, 0, 255).astype(np.uint8), 'RGB')
 
 
+# --- 写真らしい質感の部品（周期ノイズ・端をまたぐ描画）---
+# 1024 px の絵は、貼ったときに継ぎ目が出ないよう、端をまたいで描く（剰余で反対側にも置く）。
+
+def wrap_walk(r, x, y, length, step=4.0, wob=0.12):
+    """ひびの点列（ほぼ直線で、少しだけ曲がる）。端で切らず、描くときに端をまたいだ写しも描く。"""
+    pts = [(x, y)]
+    ang = float(r.uniform(0, 2 * np.pi))
+    for _ in range(int(length / step)):
+        ang += float(r.normal(0, wob))
+        x += step * np.cos(ang)
+        y += step * np.sin(ang)
+        pts.append((x, y))
+    return pts
+
+
+def wrap_lines(polys, width, S, blur=0.6):
+    """点列を結んだ線の 0..1 マスク。端を越えた分は反対側にも描き、継ぎ目を消す。"""
+    img = Image.new('L', (S, S), 0)
+    d = ImageDraw.Draw(img)
+    for pts in polys:
+        for ox in (-S, 0, S):
+            for oy in (-S, 0, S):
+                d.line([(px + ox, py + oy) for px, py in pts], fill=255, width=width)
+    m = np.asarray(img.filter(ImageFilter.GaussianBlur(blur))).astype(float) / 255
+    return np.clip(m * 1.5, 0, 1)
+
+
+def wrap_disc(cx, cy, rx, ry, S):
+    """楕円までの正規化距離（1 で縁）。端をまたいで続く。"""
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
+    dx = (xx - cx + S / 2) % S - S / 2
+    dy = (yy - cy + S / 2) % S - S / 2
+    return np.sqrt((dx / rx) ** 2 + (dy / ry) ** 2)
+
+
+def specks(arr, r, count, rmin, rmax, lo, hi):
+    """骨材の粒を散らす。lo..hi は明るさの差（負なら暗い粒）。端をまたいで置く。"""
+    S = arr.shape[0]
+    for _ in range(count):
+        y, x = int(r.integers(0, S)), int(r.integers(0, S))
+        rr = int(r.integers(rmin, rmax + 1))
+        a = float(r.uniform(lo, hi))
+        k = np.arange(-rr, rr + 1)
+        ky, kx = np.meshgrid(k, k, indexing='ij')
+        w = np.clip(1.0 - np.sqrt(ky ** 2 + kx ** 2) / (rr + 0.6), 0, 1)
+        arr[np.ix_((y + k) % S, (x + k) % S)] += (a * w)[..., None]
+
+
+def asphalt_surface(seed, base, tyre, cracks, tars, oil):
+    """アスファルトの面。大中小の濃淡（周期ノイズ）、砂粒と骨材、轍（タイヤの通った筋）、
+    タールの補修痕、油のしみ、ひび。端がつながる。"""
+    r = np.random.default_rng(seed)
+    S = N
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
+    large = periodic_noise(r, S, S, power=2.8)
+    mid = periodic_noise(r, S, S, power=1.7)
+    fine = periodic_noise(r, S, S, power=0.9)
+    tone = 0.5 * large + 0.33 * mid + 0.17 * fine
+    arr = np.array(base, float)[None, None, :] * (0.80 + 0.40 * tone[..., None])
+    arr += ((r.random((S, S)) - 0.5) * 16)[..., None]           # 砂の細かいざらつき
+    specks(arr, r, 5000, 1, 2, 16, 34)                          # 明るい骨材（小さい）
+    specks(arr, r, 2200, 1, 3, -34, -16)                        # 暗い骨材
+    specks(arr, r, 240, 3, 5, 20, 40)                           # 白っぽい大きめの石
+    if tyre:                                                    # 轍：車線の中の 2 本の筋（磨かれて少し濃い）
+        v = yy / S
+        trk = np.zeros((S, S))
+        for c, w, amt in ((0.27, 0.085, 0.3), (0.62, 0.085, 0.3)):
+            dv = np.abs(((v - c + 0.5) % 1.0) - 0.5)
+            trk = np.maximum(trk, amt * np.exp(-(dv / w) ** 2 / 2) * np.clip(0.55 + 0.9 * mid, 0, 1))
+        arr *= (1 - trk)[..., None]
+    for _ in range(tars):                                       # タールの補修痕（縁はぎざぎざ）
+        cx, cy = r.uniform(0, S, 2)
+        rx = float(r.uniform(18, 70))
+        d = wrap_disc(cx, cy, rx, rx * float(r.uniform(0.35, 0.8)), S) + 0.5 * (mid - 0.5) + 0.2 * (fine - 0.5)
+        m = np.clip((1 - d) * 5, 0, 1) * float(r.uniform(0.3, 0.45))
+        arr = arr * (1 - m[..., None]) + np.array([30, 31, 36], float) * m[..., None]
+    for _ in range(oil):                                        # 油のしみ（中が濃く、縁に輪）
+        cx, cy = r.uniform(0, S, 2)
+        rx = float(r.uniform(25, 60))
+        d = wrap_disc(cx, cy, rx, rx * float(r.uniform(0.6, 1.0)), S) + 0.6 * (mid - 0.5) + 0.2 * (fine - 0.5)
+        m = np.clip(1 - d, 0, 1) ** 1.2 * float(r.uniform(0.2, 0.32))
+        arr *= (1 - m)[..., None]
+    polys = [wrap_walk(r, float(r.uniform(0, S)), float(r.uniform(0, S)), float(r.uniform(50, 180)), 6.0)
+             for _ in range(cracks)]
+    arr *= (1 - 0.35 * wrap_lines(polys, 2, S, blur=1.0))[..., None]   # ひび（細い線、縁を少しぼかす）
+    return to_image(arr)
+
+
 def asphalt():
-    base = np.array([58, 61, 67], float)
-    m = fractal_noise(N)
-    img = base[None, None, :] * (0.82 + 0.36 * m[..., None])
-    img += grain(N, 14)[..., None]
-    im = to_image(img)
-    d = ImageDraw.Draw(im)
-    for _ in range(9):                                   # タールの補修痕
-        x, y = rng.integers(0, N, 2)
-        w, h = rng.integers(40, 150), rng.integers(12, 40)
-        d.ellipse([x, y, x + w, y + h], fill=(28, 30, 33))
-    im = im.filter(ImageFilter.GaussianBlur(0.6))
-    d = ImageDraw.Draw(im)
-    d.line([(0, rng.integers(0, N)), (N, rng.integers(0, N))], fill=(34, 36, 40), width=3)   # 継ぎ目
-    d.line([(rng.integers(0, N), 0), (rng.integers(0, N), N)], fill=(34, 36, 40), width=3)
-    return im
+    """車道のアスファルト（textures.js 用）。轍は入れず、骨材・ひび・タールのむらだけ。"""
+    return asphalt_surface(20260101, (58, 61, 67), tyre=False, cracks=16, tars=10, oil=4)
+
+
+def tile_grid(seed, base, grout, T, crack_p, wear):
+    """格子の舗装の面（端がつながる）。タイルごとの色のずれ、表面のむら、砂粒、タイルの中の割れ目、
+    目地（幅 4 px。目地の奥は暗く、タイルの縁は磨れて少し白い）。目地の位置は T の倍数で固定。"""
+    r = np.random.default_rng(seed)
+    S = N
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
+    n = S // T
+    arr = np.zeros((S, S, 3))
+    for j in range(n):
+        for i in range(n):                                       # タイルごとに少しだけ明暗・暖かさをずらす
+            t = float(r.uniform(-9, 9))
+            warm = float(r.uniform(-3, 3))
+            arr[j * T:(j + 1) * T, i * T:(i + 1) * T] = np.array(base, float) + np.array([t + warm, t, t - warm])
+    large = periodic_noise(r, S, S, power=2.6)
+    mid = periodic_noise(r, S, S, power=1.6)
+    fine = periodic_noise(r, S, S, power=0.9)
+    arr *= (0.88 + 0.12 * large + 0.07 * mid + 0.03 * fine)[..., None]
+    arr += ((r.random((S, S)) - 0.5) * 12)[..., None]
+    specks(arr, r, 1800, 1, 2, -30, 26)
+    polys = []                                                   # 割れ目（タイルの中だけ。目地は越えない）
+    for j in range(n):
+        for i in range(n):
+            if r.random() < crack_p:
+                x0 = i * T + r.uniform(0.2, 0.8) * T
+                y0 = j * T + r.uniform(0.2, 0.8) * T
+                polys.append(wander(r, x0, y0, r.uniform(0.12, 0.3) * T, 3,
+                                    (i * T + 4, (i + 1) * T - 4, j * T + 4, (j + 1) * T - 4)))
+    arr *= (1 - 0.25 * line_mask((S, S), polys, 2))[..., None]
+    dx = np.abs(xx % T)
+    dx = np.minimum(dx, T - dx)
+    dy = np.abs(yy % T)
+    dy = np.minimum(dy, T - dy)
+    dg = np.minimum(dx, dy)                                      # 目地までの距離（px）
+    ao = np.clip((dg - 2) / 5, 0, 1)                             # 目地の際はわずかに陰
+    arr *= (0.8 + 0.2 * ao)[..., None]
+    edge = np.exp(-((dg - 5) / 3) ** 2) * wear                  # タイルの縁の磨れ（白っぽい）
+    arr = arr * (1 - edge[..., None]) + np.array([226, 222, 212], float) * edge[..., None]
+    grout_arr = np.array(grout, float)[None, None, :] * (0.85 + 0.25 * mid[..., None])
+    grout_arr *= np.where(dg <= 0.9, 0.82, 1.0)[..., None]       # 目地の奥は暗い
+    arr = np.where((dg <= 2)[..., None], grout_arr, arr)
+    specks(arr, r, 300, 1, 2, -14, 8)                           # 目地の砂・汚れ
+    return arr
 
 
 def paving():
     # 1024px = 4m。タイル 8×8（50cm角）。目地に汚れ。
-    im = Image.new('RGB', (N, N), (200, 196, 185))
-    s = N // 8
-    d = ImageDraw.Draw(im)
-    for i in range(8):
-        for j in range(8):
-            t = int(rng.integers(-9, 9))
-            d.rectangle([i * s + 2, j * s + 2, i * s + s - 2, j * s + s - 2], fill=(200 + t, 196 + t, 185 + t))
-    arr = np.asarray(im).astype(float)
-    m = fractal_noise(N, octaves=(8, 32, 128))
-    arr *= (0.9 + 0.18 * m)[..., None]
-    arr += grain(N, 10)[..., None]
-    im = to_image(arr)
-    d = ImageDraw.Draw(im)
-    for i in range(9):                                   # 目地（少し暗く、汚れ）
-        d.line([(i * s, 0), (i * s, N)], fill=(132, 127, 116), width=3)
-        d.line([(0, i * s), (N, i * s)], fill=(132, 127, 116), width=3)
-    return im
+    return to_image(tile_grid(20260101, (200, 196, 185), (132, 127, 116), N // 8, 0.2, 0.1))
 
 
 def tactile():
-    # 点字ブロック：黄色の地に丸い突起。1024px を 1m とみなす想定。
-    im = Image.new('RGB', (N, N), (232, 195, 38))
-    d = ImageDraw.Draw(im)
-    step = N // 16
+    # 点字ブロック：黄色い塗膜の地に丸い突起。突起は球の陰影（左上から光）、周りの溝は暗く、塗膜のむらと汚れ。
+    r = np.random.default_rng(20260401)
+    S = N
+    step = S // 16
+    rd = step // 3
+    mid = periodic_noise(r, S, S, power=1.6)
+    fine = periodic_noise(r, S, S, power=0.9)
+    paint = np.array([226, 186, 30], float)
+    arr = paint[None, None, :] * (0.9 + 0.12 * mid[..., None] + 0.06 * fine[..., None])
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
     for y in range(16):
         for x in range(16):
             cx, cy = x * step + step // 2, y * step + step // 2
-            r = step // 3
-            d.ellipse([cx - r + 3, cy - r + 4, cx + r + 3, cy + r + 4], fill=(150, 115, 15))
-            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 240, 150))
-    return im
+            sl = (slice(cy - rd - 6, cy + rd + 7), slice(cx - rd - 6, cx + rd + 7))
+            dx = xx[sl] - cx
+            dy = yy[sl] - cy
+            d2 = (dx / rd) ** 2 + (dy / rd) ** 2
+            nz = np.sqrt(np.clip(1 - d2, 0, 1))
+            lam = np.clip(-0.45 * dx / rd - 0.55 * dy / rd + 0.7 * nz, 0, 1)
+            sh = np.clip(1 - ((dx - 4) / rd) ** 2 - ((dy - 5) / rd) ** 2, 0, 1) ** 0.5 * 0.5
+            m = np.clip((1 - d2) * 14, 0, 1)
+            dome = np.array([250, 232, 130], float) * (0.45 + 0.6 * lam[..., None])
+            under = arr[sl] * (1 - sh[..., None])
+            arr[sl] = under * (1 - m[..., None]) + dome * m[..., None]
+    arr *= (1 - 0.1 * np.clip(mid - 0.6, 0, 1) * 4)[..., None]   # 汚れの濃いむら
+    return to_image(arr)
+
+
+def kawara(seed, tile_w, row_h, base):
+    """瓦（本瓦の重なり）。丸瓦の列を横の断面の陰影（中央が明るく、継ぎの溝が暗い）で描く。
+    行は半分ずつずらし、下の縁は重なりの影、上の縁は光る。瓦ごとの明るさのばらつき、
+    縦の筋（雨だれ・煤）、苔の斑、白い地衣の粒。端がつながる。"""
+    r = np.random.default_rng(seed)
+    S = N
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
+    nrow, ncol = S // row_h, S // tile_w
+    row = np.floor(yy / row_h).astype(int)
+    off = (row % 2) * (tile_w // 2)
+    col = np.floor((xx - off) / tile_w).astype(int)
+    u = ((xx - off) % tile_w) / tile_w
+    v = (yy % row_h) / row_h
+    tile_t = r.uniform(0.9, 1.1, (nrow, ncol))[row % nrow, col % ncol]
+    cyl = 0.6 + 0.4 * np.sqrt(np.clip(1 - (2 * u - 1) ** 2, 0, 1))
+    cyl *= 0.6 + 0.4 * np.clip(np.minimum(u, 1 - u) / 0.05, 0, 1)
+    ve = 1 - 0.22 * (1 - np.sqrt(np.clip(1 - (2 * u - 1) ** 2, 0, 1)))   # 丸瓦の先の弧（中央ほど長い）
+    below = v > ve
+    lip = np.where(below, 0.42, 1.0)                                       # 弧の外は影（下の列の陰）
+    rim = np.where(~below & (v > ve - 0.06), 0.7 + 0.3 * (ve - v) / 0.06, 1.0)   # 弧の縁は暗く
+    top = 1 + 0.12 * np.exp(-(v / 0.04) ** 2)
+    shade = cyl * lip * rim * top * tile_t
+    shade *= periodic_noise(r, 1, S, power=1.0)[0][None, :] * 0.2 + 0.9   # 縦の筋
+    large = periodic_noise(r, S, S, power=2.6)
+    mid = periodic_noise(r, S, S, power=1.6)
+    fine = periodic_noise(r, S, S, power=0.9)
+    shade *= (0.86 + 0.18 * large) * (0.94 + 0.1 * mid) * (0.97 + 0.06 * fine)
+    arr = np.array(base, float)[None, None, :] * shade[..., None]
+    thr = np.quantile(large, 0.96)                               # 苔（緑がかった暗い斑）
+    mm = np.clip((large - thr) / 0.03, 0, 1) * 0.5
+    arr = arr * (1 - mm[..., None]) + np.array([74, 92, 60], float) * mm[..., None]
+    arr += ((r.random((S, S)) - 0.5) * 10)[..., None]
+    specks(arr, r, 320, 1, 2, 30, 55)                            # 白い地衣の粒
+    return arr
 
 
 def roof_tile():
     # 瓦（灰色の丸瓦の列）。色は材質側で掛けるので白黒寄りの中間灰。
-    im = Image.new('RGB', (N, N), (120, 120, 120))
-    d = ImageDraw.Draw(im)
-    row_h, tile_w = 64, 128
-    for r, y in enumerate(range(0, N + row_h, row_h)):
-        off = (r % 2) * tile_w // 2
-        for x in range(-tile_w, N + tile_w, tile_w):
-            shade = 150 if r % 2 else 110
-            d.pieslice([x + off, y - row_h, x + off + tile_w, y + row_h], 0, 180, fill=(shade, shade, shade))
-            d.pieslice([x + off + 8, y - row_h + 8, x + off + tile_w - 8, y + row_h - 8], 0, 180, fill=(shade + 25, shade + 25, shade + 25))
-    arr = np.asarray(im).astype(float)
-    m = fractal_noise(N, octaves=(8, 32, 96))
-    arr *= (0.8 + 0.35 * m)[..., None]
-    arr += grain(N, 9)[..., None]
-    return to_image(arr)
+    return to_image(kawara(20260103, 128, 64, (120, 120, 120)))
 
 
 def plaster():
-    # 壁のしっくい。ざらつき、上からの流れ汚れ、足元の黒ずみ。
+    # 壁のしっくい。こてむらの大小、砂粒、流れ汚れ、細いひび、欠けの斑、足元の黒ずみ。
+    r = np.random.default_rng(20260104)
+    S = N
+    large = periodic_noise(r, S, S, power=2.8)
+    mid = periodic_noise(r, S, S, power=1.8)
+    fine = periodic_noise(r, S, S, power=0.9)
     base = np.array([226, 220, 206], float)
-    m = fractal_noise(N, octaves=(6, 24, 96, 256))
-    arr = base[None, None, :] * (0.93 + 0.1 * m[..., None])
-    arr += grain(N, 6)[..., None]
-    streak = np.zeros((N, N))
-    for _ in range(26):                                  # 縦の流れ汚れ
-        x = int(rng.integers(0, N)); L = int(rng.integers(N // 5, N // 1.2))
-        w = int(rng.integers(3, 14))
+    arr = base[None, None, :] * (0.90 + 0.07 * large + 0.05 * mid + 0.03 * fine)[..., None]
+    arr += ((r.random((S, S)) - 0.5) * 8)[..., None]
+    specks(arr, r, 2600, 1, 2, -26, -10)                         # 暗い砂粒
+    specks(arr, r, 1200, 1, 2, 8, 18)                            # 明るい粒
+    arr *= (1 - 0.06 * np.clip(large - 0.7, 0, 1) * 6)[..., None]   # 薄い汚れの斑
+    streak = np.zeros((S, S))
+    for _ in range(26):                                          # 縦の流れ汚れ
+        x = int(r.integers(0, S))
+        L = int(r.integers(S // 5, int(S / 1.2)))
+        w = int(r.integers(3, 14))
         fade = np.linspace(0.16, 0.0, L)[:, None]
         streak[0:L, x:x + w] = np.maximum(streak[0:L, x:x + w], fade)
-    arr *= (1 - streak)[..., None]
-    dirt = np.linspace(0.0, 0.25, N)[:, None] ** 2
+    streak = np.asarray(Image.fromarray((streak * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(4))).astype(float) / 255
+    arr *= (1 - 0.8 * streak)[..., None]
+    polys = [wander(r, float(r.uniform(40, S - 40)), float(r.uniform(40, S - 40)), float(r.uniform(30, 90)),
+                    4, (0, S, 0, S)) for _ in range(5)]
+    arr *= (1 - 0.3 * line_mask((S, S), polys, 1))[..., None]    # 細いひび
+    for _ in range(10):                                          # 欠けた斑（下地が少し明るく見える）
+        cx, cy = r.uniform(0, S, 2)
+        m = np.clip((1 - wrap_disc(cx, cy, float(r.uniform(6, 20)), float(r.uniform(4, 14)), S)) * 6, 0, 1)
+        blend(arr, m * float(r.uniform(0.2, 0.35)), (236, 232, 220))
+    dirt = np.linspace(0.0, 0.18, S)[:, None] ** 2               # 足元の黒ずみ（弱く）
     arr *= (1 - dirt)[..., None]
     return to_image(arr)
 
@@ -211,27 +368,8 @@ def shophouse_mortar():
 
 
 def shophouse_roof():
-    """グレーの瓦（重なり）。行の高さ 12.5 cm、瓦の幅 25 cm。瓦ごとに色のばらつき、下の縁に影。"""
-    reseed(20260202)
-    im = Image.new('RGB', (N, N), (100, 102, 106))
-    d = ImageDraw.Draw(im)
-    row_h, tile_w = 128, 256
-    for r in range(N // row_h + 2):
-        y = r * row_h - row_h
-        off = (r % 2) * tile_w // 2
-        for x in range(-tile_w, N + tile_w, tile_w):
-            t = float(rng.uniform(0.9, 1.1))                  # 瓦ごとの明るさ
-            c = np.array([112, 114, 118], float) * t
-            c = tuple(int(v) for v in np.clip(c, 0, 255))
-            x0 = x + off
-            d.rounded_rectangle([x0 + 3, y, x0 + tile_w - 3, y + row_h + 14], radius=18, fill=c)
-            d.line([(x0 + 10, y + 6), (x0 + tile_w - 10, y + 6)], fill=tuple(min(255, v + 18) for v in c), width=3)
-            d.line([(x0 + 6, y + row_h + 8), (x0 + tile_w - 6, y + row_h + 8)], fill=tuple(int(v * 0.55) for v in c), width=5)
-    arr = np.asarray(im).astype(float)
-    m = fractal_noise(N, octaves=(8, 32, 96))
-    arr *= (0.86 + 0.26 * m)[..., None]
-    arr += grain(N, 6)[..., None]
-    return to_image(arr)
+    """グレーの瓦（重なり）。行の高さ 12.5 cm、瓦の幅 25 cm。瓦ごとに色のばらつき、縁の影、苔、縦の筋。"""
+    return to_image(kawara(20260202, 256, 128, (112, 114, 118)))
 
 
 def street_gravel():
@@ -321,20 +459,9 @@ def line_mask(size, polylines, width):
 
 
 def asphalt_road():
-    """車道の基本の絵（1024px）。暗い灰色に細かい骨材。斑点も継ぎ目も入れない。
-    貼るときは 16 × 1.8 回に繰り返す（1 枚は約 7.8 m × 5 m）。"""
-    r = np.random.default_rng(20260301)
-    S = 1024
-    m = periodic_noise(r, S, S, power=1.8)
-    arr = np.array([56, 59, 64], float)[None, None, :] * (0.88 + 0.22 * m[..., None])
-    arr += ((r.random((S, S)) - 0.5) * 26)[..., None]          # 細かい骨材のざらつき
-    n = int(S * S * 0.006)                                       # 明るい骨材の粒
-    ys, xs = r.integers(0, S, n), r.integers(0, S, n)
-    arr[ys, xs] += r.uniform(30, 70, n)[:, None]
-    n = int(S * S * 0.004)                                       # 暗い骨材の粒
-    ys, xs = r.integers(0, S, n), r.integers(0, S, n)
-    arr[ys, xs] -= r.uniform(20, 40, n)[:, None]
-    return to_image(arr)
+    """車道の基本の絵（1024px）。大中小の濃淡、骨材、2 本の轍、タールの補修痕、油、ひび。
+    貼るときは 16 × 1.8 回に繰り返す（1 枚は約 7.8 m × 5 m）。端がつながる。"""
+    return asphalt_surface(20260301, (60, 63, 68), tyre=True, cracks=26, tars=16, oil=8)
 
 
 def road_patch():
@@ -392,43 +519,12 @@ def road_patch():
 
 
 def paving_walk():
-    """歩道の舗装（1024 px = 4 m、50 cm 角 8 × 8 枚）。目地は真っ直ぐで、等間隔の格子。
-    乱数は色のずれ（タイルごとに少しだけ明暗）、表面の細かいむら、磨耗、薄い汚れだけに使う。
-    格子線そのものは乱数で動かさない。"""
-    r = np.random.default_rng(20260303)
-    S = 1024
-    T = S // 8
-    yy, xx = np.mgrid[0:S, 0:S]
-    arr = np.zeros((S, S, 3))
-    for j in range(8):
-        for i in range(8):                                       # タイルごとの色は小さくずらす
-            t = r.uniform(-6, 6)
-            warm = r.uniform(-2, 3)
-            arr[j * T:(j + 1) * T, i * T:(i + 1) * T] = (196 + t + warm, 192 + t, 182 + t - warm)
-    m = periodic_noise(r, S, S, power=1.6)
-    arr *= (0.92 + 0.16 * m)[..., None]
-    arr += ((r.random((S, S)) - 0.5) * 10)[..., None]
-    cracks = []                                                  # 割れ目（タイルの中だけ。目地は通らない）
-    for j in range(8):
-        for i in range(8):
-            if r.random() < 0.25:
-                x0 = i * T + r.uniform(0.2, 0.8) * T
-                y0 = j * T + r.uniform(0.2, 0.8) * T
-                cracks.append(wander(r, x0, y0, r.uniform(0.12, 0.3) * T, 3,
-                                     (i * T + 4, (i + 1) * T - 4, j * T + 4, (j + 1) * T - 4)))
-    arr *= (1 - 0.22 * line_mask((S, S), cracks, 2))[..., None]
-    gm = np.zeros((S, S))                                        # 目地の近くの汚れ（目地の位置は動かさない）
-    for i in range(9):
-        gm[:, max(i * T - 2, 0):min(i * T + 2, S)] = 1
-    for j in range(9):
-        gm[max(j * T - 2, 0):min(j * T + 2, S), :] = 1
-    near = np.asarray(Image.fromarray((gm * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(7))).astype(float) / 255
-    arr *= (1 - 0.12 * near)[..., None]
-    grout = (138, 133, 122)
-    for i in range(9):                                           # 縦目地（直線、等間隔、幅 4 px）
-        arr[:, max(i * T - 2, 0):min(i * T + 2, S)] = grout
-    for j in range(9):                                           # 横目地
-        arr[max(j * T - 2, 0):min(j * T + 2, S), :] = grout
+    """歩道の舗装（1024 px = 4 m、50 cm 角 8 × 8 枚）。目地は真っ直ぐで、等間隔の格子（幅 4 px、奥が暗い）。
+    タイルごとの色のずれ、表面のむら、磨耗、割れ目、ガムのしみ、落ち葉。格子線は乱数で動かさない。"""
+    arr = tile_grid(20260303, (196, 192, 182), (138, 133, 122), 128, 0.25, 0.14)
+    r = np.random.default_rng(20260304)
+    S = N
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
     for _ in range(9):                                           # 磨耗の白っぽい所
         cx, cy = r.uniform(60, S - 60, 2)
         rad = r.uniform(18, 50)
