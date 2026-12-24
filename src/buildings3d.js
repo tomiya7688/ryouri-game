@@ -12,6 +12,7 @@ import propsUrl from './assets/models/street_props.glb';
 import propsLayout from './assets/models/street_props.json';
 import sidewalkUrl from './assets/models/street_sidewalk.glb';
 import sidewalkLayout from './assets/models/street_sidewalk.json';
+import kitchenUrl from './assets/models/kitchen.glb';
 
 const hex = rgb => `#${rgb.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
 
@@ -237,4 +238,17 @@ export function loadSidewalkProps(world) {
     });
     world.scene.add(gltf.scene);
   }, undefined, err => console.error('歩道の小物の読み込みに失敗', err));
+}
+
+// 厨房の設備（業務用のガスレンジ、レンジフード、シンク、冷蔵庫、棚、吊り照明）。作り方は tools/blender/build_kitchen.py。
+// 見た目だけで、当たり判定は入れない（天板の箱は world.js の block() のまま）。
+// 読み込めたら、world.js で作った昔の手続きの箱（world.kitchenOld）を隠す。
+export function loadKitchen(world) {
+  new GLTFLoader().load(kitchenUrl, gltf => {
+    gltf.scene.traverse(o => {
+      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+    world.scene.add(gltf.scene);
+    for (const o of world.kitchenOld || []) o.visible = false;
+  }, undefined, err => console.error('厨房の設備の読み込みに失敗', err));
 }

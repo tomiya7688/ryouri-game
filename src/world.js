@@ -10,6 +10,7 @@ import { buildShopExterior, buildShopSide } from './shopfront.js';
 import { applyLook } from './look.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createPerson } from './people.js';
+import { loadKitchen } from './buildings3d.js';
 import housesLayout from './assets/models/street_houses.json';
 import alleysLayout from './assets/models/street_alleys.json';
 
@@ -414,6 +415,8 @@ export class World {
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.3, 18), new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.5 }));
     pot.position.set(-4.5, 1.2, -9.5); this.scene.add(pot);
     this.interact('stove', 'shop', -4.5, -7.2, 'コンロ（調理）');
+    // 厨房の設備は GLB（kitchen.glb）に置き換える。読み込めたら、下で作る手続きの箱を隠す（当たり判定は変えない）
+    this.kitchenOld = [counter, stove, pot];
 
     // まな板（厨房のカウンターの上。包丁で切る）
     this.block(BOARD_CENTER.x - 0.25, BOARD_CENTER.x + 0.25, 1.0, 1.03, BOARD_CENTER.z - 0.2, BOARD_CENTER.z + 0.2, 0xd2a46b, { collide: false });
@@ -456,6 +459,10 @@ export class World {
   // 厨房と客席の見た目（R24）。当たり判定は足さない・変えない。天板の高さと広さは今のまま。
   decorShop(p) {
     const S = this.scene;
+    // 旧の手続きの箱（厨房の設備）は K に集め、GLB が読めたら隠す
+    const K = this.kitchenOld;
+    const kb = (...a) => K.push(decoBox(S, ...a));
+    const kc = (...a) => K.push(decoCyl(S, ...a));
     const tx = {
       floor: canvasTexture(256, (g, s) => drawPlanks(g, s, '#a8784c', 6)),
       tile: canvasTexture(256, drawQuarry),
@@ -510,58 +517,58 @@ export class World {
     p.counter.material = M.steel;
     worldUV(p.counter.geometry, 0.6);
     // 前の縁の帯（天板より下、前に 1 cm）と、足元の黒い腰板（前に出す薄い板）
-    decoBox(S, -5.8, -3.0, 0.94, 1.0, -7.5, -7.49, M.chrome, 0.3);
-    decoBox(S, -5.8, -3.0, 0.0, 0.12, -7.5, -7.47, M.darkMetal, 0.3);
+    kb(-5.8, -3.0, 0.94, 1.0, -7.5, -7.49, M.chrome, 0.3);
+    kb(-5.8, -3.0, 0.0, 0.12, -7.5, -7.47, M.darkMetal, 0.3);
     // 立ち上がり（背面のバックスプラッシュ。奥の壁ぎわ、天板の端だけ。置く物の場所は空けてある）
-    decoBox(S, -5.8, -3.0, 1.0, 1.4, -13.52, -13.46, M.steel, 0.6);
+    kb(-5.8, -3.0, 1.0, 1.4, -13.52, -13.46, M.steel, 0.6);
     // ガスコンロの操作パネルとつまみ（前の面）
-    decoBox(S, -5.0, -4.0, 0.45, 0.8, -7.5, -7.46, M.darkMetal, 0.3);
-    for (const kx of [-4.8, -4.6, -4.4, -4.2]) decoCyl(S, kx, 0.62, -7.45, 0.035, 0.03, M.chrome, 'z');
+    kb(-5.0, -4.0, 0.45, 0.8, -7.5, -7.46, M.darkMetal, 0.3);
+    for (const kx of [-4.8, -4.6, -4.4, -4.2]) kc(kx, 0.62, -7.45, 0.035, 0.03, M.chrome, 'z');
 
     // ガスコンロの五徳（既存のコンロの板の上、1.08〜1.10。鍋は中で隠れる）
-    const grate = (x0, x1, z0, z1) => decoBox(S, x0, x1, 1.08, 1.10, z0, z1, M.darkMetal, 0.3);
+    const grate = (x0, x1, z0, z1) => kb(x0, x1, 1.08, 1.10, z0, z1, M.darkMetal, 0.3);
     grate(-4.9, -4.1, -10.2, -10.14);  grate(-4.9, -4.1, -8.86, -8.8);
     grate(-4.9, -4.84, -10.2, -8.8);   grate(-4.16, -4.1, -10.2, -8.8);
     grate(-4.52, -4.48, -10.2, -8.8);  grate(-4.9, -4.1, -9.52, -9.48);
 
     // レンジフード（コンロの真上。下端は 2.0 m。煙突は天井まで）
-    decoBox(S, -5.25, -3.75, 2.0, 2.15, -10.2, -8.8, M.steel, 0.6);
-    decoBox(S, -5.2, -3.8, 1.97, 2.0, -10.15, -8.85, M.darkMetal, 0.3);
-    decoBox(S, -4.75, -4.25, 2.15, 3.0, -9.8, -9.3, M.steel, 0.6);
+    kb(-5.25, -3.75, 2.0, 2.15, -10.2, -8.8, M.steel, 0.6);
+    kb(-5.2, -3.8, 1.97, 2.0, -10.15, -8.85, M.darkMetal, 0.3);
+    kb(-4.75, -4.25, 2.15, 3.0, -9.8, -9.3, M.steel, 0.6);
 
     // シンク（天板にはめ込んだ見た目。縁は薄い帯で 6 mm、中は 3 mm 下げて暗く）と水栓（奥の縁ぎわ）
     const rimY = [1.0, 1.006], basinY = [1.0, 1.003];
-    decoBox(S, -5.55, -4.65, ...rimY, -13.05, -12.99, M.steelFlat, 0.3);
-    decoBox(S, -5.55, -4.65, ...rimY, -11.61, -11.55, M.steelFlat, 0.3);
-    decoBox(S, -5.55, -5.49, ...rimY, -12.99, -11.61, M.steelFlat, 0.3);
-    decoBox(S, -4.71, -4.65, ...rimY, -12.99, -11.61, M.steelFlat, 0.3);
-    decoBox(S, -5.49, -4.71, ...basinY, -12.99, -11.61, M.sinkDark, 0.3);
-    decoCyl(S, -5.1, 1.0035, -12.3, 0.03, 0.002, M.darkMetal);
-    decoCyl(S, -5.1, 1.16, -13.25, 0.022, 0.32, M.chrome);             // 水栓の立ち上がり（1.0〜1.32）
-    decoCyl(S, -5.1, 1.32, -13.14, 0.018, 0.22, M.chrome, 'z');        // 吐水口（シンクの上へ）
-    decoBox(S, -5.2, -5.0, 1.3, 1.36, -13.3, -13.22, M.chrome, 0.2);   // レバー
+    kb(-5.55, -4.65, ...rimY, -13.05, -12.99, M.steelFlat, 0.3);
+    kb(-5.55, -4.65, ...rimY, -11.61, -11.55, M.steelFlat, 0.3);
+    kb(-5.55, -5.49, ...rimY, -12.99, -11.61, M.steelFlat, 0.3);
+    kb(-4.71, -4.65, ...rimY, -12.99, -11.61, M.steelFlat, 0.3);
+    kb(-5.49, -4.71, ...basinY, -12.99, -11.61, M.sinkDark, 0.3);
+    kc(-5.1, 1.0035, -12.3, 0.03, 0.002, M.darkMetal);
+    kc(-5.1, 1.16, -13.25, 0.022, 0.32, M.chrome);             // 水栓の立ち上がり（1.0〜1.32）
+    kc(-5.1, 1.32, -13.14, 0.018, 0.22, M.chrome, 'z');        // 吐水口（シンクの上へ）
+    kb(-5.2, -5.0, 1.3, 1.36, -13.3, -13.22, M.chrome, 0.2);   // レバー
 
     // 奥の壁の棚（2 段）と、瓶・鍋（棚は 1.75 と 2.30 の高さ。レンジフードや天板の上には出ない）
-    decoBox(S, -5.8, -2.2, 1.75, 1.79, -14.0, -13.7, M.wood, 0.4);
-    decoBox(S, -5.8, -2.2, 2.3, 2.34, -14.0, -13.7, M.wood, 0.4);
-    for (const bx of [-5.5, -2.55]) for (const by of [1.55, 2.1]) decoBox(S, bx, bx + 0.05, by, by + 0.2, -13.85, -13.7, M.darkMetal, 0.2);
+    kb(-5.8, -2.2, 1.75, 1.79, -14.0, -13.7, M.wood, 0.4);
+    kb(-5.8, -2.2, 2.3, 2.34, -14.0, -13.7, M.wood, 0.4);
+    for (const bx of [-5.5, -2.55]) for (const by of [1.55, 2.1]) kb(bx, bx + 0.05, by, by + 0.2, -13.85, -13.7, M.darkMetal, 0.2);
     for (const jx of [-5.5, -5.2, -4.9, -4.6]) {
-      decoCyl(S, jx, 1.89, -13.85, 0.065, 0.2, M.glass);
-      decoCyl(S, jx, 2.005, -13.85, 0.05, 0.03, M.darkMetal);
+      kc(jx, 1.89, -13.85, 0.065, 0.2, M.glass);
+      kc(jx, 2.005, -13.85, 0.05, 0.03, M.darkMetal);
     }
-    for (const jx of [-4.3, -3.9, -3.5, -3.1]) decoCyl(S, jx, 1.87, -13.85, 0.06, 0.16, M.jarWhite);
+    for (const jx of [-4.3, -3.9, -3.5, -3.1]) kc(jx, 1.87, -13.85, 0.06, 0.16, M.jarWhite);
     for (const px of [-5.4, -4.9]) {
-      for (let k = 0; k < 3; k++) decoCyl(S, px, 2.36 + 0.04 * k, -13.85, 0.14 - 0.01 * k, 0.04, M.pan, 'y', 20);
-      decoBox(S, px + 0.14, px + 0.26, 2.4, 2.43, -13.9, -13.8, M.darkMetal, 0.2);
+      for (let k = 0; k < 3; k++) kc(px, 2.36 + 0.04 * k, -13.85, 0.14 - 0.01 * k, 0.04, M.pan, 'y', 20);
+      kb(px + 0.14, px + 0.26, 2.4, 2.43, -13.9, -13.8, M.darkMetal, 0.2);
     }
-    decoCyl(S, -4.2, 2.42, -13.85, 0.12, 0.14, M.pan, 'y', 20);
-    decoBox(S, -4.06, -3.94, 2.45, 2.48, -13.9, -13.8, M.darkMetal, 0.2);
+    kc(-4.2, 2.42, -13.85, 0.12, 0.14, M.pan, 'y', 20);
+    kb(-4.06, -3.94, 2.45, 2.48, -13.9, -13.8, M.darkMetal, 0.2);
 
     // ---- 業務用冷蔵庫（左の壁ぎわ、入口寄り。ステンレスの扉と取っ手）----
-    decoBox(S, -5.95, -5.2, 0, 1.9, -5.75, -4.4, M.steel, 0.6);
-    decoBox(S, -5.2, -5.18, 0.96, 0.99, -5.75, -4.4, M.darkMetal, 0.3);     // 扉の継ぎ目
-    decoBox(S, -5.2, -5.15, 1.2, 1.65, -4.65, -4.6, M.chrome, 0.2);          // 上の扉の取っ手
-    decoBox(S, -5.2, -5.15, 0.25, 0.7, -4.65, -4.6, M.chrome, 0.2);          // 下の扉の取っ手
+    kb(-5.95, -5.2, 0, 1.9, -5.75, -4.4, M.steel, 0.6);
+    kb(-5.2, -5.18, 0.96, 0.99, -5.75, -4.4, M.darkMetal, 0.3);     // 扉の継ぎ目
+    kb(-5.2, -5.15, 1.2, 1.65, -4.65, -4.6, M.chrome, 0.2);          // 上の扉の取っ手
+    kb(-5.2, -5.15, 0.25, 0.7, -4.65, -4.6, M.chrome, 0.2);          // 下の扉の取っ手
 
     // ---- 客席（テーブル 3 つ、椅子 6 脚）----
     // 天板は今の箱と同じ 0.8 の高さ、同じ広さ（1.2 m 角）。脚と幕板で支える
@@ -596,6 +603,7 @@ export class World {
     // レジ台と PC 台、まな板の周りは木の質感に（箱の形と高さは変えない）
     p.register.material = M.walnut; worldUV(p.register.geometry, 0.6);
     p.pcDesk.material = M.wood; worldUV(p.pcDesk.geometry, 0.6);
+    loadKitchen(this);   // 厨房の設備の GLB（読めたら K の箱を隠す）
   }
 
   buildFarm() {
