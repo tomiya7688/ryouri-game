@@ -20,7 +20,7 @@ function part(group, geo, material, x = 0, y = 0, z = 0) {
 
 // ---- 物の形（原点は底の中心） ----
 // r: 当たりの半径、h: 高さ、top: 上に物を置いたときの高さ、grip: 手で持つ点
-const MAKERS = {
+export const MAKERS = {
   tomato() {
     const g = new THREE.Group();
     part(g, new THREE.SphereGeometry(0.055, 18, 14), mat(0xd2321f, { roughness: 0.35 }), 0, 0.05).scale.y = 0.9;
@@ -80,15 +80,14 @@ const MAKERS = {
   },
 };
 
-// 最初に置く場所 [種類, x, 台の高さ, z, 向き]。厨房のカウンター（上面 1.0）とレジ台、客席
+// 最初に置く場所 [種類, x, 台の高さ, z, 向き]。厨房のカウンター（上面 1.0）、卓上コンロ（上面 1.06）、客席
+// 食材は冷蔵庫から取り出す（src/cooking3d.js）
 const LAYOUT = [
-  ['plate', -3.3, 1.0, -7.9, 0],
-  ['tomato', -3.25, 1.0, -8.3, 0],
-  ['onion', -3.25, 1.0, -8.55, 0],
-  ['potato', -3.5, 1.0, -8.45, 0.5],
-  ['carrot', -3.25, 1.0, -8.85, 1.2],
-  ['pan', -3.45, 1.0, -10.6, Math.PI / 2],
-  ['pot', -3.45, 1.0, -11.15, 0],
+  ['plate', -3.3, 1.0, -7.75, 0],
+  ['plate', -3.3, 1.0, -8.05, 0],
+  ['plate', -3.65, 1.0, -7.9, 0],
+  ['pan', -3.42, 1.06, -10.3, Math.PI / 2],
+  ['pot', -3.42, 1.06, -10.88, 0],
   ['knife', -3.3, 1.0, -11.6, 0],
   ['plate', 2.0, 0.8, -8.0, 0],
 ];
@@ -153,14 +152,9 @@ export class Grab {
     this.spot = null;        // 持っているとき、置ける場所
     this.yaw = 0;
 
-    this.items = LAYOUT.map(([kind, x, y, z, ry]) => {
-      const def = MAKERS[kind]();
-      def.g.position.set(x, y, z);
-      def.g.rotation.y = ry;
-      world.scene.add(def.g);
-      return { kind, mesh: def.g, label: def.label, r: def.r, h: def.h, top: def.top ?? def.h,
-        grip: new THREE.Vector3(...(def.grip ?? [0, 0, 0])), falling: false, vy: 0 };
-    });
+    this.look = null;        // 画面の中央で見ている物（持っている物は除く）
+    this.items = [];
+    for (const [kind, x, y, z, ry] of LAYOUT) this.add(kind, MAKERS[kind](), x, y, z, ry);
 
     this.hand = makeHand();
     world.scene.add(this.hand);
@@ -176,6 +170,41 @@ export class Grab {
     this.dot = document.createElement('div');
     this.dot.style.cssText = 'position:fixed;left:50%;top:50%;width:5px;height:5px;margin:-3px 0 0 -3px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000;pointer-events:none;display:none';
     document.body.appendChild(this.dot);
+  }
+
+  // 物を増やす。def は MAKERS と同じ形
+  add(kind, def, x = 0, y = 0, z = 0, ry = 0) {
+    def.g.position.set(x, y, z);
+    def.g.rotation.y = ry;
+    this.world.scene.add(def.g);
+    const it = { kind, mesh: def.g, label: def.label, r: def.r, h: def.h, top: def.top ?? def.h,
+      grip: new THREE.Vector3(...(def.grip ?? [0, 0, 0])), falling: false, vy: 0 };
+    this.items.push(it);
+    return it;
+  }
+
+  remove(it) {
+    this.world.scene.remove(it.mesh);
+    this.items.splice(this.items.indexOf(it), 1);
+    if (this.held === it) { this.held = null; this.spot = null; }
+    if (this.hover === it) this.hover = null;
+    if (this.look === it) this.look = null;
+    this.wake();
+  }
+
+  // 手に持たせる
+  take(it) {
+    this.highlight(null);
+    this.held = it;
+    it.falling = false;
+  }
+
+  // 持っている物を、指定の場所に置く
+  putAt(it, x, y, z) {
+    it.mesh.position.set(x, y, z);
+    it.mesh.scale.setScalar(1);
+    it.mesh.rotation.set(0, 0, 0);
+    if (this.held === it) { this.held = null; this.spot = null; }
   }
 
   // ---- 当たり ----
@@ -215,6 +244,7 @@ export class Grab {
     const hits = [];
     const p = new THREE.Vector3();
     for (const it of this.items) {
+      if (it === this.held) continue;
       const b = this.itemBox(it).expandByScalar(0.025);
       if (!this.ray.intersectBox(b, p)) continue;
       const dist = p.distanceTo(this.ray.origin);
@@ -326,7 +356,7 @@ export class Grab {
 
   highlight(it) {
     if (this.hover === it) return;
-    const tint = (item, v) => item?.mesh.traverse(o => { if (o.isMesh) o.material.emissive.setScalar(v); });
+    const tint = (item, v) => item?.mesh.traverse(o => { if (o.isMesh) o.material.emissive?.setScalar(v); });
     tint(this.hover, 0);
     this.hover = it;
     tint(it, 0.018);
@@ -347,7 +377,8 @@ export class Grab {
 
     const it = this.held;
     this.spot = null;
-    this.highlight(active && !it ? this.lookedItem() : null);
+    this.look = active ? this.lookedItem() : null;
+    this.highlight(!it ? this.look : null);
     this.marker.visible = false;
     this.hand.visible = false;
     if (!it) return;

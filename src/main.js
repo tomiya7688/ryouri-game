@@ -4,13 +4,14 @@ import { World, SHOP_SPAWN, FARM_SPAWN, BOARD_CENTER } from './world.js';
 import {
   createState, advance, minuteOf, acceptOrder, declineOrder, answerPhone, buyOnline,
   cook, farmAction, listStock, listPlate, withdrawListing, drive, addLog,
-  refuel, roadService, startCutting, finishCutting, eatPlate,
+  refuel, roadService, startCutting, finishCutting, eatPlate, cutHeld,
 } from './game/state.js';
 import { CutSession, SHAPES } from './game/cutting.js';
 import { renderHud, panelFor, weighedKcal } from './ui.js';
 import { clamp } from './game/farm.js';
 import { moveSpeedFactor, refuseInputChance } from './game/player.js';
 import { Grab } from './grab.js';
+import { Kitchen, hideStaticPot } from './cooking3d.js';
 
 // ---- DOM ----
 const app = document.getElementById('app');
@@ -27,7 +28,8 @@ app.innerHTML = `
   </div>
   <div id="start"><h1>料理ゲーム（試作）</h1>
     <p>クリックして開始</p>
-    <p class="muted">WASD：移動　マウス：視点　E：操作　左クリック：掴む・置く　G：落とす　I：持ち物　T：30分待つ　Esc：メニューを閉じる/マウス解除</p>
+    <p class="muted">WASD：移動　マウス：視点　E：操作　左クリック：掴む・置く・入れる　G：落とす　I：持ち物　T：30分待つ　Esc：メニューを閉じる/マウス解除</p>
+    <p class="muted">料理：冷蔵庫で食材を出す　Z/X：はかりで量る　1〜4：まな板で切る　F：火　1〜3：火加減</p>
   </div>`;
 const el = {
   topLeft: document.getElementById('hud-left'),
@@ -46,13 +48,20 @@ const el = {
 // ---- ゲーム状態 ----
 const state = createState();
 const world = new World(app);
+hideStaticPot(world);
 const grab = new Grab(world);   // 手で掴んで動かせる物
+const kitchen = new Kitchen(world, grab, state, {   // 手で調理する
+  openPanel: kind => openPanel(kind),
+  closePanel: () => closePanel(),
+  message: msg => message(msg),
+  startCut: (name, shape, grams) => { enterCut(name, shape, grams); cut.held = true; },
+});
 el.prompt.style.whiteSpace = 'pre';
 el.prompt.style.textAlign = 'center';
 const ui = { kind: null, plotId: 0, pcTab: 'ingredients', prices: {} };
 const player = { x: SHOP_SPAWN.x, z: SHOP_SPAWN.z, yaw: 0, pitch: 0 };
 const keys = {};
-const cut = { active: false, session: null, weight: 0, down: null };   // まな板で切っている最中
+const cut = { active: false, session: null, weight: 0, down: null, held: false };   // まな板で切っている最中
 let started = false;
 let acc = 0;
 
@@ -89,7 +98,7 @@ function closePanel() {
 
 function refreshPanel() {
   if (!ui.kind) return;
-  const p = panelFor(ui.kind, state, ui);
+  const p = ui.kind === 'fridge' || ui.kind === 'plating' ? kitchen.panel(ui.kind) : panelFor(ui.kind, state, ui);
   el.panelTitle.textContent = p.title;
   el.panelBody.innerHTML = p.html;
   // 価格の表示を保持
@@ -108,6 +117,7 @@ el.panelBody.addEventListener('click', e => {
   const t = e.target.closest('[data-act]');
   if (!t) return;
   const act = t.dataset.act;
+  if (kitchen.action(act, t.dataset)) return;
   if (act === 'price') {
     const o = state.incoming.find(x => x.id === Number(t.dataset.id));
     if (!o) return;
@@ -219,6 +229,7 @@ document.getElementById('cut-done').addEventListener('click', finishCut);
 function enterCut(name, shape, weight) {
   cut.session = new CutSession(name, shape);
   cut.weight = weight;
+  cut.held = false;
   cut.active = true;
   cut.down = null;
   world.cut.begin(name);
@@ -229,8 +240,14 @@ function enterCut(name, shape, weight) {
 
 function finishCut() {
   if (!cut.active) return;
-  const r = finishCutting(state, cut.session, cut.weight);
-  handleEvents(r.events);
+  if (cut.held) {
+    // 手に持ってきた食材：切った物をまな板に残す（一度も切らなければそのまま）
+    const r = cut.session.cuts > 0 ? cutHeld(state, cut.session, cut.weight) : null;
+    if (r) handleEvents(r.events);
+    kitchen.finishCut(cut.session.shape, r);
+  } else {
+    handleEvents(finishCutting(state, cut.session, cut.weight).events);
+  }
   cut.active = false;
   cut.down = null;
   world.cut.end();
@@ -299,7 +316,7 @@ document.addEventListener('pointerlockchange', () => {
 document.addEventListener('mousedown', e => {
   if (e.button !== 0 || document.pointerLockElement !== world.renderer.domElement) return;
   if (!started || ui.kind || cut.active) return;
-  grab.click();
+  if (!kitchen.click()) grab.click();
 });
 
 document.addEventListener('mousemove', e => {
@@ -309,7 +326,7 @@ document.addEventListener('mousemove', e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (e.repeat) return;
+  if (e.repeat && e.code !== 'KeyZ' && e.code !== 'KeyX') return;   // はかりは押しっぱなしで量れる
   keys[e.code] = true;
   if (e.code === 'Escape') {
     if (cut.active) finishCut();
@@ -317,6 +334,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (ui.kind || !started || cut.active) return;
+  if (kitchen.key(e.code, e.shiftKey)) return;
   if (e.code === 'KeyE') interactNearby();
   if (e.code === 'KeyG') grab.drop(player);
   if (e.code === 'KeyI') openPanel('inventory');
@@ -394,9 +412,11 @@ function frame(now) {
     locked: document.pointerLockElement === world.renderer.domElement,
   });
 
+  kitchen.update(dt, state.now + acc);
+
   // 足元の案内
   const near = walking ? world.nearest(player.x, player.z, state.location) : null;
-  const text = walking ? [grab.prompt(), near ? `E：${near.label}` : ''].filter(Boolean).join('\n') : '';
+  const text = walking ? [...kitchen.prompt(player), near ? `E：${near.label}` : ''].filter(Boolean).join('\n') : '';
   el.prompt.style.display = text ? 'block' : 'none';
   el.prompt.textContent = text;
 

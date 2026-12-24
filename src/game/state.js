@@ -4,7 +4,7 @@ import { INGREDIENTS, SHOP_ITEMS, FERTILIZERS } from '../data/ingredients.js';
 import { CROPS } from '../data/crops.js';
 import { createPlots, dailyFarmTick, randomWeather, plotAction, clamp } from './farm.js';
 import { prepKey, weightOfWhole, SHAPES } from './cutting.js';
-import { simulateCooking, cookedScore, prepareItems, DEFAULT_HEAT } from './cooking.js';
+import { simulateCooking, cookedScore, prepareItems, categoryOf, CATEGORY, DEFAULT_HEAT } from './cooking.js';
 import { rollFlavorRequest, tasteFit, rollComplaint, rollReview, reviewStars, arrivalFactor, payFactor } from './customers.js';
 import { createPlayer, tickPlayer, eat } from './player.js';
 
@@ -275,6 +275,118 @@ export function cook(state, dishName, weights, rng = Math.random, opts = {}) {
   const note = cs.reasons.length ? `・${cs.reasons.join('・')}` : '';
   addLog(state, `${dishName}を調理（${grams}g・${kcal}kcal・中心${sim.coreC}℃・出来${quality}${note}・ガス代${yen(gas)}）`);
   return { ok: true, minutes };
+}
+
+// ----- 手で調理する（厨房の物と在庫のやり取り。表示は src/cooking3d.js） -----
+
+// 在庫キー（「玉ねぎ」「玉ねぎ（みじん切り）」）を、名前と切り方に分ける
+export function splitKey(key) {
+  const m = /^(.*)（(.*)）$/.exec(key);
+  return m && SHAPES[m[2]] ? { name: m[1], shape: m[2] } : { name: key, shape: null };
+}
+
+// 在庫から grams だけ取り出す（足りなければある分だけ）
+export function takeStock(state, key, grams) {
+  const g = Math.min(state.stock[key] ?? 0, grams);
+  if (g <= 0) return { ok: false, msg: `${key}の在庫がない` };
+  const prepQ = state.prepQuality[key] ?? 1;
+  state.stock[key] -= g;
+  cleanStock(state);
+  return { ok: true, ...splitKey(key), grams: g, prepQ };
+}
+
+// 取り出した食材を在庫に戻す（切った出来は重み付き平均）
+export function putStock(state, { name, shape, grams, prepQ }) {
+  if (grams <= 0 || name === '水') return;
+  const key = prepKey(name, shape);
+  const prev = state.stock[key] ?? 0;
+  if (shape) state.prepQuality[key] = ((state.prepQuality[key] ?? prepQ) * prev + prepQ * grams) / (prev + grams);
+  state.stock[key] = prev + grams;
+}
+
+// 手に持った食材を切り終える（在庫には入れず、切った食材の重さと出来を返す）
+export function cutHeld(state, session, grams) {
+  const out = Math.round(grams * 0.97);   // finishCutting と同じロス 3%
+  const quality = session.evaluate().quality;
+  addLog(state, `${session.name}を${session.shape}に（${out}g・出来${Math.round(quality * 100)}%）`);
+  return { grams: out, prepQ: quality, events: advance(state, 2 + session.strokes * 0.3) };
+}
+
+export function payGas(state, minutes) {
+  const gas = Math.round(minutes * CONFIG.fixedCosts.gasPerCookMinute);
+  if (gas <= 0) return;
+  state.money -= gas;
+  addLog(state, `コンロの火を使った（${Math.round(minutes)}分・ガス代${yen(gas)}）`);
+}
+
+// 鍋の中身を、料理のレシピと比べる。penalty は出来から引く点、notes は理由
+export function compareRecipe(dishName, items) {
+  const d = dishInfo(dishName);
+  const have = {};
+  for (const i of items) have[i.name] = (have[i.name] ?? 0) + i.grams;
+  let penalty = 0;
+  const notes = [];
+  for (const [n, need] of Object.entries(d.ingredients)) {
+    const got = have[n] ?? 0;
+    if (got <= 0) {
+      penalty += ['塩', '水', '香辛料ミックス'].includes(n) ? 10 : 25;
+      notes.push(`${n}がない`);
+      continue;
+    }
+    const r = got / need;
+    if (Math.abs(r - 1) > 0.15) {
+      penalty += Math.min(20, (Math.abs(r - 1) - 0.15) * 40);
+      notes.push(`${n}が${r > 1 ? '多い' : '少ない'}`);
+    }
+    const cut = d.cut?.[n];
+    if (cut && items.some(i => i.name === n && i.shape !== cut)) {
+      penalty += 10;
+      notes.push(`${n}は${cut}にする`);
+    }
+  }
+  for (const n of Object.keys(have)) {
+    if (n in d.ingredients || n === '水') continue;
+    penalty += n === '塩' ? 5 : 12;
+    notes.push(`${n}は要らない`);
+  }
+  return { penalty: Math.round(penalty), notes };
+}
+
+// 手で作った料理を盛る。items: [{name, shape, grams, prepQ, res:{coreC, char, lossFrac, massG}}]
+export function plateCooked(state, dishName, items) {
+  const d = dishInfo(dishName);
+  if (!d) return { ok: false, msg: '不明な料理' };
+  if (!items.length) return { ok: false, msg: '中身がない' };
+  const pieces = items.map(i => {
+    const cat = categoryOf(i.name);
+    const c = CATEGORY[cat];
+    const plain = i.name === '水' || cat === 'seasoning';   // 水と調味料は、生・焦げを問わない
+    return {
+      name: i.name, grams: i.grams, risky: c.risky, dry: c.dry,
+      done: plain ? null : c.done, over: plain ? null : c.over,
+      coreC: i.res.coreC, char: plain ? 0 : i.res.char, lossFrac: i.res.lossFrac,
+    };
+  });
+  const grams = items.reduce((s, i) => s + i.grams, 0);
+  const mass = Math.max(1, items.reduce((s, i) => s + i.res.massG, 0));
+  const coreC = Math.round(pieces.reduce((s, q) => s + q.coreC * q.grams, 0) / grams);
+  const lossFrac = Math.max(0, 1 - mass / grams);
+  const salt = prepareItems(items).salt / mass * 100;
+  const std = prepareItems(Object.entries(d.ingredients).map(([name, g]) => ({ name, grams: g })));
+  const saltRatio = std.salt > 0 ? salt / (std.salt / std.mass * 100) : 1;
+  const cs = cookedScore({ pieces });
+  const cmp = compareRecipe(dishName, items);
+  const prepQ = Math.min(...items.map(i => i.prepQ ?? 1)) * 100;
+  const quality = Math.round(Math.max(0, Math.min(cs.score, prepQ) - cmp.penalty));
+  const kcal = Math.round(items.reduce((s, i) => s + (INGREDIENTS[i.name]?.kcal ?? 0) * i.grams / 100, 0));
+  const plate = {
+    id: newId(), dish: dishName, kcal, grams: Math.round(grams), quality,
+    salt, saltRatio, char: Math.max(...pieces.map(q => q.char)), coreC, lossFrac, reasons: [...cs.reasons, ...cmp.notes],
+  };
+  state.plates.push(plate);
+  const note = plate.reasons.length ? `・${plate.reasons.join('・')}` : '';
+  addLog(state, `${dishName}を盛り付けた（${plate.grams}g・${kcal}kcal・出来${quality}${note}）`);
+  return { ok: true, plate };
 }
 
 function cleanStock(state) {
