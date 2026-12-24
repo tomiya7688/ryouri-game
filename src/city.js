@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { awningTex, plaster, ROAD_N, ROAD_S } from './streetdress.js';
 import { loadStreetBuildings, loadStreetProps, loadSidewalkProps } from './buildings3d.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import carsUrl from './assets/models/cars.glb';
 
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -77,15 +79,63 @@ function addDistributionLine(world, z, xs, { transformer = false } = {}) {
   }
 }
 
-// 駐車（車体の長い方向は x 軸＝道と平行。車の前後は道に沿う）
-// makeCar の車体は長さ 4.2（z 方向）、幅 2.0。y 回転 90° で長さが x 方向になる。
-// 当たり判定は道の方向に 4.2、幅 2.0 の箱。
-function addParked(world, x, z, color) {
-  const car = world.makeCar(color);
-  car.rotation.y = Math.PI / 2;
-  car.position.set(x, 0, z);
+// 車のモデル（tools/blender/build_cars.py の cars.glb）。車種は kei_car（軽乗用）、kei_truck（軽トラ）、
+// hatch（コンパクトハッチバック）、van（小型バン）。どれも原点は接地面の中心、前は +z、長さは z 方向。
+// 色は車体の材（'paint'）だけを付け替える。world.js の自分の車にも loadVehicles() を使える。
+const VEHICLE_KINDS = ['kei_car', 'kei_truck', 'hatch', 'van'];
+let vehiclesPromise = null;
+
+// 車の色を付けて、1 台ぶんの複製を作る（部品の形と材は共有する）。
+// 車体色の材は GLB の 'paint' を複製して色だけ変える（金属感・粗さ・クリアコートは GLB のまま）。
+function makeVehicle(root, color) {
+  const g = root.clone(true);
+  let paint = null;
+  const swap = m => {
+    if (m.name !== 'paint') return m;
+    if (!paint) {
+      paint = m.clone();
+      paint.color.set(color);
+    }
+    return paint;
+  };
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+  });
+  return g;
+}
+
+// 車のモデルを読む（1 回だけ）。解決すると { make(kind, colorHex) } を返す。make は車 1 台の Group を返す。
+export function loadVehicles() {
+  if (!vehiclesPromise) {
+    vehiclesPromise = new Promise((resolve, reject) => {
+      new GLTFLoader().load(carsUrl, gltf => {
+        const roots = {};
+        for (const k of VEHICLE_KINDS) roots[k] = gltf.scene.getObjectByName(k);
+        resolve({ make: (kind, color) => makeVehicle(roots[kind], color) });
+      }, undefined, reject);
+    });
+  }
+  return vehiclesPromise;
+}
+
+// 車を置く（読み込みが終わってから）。当たり判定は呼び出し側が先に付ける
+function placeVehicle(world, kind, color, x, z, rotY) {
+  loadVehicles().then(v => {
+    const car = v.make(kind, color);
+    car.position.set(x, 0, z);
+    car.rotation.y = rotY;
+    world.scene.add(car);
+  }).catch(err => console.error('駐車車両の読み込みに失敗', err));
+}
+
+// 道の車（車体の長い方向は x 軸＝道と平行。y 回転 90° は元の駐車と同じ）。
+// 当たり判定は道の方向に 4.2、幅 2.0 の箱（元の車と同じ）。
+function addParked(world, kind, x, z, color) {
   world.colliders.push({ minX: x - 2.1, maxX: x + 2.1, minZ: z - 1.0, maxZ: z + 1.0 });
-  return car;
+  placeVehicle(world, kind, color, x, z, Math.PI / 2);
 }
 
 // 駐車場（北の西側の空き地）。x -62..-40、z -14..-5。道（z -1.05 より南）と歩道（z -4.5 より南）には入らない。
@@ -95,7 +145,7 @@ const LOT_LINE_X = [-59, -56.5, -54, -51.5, -49, -46.5, -44];   // 白線（区�
 const LOT_TOP = -13, LOT_BOT = -6;                              // 白線の奥（北）と手前（南）
 const LOT_STOP_Z = -12.25;                                      // 車止め（車の先端から 0.5 m）
 // 駐車中の車（区画の中央。車体の長さは z 方向で白線と平行。空きの区画は -50.25 の 1 つ）
-const LOT_CARS = [[-57.75, 0xecf0f1], [-55.25, 0x27ae60], [-52.75, 0xc0392b], [-47.75, 0x2e86c1], [-45.25, 0x7f8c8d]];
+const LOT_CARS = [[-57.75, 'van', 0xecf0f1], [-55.25, 'hatch', 0x27ae60], [-52.75, 'kei_car', 0xc0392b], [-47.75, 'kei_truck', 0x2e86c1], [-45.25, 'hatch', 0x7f8c8d]];
 
 function lotAsphaltTex() {
   const c = document.createElement('canvas');
@@ -180,10 +230,9 @@ function buildParkingLot(world) {
   world.colliders.push({ minX: sx - 0.12, maxX: sx + 0.12, minZ: sz - 0.12, maxZ: sz + 0.12 });
 
   // 駐車中の車（車体の長さは z 方向＝白線と平行。車の中心は区画の中央 z -9.5）
-  for (const [bx, color] of LOT_CARS) {
-    const car = world.makeCar(color);
-    car.position.set(bx, 0, -9.5);
+  for (const [bx, kind, color] of LOT_CARS) {
     world.colliders.push({ minX: bx - 1.0, maxX: bx + 1.0, minZ: -11.6, maxZ: -7.4 });
+    placeVehicle(world, kind, color, bx, -9.5, 0);
   }
 }
 
@@ -230,10 +279,10 @@ export function buildCity(world) {
 
   // 駐車中の車：南の車道の端（車道の南の縁から 0.5 m 内側）。車体は道と平行
   const parkZ = ROAD_S - 1.55;   // 車体の中心。z 方向の幅 2.0 で、ROAD_S - 0.55 まで
-  addParked(world, -36, parkZ, 0x7f8c8d);
-  addParked(world, -4, parkZ, 0xecf0f1);
-  addParked(world, 14, parkZ, 0x1f3a5f);
-  addParked(world, 30, parkZ, 0xa04000);
+  addParked(world, 'kei_car', -36, parkZ, 0x7f8c8d);
+  addParked(world, 'hatch', -4, parkZ, 0xecf0f1);
+  addParked(world, 'van', 14, parkZ, 0x1f3a5f);
+  addParked(world, 'kei_truck', 30, parkZ, 0xa04000);
 
   // 駐車場（西側・北の空き地）。道路と歩道には入らない
   buildParkingLot(world);
