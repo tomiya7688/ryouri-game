@@ -370,11 +370,16 @@ def planter(x, z):
 
 
 TREE_XS = [-11.5, -4.0, 3.5, 11.0, 18.5]
+# 南の街路樹の根元の z。南の歩道は縁石の天端 z 6.0 から建物の壁 z 9.0 まで。
+# 以前は z 7.8（当たり判定 8.15..8.65）で、壁側に 0.35 m しか残らなかった。鉄の蓋（外寸 0.9 m）の縁は z 6.55..7.45 になり、
+# 壁側に 1.55 m、縁石側に 0.55 m の歩く幅が残る（歩く幅は壁側で 1.2 m 以上）。
+TREE_Z = 7.0
+TREE_GRATE = 0.9                                  # 鉄の蓋の外寸（当たり判定も同じ大きさにして、見た目と一致させる）
 PLANTERS = [(-9, -3.0), (10, -3.0), (17, -3.0), (-21, -3.0)]
 CRATES = [(-13, -3.8), (6, -3.8), (21, -3.8)]
 
 for x in TREE_XS:
-    tree(x, 7.8)
+    tree(x, TREE_Z)
 for x, z in PLANTERS:
     planter(x, z)
 for idx, (x, z) in enumerate(CRATES):
@@ -396,7 +401,8 @@ bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'street_props.glb'), export
 # 当たり判定（ゲームの座標）
 colliders = []
 for x in TREE_XS:
-    colliders.append({'minX': x - 0.25, 'maxX': x + 0.25, 'minZ': 8.15, 'maxZ': 8.65})
+    h = TREE_GRATE / 2                            # 根元の鉄の蓋と同じ footprint
+    colliders.append({'minX': x - h, 'maxX': x + h, 'minZ': TREE_Z - h, 'maxZ': TREE_Z + h})
 for x, z in PLANTERS:
     colliders.append({'minX': x - 0.22, 'maxX': x + 0.22, 'minZ': z - 0.22, 'maxZ': z + 0.22})
 for x, z in CRATES:
