@@ -99,6 +99,43 @@ export function randomWeather(rng = Math.random) {
   return 'sunny';
 }
 
+// 天気予報。明日の天気（actual）は randomWeather と同じ分布で決まる。
+// 予報（forecast）は、FORECAST_HIT の確率で当たり、外れたときは隣り合う天気になる
+// （雨は曇りと読まれやすい、猛暑は晴れと読まれやすい、など）。
+// rng は 1〜3 回だけ呼ぶ。state.js は newDay の randomWeather の代わりに使える。
+export const FORECAST_HIT = 0.7;
+const FORECAST_MISS = {
+  sunny: ['cloudy', 'hot'],
+  cloudy: ['sunny', 'rain'],
+  rain: ['cloudy'],
+  hot: ['sunny'],
+};
+export function rollWeatherForecast(rng = Math.random) {
+  const actual = randomWeather(rng);
+  let forecast = actual;
+  if (rng() >= FORECAST_HIT) {
+    const near = FORECAST_MISS[actual];
+    forecast = near[Math.floor(rng() * near.length)];
+  }
+  return { forecast, actual };
+}
+
+// 水・肥料の量（small / normal / large）。省略や不明な値は normal（従来どおり）。
+export const AMOUNTS = ['small', 'normal', 'large'];
+const WATER_AMOUNT = {
+  small:  { base: 12, minutes: 3 },
+  normal: { base: 25, minutes: 5 },
+  large:  { base: 40, minutes: 8 },
+};
+const FERTILIZER_AMOUNT = {
+  small:  { nutrients: 15, salt: 10, minutes: 3 },
+  normal: { nutrients: 30, salt: 25, minutes: 5 },
+  large:  { nutrients: 50, salt: 45, minutes: 7 },
+};
+function normalAmount(amount) {
+  return AMOUNTS.includes(amount) ? amount : 'normal';
+}
+
 // 朝の時点で手入れが適正か（水・養分が適正、病気・害虫・雑草・塩分がない）
 function isGoodCare(p, need) {
   return p.moisture >= need.moist[0] && p.moisture <= need.moist[1]
@@ -254,22 +291,27 @@ export function plotAction(p, action, arg) {
       return { ok: true, msg: `${arg}の種をまいた`, minutes: c.seedHours * 10, consumeSeed: arg };
     }
     case 'water': {
-      // 湿った土には水が染みにくい。入る量は減っていく
+      // 湿った土には水が染みにくい。入る量は減っていく。多く入れすぎると、水びたし（根腐れ）の恐れ
+      const amount = normalAmount(arg);
+      const spec = WATER_AMOUNT[amount];
       const before = p.moisture;
-      const gain = clamp(25 - Math.max(0, before - 55) * 0.5, 5, 25);
+      const gain = clamp(spec.base - Math.max(0, before - 55) * 0.5, 5, spec.base);
       p.moisture = clamp(before + gain, 0, 100);
-      let msg = '水をやった';
-      if (p.moisture > 90) msg = '水をやりすぎた（根腐れの恐れ）';
+      let msg = amount === 'small' ? '少しだけ水をやった' : amount === 'large' ? 'たっぷり水をやった' : '水をやった';
+      if (p.moisture > 90) msg = amount === 'large' ? 'たっぷり水をやりすぎた（根腐れの恐れ）' : '水をやりすぎた（根腐れの恐れ）';
       else if (before > 70) msg = '土がずいぶん湿っていたので、水は少ししか染みなかった';
-      return { ok: true, msg, minutes: 5 };
+      return { ok: true, msg, minutes: spec.minutes };
     }
     case 'fertilize': {
-      p.nutrients = clamp(p.nutrients + 30, 0, 100);
-      p.salt = clamp(p.salt + 25, 0, 100);
-      let msg = '肥料をやった';
+      // 多く入れると塩分がたまり、肥料焼けの恐れ。少なければ塩分は残りにくい
+      const amount = normalAmount(arg);
+      const spec = FERTILIZER_AMOUNT[amount];
+      p.nutrients = clamp(p.nutrients + spec.nutrients, 0, 100);
+      p.salt = clamp(p.salt + spec.salt, 0, 100);
+      let msg = amount === 'small' ? '肥料を少しだけやった' : amount === 'large' ? '肥料をたっぷりやった' : '肥料をやった';
       if (p.salt >= 70) msg = '肥料をやりすぎた（葉が焼けている）';
       else if (p.salt >= 45) msg = '肥料が多めで、塩分がたまってきた';
-      return { ok: true, msg, minutes: 5, consumeFert: true };
+      return { ok: true, msg, minutes: spec.minutes, consumeFert: true };
     }
     case 'weed':
       if (p.weeds <= 0) return { ok: false, msg: '雑草はない' };
