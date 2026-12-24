@@ -111,6 +111,105 @@ function collide(world, x0, x1, z0, z1) {
 }
 
 const norm = v => { const l = Math.hypot(v[0], v[1], v[2]); return v.map(x => x / l); };
+const rg = (a, b) => [Math.min(a, b), Math.max(a, b)];
+
+// ---- 追加の見た目（R25）。インスタンスで描く。当たり判定は一切足さない ----
+const GH_R = 2.5;                                                   // ビニールハウスの半径（幅 5m、棟の高さ 2.5m）
+const GREENHOUSES = [                                               // x0..x1 は棟の方向、zc は中心
+  { x0: 466, x1: 490, zc: 30 },
+  { x0: 496, x1: 520, zc: 30 },
+  { x0: 402, x1: 424, zc: -38 },
+];
+const CHANNEL = { x0: 386, x1: 456, zc: -16.2, w: 1.1 };           // 用水路（水田の南、畑の東）
+const BANK = { x0: 325, x1: 420, zA: 18, zB: 20.2, zT0: 18.5, zT1: 19.6, h: 0.55 }; // 農道の南の土手
+const POLE_Z = 11.6;                                                // 電柱の列（農道の北側）
+const RICE_GREENS = [0x6f9a36, 0x7fa83f, 0x5f8c30];
+const SEED_GEO = new THREE.ConeGeometry(0.04, 0.3, 4).translate(0, 0.15, 0);        // 苗（細い錐）
+const CROP_GEO = new THREE.IcosahedronGeometry(0.13, 0).scale(1, 0.75, 1).translate(0, 0.12, 0); // 葉の塊（キャベツの株）
+const HOOP_GEO = new THREE.TorusGeometry(GH_R, 0.045, 4, 14, Math.PI).rotateY(Math.PI / 2);   // ハウスの骨（半円）
+const STONE_GEO = new THREE.BoxGeometry(1, 1, 1);
+const POLE_GEO = merged([
+  new THREE.CylinderGeometry(0.1, 0.13, 8, 6).translate(0, 4, 0).toNonIndexed(),
+  box(-0.08, 0.08, 7.4, 7.7, -0.9, 0.9),                            // 腕木（線の方向に直角）
+]);
+
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+const _axisY = new THREE.Vector3(0, 1, 0);
+// インスタンスの配置。items は { x, y, z, ry, sx, sy, sz, hex }（sx などは倍率、hex は色の掛け率）
+function scatter(world, geo, material, items, shadow = false) {
+  const im = new THREE.InstancedMesh(geo, material, items.length);
+  items.forEach((it, i) => {
+    _q.setFromAxisAngle(_axisY, it.ry || 0);
+    _p.set(it.x, it.y || 0, it.z);
+    _s.set(it.sx ?? 1, it.sy ?? 1, it.sz ?? 1);
+    _m.compose(_p, _q, _s);
+    im.setMatrixAt(i, _m);
+    if (it.hex !== undefined) im.setColorAt(i, _c.set(it.hex));
+  });
+  im.castShadow = shadow;
+  im.receiveShadow = true;
+  world.scene.add(im);
+  return im;
+}
+
+// 四角形（uv つき）。瓦の屋根に使う。A→B→C→D の順。DoubleSide で表裏とも見える
+function quadUV(A, B, C, D, uvS) {
+  const e1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], e2 = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+  const n = norm([e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]);
+  const pos = [], nor = [], uv = [];
+  for (const p of [A, B, C, A, C, D]) {
+    pos.push(...p);
+    nor.push(...n);
+    uv.push(p[0] * uvS, (p[1] + p[2]) * uvS);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return g;
+}
+
+// 水面の質感：空の映り込み（上が明るい）と、風の筋
+function waterTex() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 128);
+  grd.addColorStop(0, '#9fc3c4');
+  grd.addColorStop(0.5, '#4f6f66');
+  grd.addColorStop(1, '#2a3d36');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 256, 128);
+  for (let i = 0; i < 60; i++) {
+    g.strokeStyle = `rgba(255,255,255,${0.05 + 0.12 * hashRand(i + 3)})`;
+    g.lineWidth = 1 + 2 * hashRand(i + 9);
+    const y = hashRand(i + 1) * 128, x = hashRand(i + 5) * 256;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + 20 + 40 * hashRand(i + 11), y); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// 草むら（三本の葉。根元は暗く、先は明るい）
+function tuftGeo() {
+  const pos = [], col = [];
+  const lo = new THREE.Color(0x4a6e33), hi = new THREE.Color(0x7d9d4e);
+  const blades = [[0, 0, 0.24, 0.03, 0.05], [0.07, 0.04, 0.3, -0.03, 0.05], [-0.06, 0.05, 0.18, 0.02, 0.05],
+    [0.02, -0.06, 0.26, 0.04, 0.045], [-0.03, -0.02, 0.2, -0.02, 0.045]];
+  for (const [bx, bz, h, lean, wd] of blades) {
+    for (const [p, c] of [[[bx - wd, 0, bz], lo], [[bx + wd, 0, bz], lo], [[bx + lean, h, bz + 0.02], hi]]) {
+      pos.push(...p);
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 // 切妻屋根（棟は x 方向）。軒の高さ y0、棟までの高さ rise、軒の出 oh。中心は原点
 function gableGeo(w, d, rise, oh, y0, uvS) {
@@ -165,8 +264,15 @@ function makeMaterials() {
     bark: mat(0x6b4f33),
     leaves: [mat(0x3f7d3a), mat(0x5a8f3f), mat(0x2f6b3a)],
     bank: mat(0x7a6544, { roughness: 1 }),
-    water: mat(0x23332b, { roughness: 0.08, metalness: 0.2 }),
-    rice: mat(0x7fa33a),
+    paddyWater: new THREE.MeshStandardMaterial({ map: waterTex(), roughness: 0.12, metalness: 0.15 }), // 水田と用水路の水（空の映り込みの帯）
+    seedling: mat(0xffffff, { roughness: 0.85 }),   // 苗（株ごとの色はインスタンス色）
+    crop: mat(0xffffff, { roughness: 0.9 }),        // 温室の作物
+    tuft: new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 }), // 草むら
+    stone: mat(0xffffff, { roughness: 1 }),         // 石垣・石の側溝
+    mountain: new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, flatShading: true }),
+    cover: new THREE.MeshStandardMaterial({ color: 0xe9f6ee, transparent: true, opacity: 0.4, side: THREE.DoubleSide, roughness: 0.3, depthWrite: false }), // ビニールハウス
+    hoop: mat(0xc9d1cc, { roughness: 0.4, metalness: 0.5 }),
+    wire: new THREE.LineBasicMaterial({ color: 0x2b2b2b }),
   };
 }
 
@@ -198,6 +304,11 @@ function farmhouse(world, M, { x0, z0, front, wall }) {
   const za = s > 0 ? zF + 1.2 : zF - 2.0, zb = s > 0 ? zF + 2.0 : zF - 1.2;
   T.box(cx - 0.9, cx + 0.9, 0, 0.16, za, zb, 0x9c968a);
   add(world, T.geo(), M.vc);
+  // 縁側の上の片流れの庇（瓦）と、縁側の柱（R25）。当たり判定は付けない
+  const xa = x0 + 0.3, xb = x0 + w - 0.3, zO = zF + s * 1.9;
+  add(world, quadUV([xa, 2.55, zF], [xb, 2.55, zF], [xb, 2.0, zO], [xa, 2.0, zO], 0.4), M.tile);
+  const pz = zF + s * 1.8, [pa, pb] = rg(pz - 0.07, pz + 0.07);
+  add(world, merged([x0 + 0.6, x0 + w - 0.6].map(px => box(px - 0.07, px + 0.07, 0.3, 2.0, pa, pb))), M.wood);
 }
 
 // 小屋：板張りの箱とトタン屋根
@@ -272,21 +383,189 @@ function paddy(world, M) {
     box(P.x0, W.x0, 0, 0.3, W.z0, W.z1),
     box(W.x1, P.x1, 0, 0.3, W.z0, W.z1),
   ]), M.bank);
-  add(world, flat(W.x1 - W.x0, W.z1 - W.z0, (W.x0 + W.x1) / 2, 0.2, (W.z0 + W.z1) / 2), M.water);
-  const rows = [];
-  for (let i = 0; i < 11; i++) {
-    const x = W.x0 + 3 + i * 5.4;
-    rows.push(box(x, x + 0.4, 0.2, 0.7, W.z0 + 1, W.z1 - 1));
+  add(world, flat(W.x1 - W.x0, W.z1 - W.z0, (W.x0 + W.x1) / 2, 0.2, (W.z0 + W.z1) / 2), M.paddyWater);
+  // 稲の苗：列（z 方向）の間隔 0.45m、株の間隔 0.3m。水面から立つ細い苗（インスタンス）
+  const seedlings = [];
+  let n = 0;
+  for (let x = W.x0 + 0.4; x < W.x1 - 0.3; x += 0.45) {
+    for (let z = W.z0 + 1.0; z < W.z1 - 0.8; z += 0.3, n++) {
+      seedlings.push({
+        x: x + 0.04 * (hashRand(3000 + n) - 0.5), y: 0.2, z: z + 0.04 * (hashRand(9000 + n) - 0.5),
+        sy: 0.75 + 0.5 * hashRand(12000 + n), hex: RICE_GREENS[n % RICE_GREENS.length],
+      });
+    }
   }
-  add(world, merged(rows), M.rice);
+  scatter(world, SEED_GEO, M.seedling, seedlings);
   collide(world, W.x0, W.x1, W.z0, W.z1);
+}
+
+// 用水路：石で囲った浅い溝に水。水田の南に沿って走る（歩ける。当たり判定は付けない）
+function channel(world, M) {
+  const C = CHANNEL, T = new VC(), wl = C.w / 2 + 0.3;
+  T.box(C.x0, C.x1, 0, 0.04, C.zc - wl, C.zc + wl, 0x6d675c);             // 底の石
+  T.box(C.x0, C.x1, 0, 0.4, C.zc - wl, C.zc - C.w / 2, 0x9a958a);         // 石の壁（手前）
+  T.box(C.x0, C.x1, 0, 0.4, C.zc + C.w / 2, C.zc + wl, 0x9a958a);         // 石の壁（奥）
+  add(world, T.geo(), M.vc);
+  add(world, flat(C.x1 - C.x0, C.w, (C.x0 + C.x1) / 2, 0.16, C.zc), M.paddyWater, { shadow: false });
+}
+
+// 石垣：3段の割石を、段ごとに半分ずらして積む（x0..x1、奥行き 0.5m、z は中心）
+function stoneWall(world, M, { x0, x1, z, seed }) {
+  const cols = [0x8d8a82, 0xa09c90, 0x7b786f, 0xb1ab9d];
+  const items = [];
+  let k = 0;
+  for (let row = 0; row < 3; row++) {
+    let x = x0 + (row % 2) * 0.3;
+    while (x < x1 - 0.2) {
+      const L = 0.5 + 0.4 * hashRand(seed + k);
+      const xe = Math.min(x + L, x1);
+      items.push({
+        x: (x + xe) / 2, y: row * 0.3 + 0.135, z: z + 0.02 * (hashRand(seed + 50 + k) - 0.5),
+        sx: (xe - x) * 0.97, sy: 0.27, sz: 0.5, ry: 0.03 * (hashRand(seed + 90 + k) - 0.5),
+        hex: cols[Math.floor(hashRand(seed + 130 + k) * cols.length)],
+      });
+      x = xe + 0.03;
+      k++;
+    }
+  }
+  scatter(world, STONE_GEO, M.stone, items, true);
+}
+
+// 土手：農道の南側に、草の天端と土の法面（端は閉じる）。当たり判定は付けない
+function earthBank(world, M) {
+  const B = BANK, V = new VC();
+  V.flat(B.x0, B.x1, B.zT0, B.zT1, B.h, 0x7d9c52);
+  V.quad([B.x0, 0, B.zA], [B.x1, 0, B.zA], [B.x1, B.h, B.zT0], [B.x0, B.h, B.zT0], 0x7a6a4c, [0, 0.6, -1]);
+  V.quad([B.x0, 0, B.zB], [B.x1, 0, B.zB], [B.x1, B.h, B.zT1], [B.x0, B.h, B.zT1], 0x6e5e42, [0, 0.6, 1]);
+  V.quad([B.x0, 0, B.zA], [B.x0, 0, B.zB], [B.x0, B.h, B.zT1], [B.x0, B.h, B.zT0], 0x6e5e42, [-1, 0, 0]);
+  V.quad([B.x1, 0, B.zA], [B.x1, 0, B.zB], [B.x1, B.h, B.zT1], [B.x1, B.h, B.zT0], 0x6e5e42, [1, 0, 0]);
+  add(world, V.geo(), M.vc);
+}
+
+// ビニールハウス：半円の骨（インスタンス）と透ける被覆、中の葉物の列
+function greenhouses(world, M) {
+  const hoops = [], crops = [];
+  const greens = [0x8fb85a, 0x6f9f45, 0xa9c96a];
+  GREENHOUSES.forEach((g, gi) => {
+    for (let x = g.x0; x <= g.x1 + 0.01; x += 2) hoops.push({ x: Math.min(x, g.x1), z: g.zc });
+    let k = 0;
+    for (const dz of [-1.6, 0, 1.6]) {
+      for (let x = g.x0 + 0.5; x < g.x1 - 0.4; x += 0.55, k++) {
+        crops.push({ x, z: g.zc + dz, sy: 0.8 + 0.5 * hashRand(7000 + gi * 500 + k), hex: greens[k % greens.length] });
+      }
+    }
+  });
+  scatter(world, HOOP_GEO, M.hoop, hoops);
+  scatter(world, CROP_GEO, M.crop, crops);
+  add(world, coverGeo(GREENHOUSES), M.cover, { shadow: false });
+}
+
+// 被覆（半円筒）。各ハウスを x0..x1 の方向に伸ばし、θ を 0..π で回す。法線は半径方向
+function coverGeo(list) {
+  const pos = [], nor = [], SEG = 14;
+  const vert = (x, zc, j) => {
+    const t = Math.PI * j / SEG, s = Math.sin(t), c = Math.cos(t);
+    pos.push(x, GH_R * s, zc + GH_R * c);
+    nor.push(0, s, c);
+  };
+  for (const g of list) {
+    for (let j = 0; j < SEG; j++) {
+      for (const [x, jj] of [[g.x0, j], [g.x1, j], [g.x1, j + 1], [g.x0, j], [g.x1, j + 1], [g.x0, j + 1]]) vert(x, g.zc, jj);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return g;
+}
+
+// 電柱の列と電線（農道の北側。電線は直線を 10 分割した折れ線）。当たり判定は付けない
+function utilityLine(world, M) {
+  const xs = [];
+  for (let x = 330; x <= 556; x += 25) xs.push(x);
+  scatter(world, POLE_GEO, M.wood, xs.map(x => ({ x, z: POLE_Z })), true);
+  const pts = [];
+  for (let i = 0; i + 1 < xs.length; i++) {
+    for (const dz of [-0.85, 0.85]) {
+      for (let k = 0; k < 10; k++) {
+        for (const t of [k / 10, (k + 1) / 10]) {
+          pts.push(xs[i] + (xs[i + 1] - xs[i]) * t, 7.7 - 0.4 * 4 * t * (1 - t), POLE_Z + dz);
+        }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  world.scene.add(new THREE.LineSegments(g, M.wire));
+}
+
+// 石垣・土手・畑・建物・道・水路を避けて、草むらを散らす（インスタンス）
+function blockedRects() {
+  const r = [];
+  const rect = (x0, x1, z0, z1, m = 0.8) => r.push([x0 - m, x1 + m, z0 - m, z1 + m]);
+  rect(LANE.x0, LANE.x1, LANE.z0, LANE.z1, 0.6);
+  rect(FIELD.x0, FIELD.x1, FIELD.z0, FIELD.z1);
+  rect(PADDY.x0, PADDY.x1, PADDY.z0, PADDY.z1);
+  rect(CHANNEL.x0, CHANNEL.x1, CHANNEL.zc - 0.9, CHANNEL.zc + 0.9, 0.5);
+  for (const h of HOUSES) rect(h.x0, h.x0 + 12, h.z0, h.z0 + 8, 2.5);
+  for (const s of SHEDS) rect(s.x0, s.x0 + s.w, s.z0, s.z0 + s.d, 1);
+  rect(TANK.x - 0.9, TANK.x + 0.9, TANK.z - 0.9, TANK.z + 0.9, 0.5);
+  rect(STALL.x0, STALL.x1, STALL.z0, STALL.z1, 1.5);
+  for (const h of HEDGES) rect(h.x0, h.x1, h.z0, h.z1, 0.6);
+  for (const g of GREENHOUSES) rect(g.x0, g.x1, g.zc - GH_R, g.zc + GH_R, 1);
+  rect(BANK.x0, BANK.x1, BANK.zA, BANK.zB, 0.3);
+  rect(325, 421, -58, -50, 1);
+  rect(386, 390, -52, -20, 1);
+  rect(455, 525, -51.5, -49.5, 0.5);
+  return r;
+}
+function grassTufts(world, M) {
+  const R = blockedRects(), items = [];
+  const greens = [0xffffff, 0xdfeab8, 0xc7dc96, 0xf0f5cc];
+  for (let k = 0; k < 40000 && items.length < 5000; k++) {
+    const x = 326 + 270 * hashRand(9000 + 3 * k), z = -54 + 132 * hashRand(9001 + 3 * k);
+    if (R.some(([a, b, c, d]) => x > a && x < b && z > c && z < d)) continue;
+    const j = hashRand(9002 + 3 * k);
+    items.push({
+      x, z, ry: j * Math.PI * 2, sx: 0.8 + 0.6 * j, sy: 0.7 + 0.8 * hashRand(9003 + 3 * k), sz: 0.8 + 0.6 * j,
+      hex: greens[Math.floor(hashRand(9004 + 3 * k) * greens.length)],
+    });
+  }
+  scatter(world, tuftGeo(), M.tuft, items);
+}
+
+// 遠くの山並み（北の海の向こう）。霧（30〜150m）で薄く見える距離に置く。当たり判定はない
+function ridgeLayer(world, M, { zBase, zPeak, x0, x1, step, hMin, hMax, seed, low, high }) {
+  const pos = [], col = [];
+  const cl = new THREE.Color(low), ch = new THREE.Color(high);
+  const xs = [], hs = [];
+  for (let x = x0, i = 0; x <= x1; x += step, i++) {
+    xs.push(x);
+    hs.push(hMin + (hMax - hMin) * hashRand(seed + i));
+  }
+  const v = (p, c) => { pos.push(p[0], p[1], p[2]); col.push(c.r, c.g, c.b); };
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const A = [xs[i], 0, zBase], B = [xs[i + 1], 0, zBase];
+    const P = [xs[i], hs[i], zPeak], Q = [xs[i + 1], hs[i + 1], zPeak];
+    v(A, cl); v(B, cl); v(Q, ch);
+    v(A, cl); v(Q, ch); v(P, ch);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  add(world, g, M.mountain, { shadow: false });
+}
+function mountains(world, M) {
+  ridgeLayer(world, M, { zBase: -150, zPeak: -128, x0: 230, x1: 680, step: 16, hMin: 34, hMax: 62, seed: 5000, low: 0x6a7f92, high: 0x8497a6 });
+  ridgeLayer(world, M, { zBase: -116, zPeak: -100, x0: 230, x1: 680, step: 9, hMin: 18, hMax: 36, seed: 5200, low: 0x3c5a48, high: 0x587a62 });
 }
 
 // 畑：耕した土、うね、野菜の列（歩ける。畑の東側は防風林）
 // 区画は 4列×3行。区画の中は畝（うね）の筋を縦に並べ、区画ごとに裸の土・キャベツ・若い麦の列を変える。
 // 畝と溝の色は頂点色で付ける（テクスチャは使わない）。
 function field(world, M) {
-  const F = FIELD, V = new VC();
+  const F = FIELD, V = new VC(), sprouts = [];
   const PATH = 0.6, COLS = 4, ROWS = 3;   // 畦道の幅、区画の列数と行数
   const pw = (F.x1 - F.x0 - PATH * (COLS - 1)) / COLS;
   const ph = (F.z1 - F.z0 - PATH * (ROWS - 1)) / ROWS;
@@ -299,7 +578,12 @@ function field(world, M) {
     for (let i = 0; i < n; i++) {
       const zc = z0 + (i + 0.5) * step;
       V.box(x0, x0 + pw, 0.02, 0.1, zc - step * 0.36, zc + step * 0.36, 0x8d6d4c); // 畝（明るい土）
-      if (kind === 1) {
+      if (kind === 0) {                                             // ねぎの列（細い苗を畝に沿って植える）
+        for (let x = x0 + 0.25; x < x0 + pw - 0.2; x += 0.34) {
+          const j = hashRand(900 + sprouts.length);
+          sprouts.push({ x: x + 0.06 * (j - 0.5), y: 0.1, z: zc, sy: 0.7 + 0.6 * hashRand(1500 + sprouts.length), hex: RICE_GREENS[sprouts.length % RICE_GREENS.length] });
+        }
+      } else if (kind === 1) {
         for (let x = x0 + 0.6; x < x0 + pw - 0.4; x += 0.9) {
           V.box(x - 0.24, x + 0.24, 0.1, 0.4, zc - 0.24, zc + 0.24, i % 2 ? 0x4e7f34 : 0x5f8f3e);
         }
@@ -309,6 +593,7 @@ function field(world, M) {
     }
   }
   add(world, V.geo(), M.vc);
+  scatter(world, SEED_GEO, M.seedling, sprouts);
 }
 
 // 地面：緑の濃淡を頂点色で付けた平面（草むらの斑）
@@ -424,6 +709,9 @@ export function buildRural(world) {
 
   field(world, M);
   paddy(world, M);
+  channel(world, M);
+  stoneWall(world, M, { x0: 455, x1: 525, z: -50.5, seed: 800 });
+  earthBank(world, M);
 
   for (const h of HOUSES) farmhouse(world, M, h);
   for (const s of SHEDS) shed(world, M, s);
@@ -445,4 +733,10 @@ export function buildRural(world) {
   // 畑の西と南の縁の木、農家の生け垣
   vertexTrees(world, M, EDGE_TREES.map((t, i) => ({ ...t, seed: 700 + i })));
   for (const h of HEDGES) hedgeRow(world, M, h);
+
+  // 追加（R25）：ビニールハウス、電柱と電線、草むら、遠くの山並み
+  greenhouses(world, M);
+  utilityLine(world, M);
+  grassTufts(world, M);
+  mountains(world, M);
 }
