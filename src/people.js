@@ -16,11 +16,13 @@ const HAIR = [0x1d1a17, 0x2f2118, 0x6b4a2b, 0x9a9a9a, 0xd8d8d8]; // 黒・茶・
 const GREY = [0x9a9a9a, 0xd8d8d8];
 const EYE = 0x2a2420;
 const Y = new THREE.Vector3(0, 1, 0);
-const LEAN = 0.15;     // 上半身の前傾（高さに比例して前へずらす割合。約 8.5 度。頭の高さで腰から約 0.10 m 前へ）
+const LEAN = 0.21;     // 上半身の前傾（高さに比例して前へずらす割合。約 12 度。頭の高さで腰から約 0.15 m 前へ）
 const LEAN_Y = 0.97;   // 前傾の支点の高さ（腰）
+const HEAD_NOD = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.05); // 頭を少し前へ傾ける（歩く姿の視線の下げ。約 3 度）
+const HEAD_PIVOT_Y = 1.48;  // 頭の傾きの支点（首の上）
 // 年代ごとの値。身長の倍率、前傾（高齢は背中が丸く頭が前へ出る）、髪型の候補
 const AGE_H = { young: 1, middle: 0.99, elder: 0.95 };
-const AGE_LEAN = { young: LEAN, middle: 0.13, elder: 0.24 };
+const AGE_LEAN = { young: LEAN, middle: 0.19, elder: 0.27 };
 const HAIR_STYLES = {
   f: { young: ['bob', 'long', 'bun', 'short', 'ponytail', 'curly'], middle: ['bob', 'bun', 'ponytail', 'long', 'short'], elder: ['bun', 'short', 'bob', 'thin'] },
   m: { young: ['short', 'buzz', 'short', 'curly', 'bald'], middle: ['short', 'buzz', 'thin', 'bald'], elder: ['thin', 'bald', 'short', 'buzz'] },
@@ -62,6 +64,13 @@ function leanGeo(geo, lean) {
     if (n) n.setY(i, n.getY(i) - lean * n.getZ(i));
   }
 }
+// 頭の部品を、首の上を支点に少し前へ傾ける（前傾のあとの座標で回す）
+function headTilt(geo, lean) {
+  const pz = lean * (HEAD_PIVOT_Y - LEAN_Y);
+  geo.translate(0, -HEAD_PIVOT_Y, -pz);
+  geo.applyQuaternion(HEAD_NOD);
+  geo.translate(0, HEAD_PIVOT_Y, pz);
+}
 
 // 回転体の頂点を shape で書き換え、法線を作り直す（継ぎ目の重複頂点をまとめて、継ぎ目に線を出さない）
 function reshape(geo, shape) {
@@ -94,17 +103,21 @@ function torsoShape(fk) {
 
 // 部品を色ごとに集め、最後に色ごとに1メッシュへまとめる
 class Body {
-  constructor(lean = LEAN) { this.buckets = new Map(); this.lean = lean; }
+  constructor(lean = LEAN) { this.buckets = new Map(); this.lean = lean; this.headOn = false; }
 
   put(geo, color, pos, quat = null, scale = [1, 1, 1]) {
     const m = new THREE.Matrix4().compose(
       new THREE.Vector3(...pos), quat || new THREE.Quaternion(), new THREE.Vector3(...(scale || [1, 1, 1])));
     geo.applyMatrix4(m);
     leanGeo(geo, this.lean);
+    if (this.headOn) headTilt(geo, this.lean);
     let list = this.buckets.get(color);
     if (!list) this.buckets.set(color, list = []);
     list.push(geo);
   }
+
+  // fn の中で作る部品を、頭の傾きに含める（頭・髪・帽子）
+  inHead(fn) { const prev = this.headOn; this.headOn = true; fn(); this.headOn = prev; }
 
   ball(p, r, color, scale, seg = [10, 7]) { this.put(new THREE.SphereGeometry(r, seg[0], seg[1]), color, p, null, scale); }
 
@@ -259,8 +272,8 @@ function hair(B, style, color) {
 // 手。手のひら（扁平）、指は4本をまとめて並べたカプセル、親指は斜めに出す。s は左右（±1）、W は手首。
 // 手は手首（W）を支点に、前腕の向きの半分ほど前へ倒す（力を抜いた手）
 const HAND_TILT = 0.16;
-function hand(B, s, W, skin) {
-  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -HAND_TILT);
+function hand(B, s, W, skin, tilt = HAND_TILT) {
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -tilt);
   const at = p => new THREE.Vector3(...p).applyQuaternion(q).add(new THREE.Vector3(...W)).toArray();
   // 手のひら。手首（上、幅 0.044）から指の付け根（下、幅 0.078）へ広がる、先細りの形。厚さは 0.036 で一定。
   // 球の頂点を、高さごとの幅で書き換えて作る（だ円体にしない）
@@ -299,27 +312,40 @@ function hand(B, s, W, skin) {
   thumbPiece(T1, T2, 0.0095, 0.0072);
 }
 
+// 腕の姿勢。肩（S）、肘（E）、手首（W）の位置と、前腕の傾き（fore、ラジアン。+ が前）を返す。
+// 前へ振る腕（前へ出した脚と反対側）は上腕を少し前へ、前腕を大きく前へ出して肘を曲げる。
+// 後ろへ振る腕は上腕を後ろへ、前腕は少し後ろへ（肘は少し曲がる）。腕の長さは上腕 0.27、前腕 0.25。
+function armPose(o, s) {
+  const x = v => s * v * o.sw;
+  const fw = s === -o.stride ? 1 : -1;                         // +1 前へ振る、-1 後ろへ振る
+  const UL = 0.27, FL = 0.25;
+  const up = fw > 0 ? 0.26 : -0.25;                            // 上腕の傾き（+ が前）
+  const fore = fw > 0 ? 0.87 : -0.63;                          // 前腕の傾き（前へ振る腕は肘を約 35 度曲げる）
+  const S = [x(0.19), 1.37, 0];
+  const E = [x(0.21), S[1] - UL * Math.cos(up), UL * Math.sin(up)];
+  const W = [x(0.215), E[1] - FL * Math.cos(fore), E[2] + FL * Math.sin(fore)];
+  return { S, E, W, fore };
+}
+
 // 肩幅（o.sw）で腕の付け根と手を横へ動かす
 function arm(B, s, o) {
-  const x = v => s * v * o.sw;
-  // 歩き方：前へ出した脚と反対側の腕は前へ振り、もう一方は後ろへ（fw = +1 前、-1 後ろ）
-  const fw = s === -o.stride ? 1 : -1;
-  const S = [x(0.19), 1.37, 0], E = [x(0.21), 1.11, 0.02 + 0.06 * fw], W = [x(0.215), 0.875, 0.08 + 0.14 * fw]; // 腕は前後へ大きく振る（前へ振る腕は肘を曲げ、後ろへ振る腕は伸ばす）
+  const { S, E, W, fore } = armPose(o, s);
   const upper = o.sleeve === 'none' ? o.skin : o.sleeveCol;   // 上腕
   const lower = o.sleeve === 'long' ? o.sleeveCol : o.skin;   // 前腕
   B.ball([S[0], S[1] - 0.008, S[2]], 0.055, upper, null, [12, 8]); // 肩の丸み（袖の上の出っ張りを抑える）
   B.taper(S, E, 0.056, 0.042, upper);                      // 上腕（肘へ細まり、両端が丸い）
   B.taper(E, W, 0.042, 0.03, lower);                       // 前腕（手首へ細まる。肘の丸みを兼ねる）
   if (o.sleeve === 'long') B.ring(0.034, 0.034, W[1] + 0.004, 0.024, shade(o.sleeveCol, 0.8)); // 袖口の帯
-  hand(B, s, W, o.warm);
+  hand(B, s, W, o.warm, fore);                             // 手は前腕の向きに合わせる
 }
 
 // 腰幅（o.hw）で脚の付け根と足を横へ動かす
 function leg(B, s, o) {
   const x = v => s * v * o.hw;
-  // 歩き方：前へ出す脚（膝と足首を前へ）と、後ろへ引く脚（膝と足首を後ろへ）
+  // 歩き方：前へ出す脚は踵を前へ大きく出し（足首 z=+0.25）、後ろへ引く脚は爪先を支点に後ろへ（足首 z=-0.17）。
+  // 後ろの脚は膝をわずかに曲げ、前の脚は少し伸ばす。歩幅（両足の距離）は約 0.42 m
   const fwd = s === o.stride;
-  const zK = fwd ? 0.10 : -0.10, zA = fwd ? 0.10 : -0.10;   // 膝と足首は、前へ出す脚では前へ、後ろへ引く脚では後ろへ 0.10 m
+  const zK = fwd ? 0.13 : -0.06, zA = fwd ? 0.25 : -0.17;
   const H = [x(0.09), 0.92, 0], K = [x(0.095), 0.5, zK], A = [x(0.095), 0.09, zA];
   const col = o.legs === 'skin' ? o.skin : o.bottom;
   B.taper(H, K, 0.075, 0.058, col);                         // 腿（膝へ細まり、両端が丸い）
@@ -373,9 +399,9 @@ function bagItem(B, o) {
   const { bag, bagCol, bagHand: s } = o;
   const handle = shade(bagCol, 0.7);
   if (bag === 'tote') {
-    const fw = s === -o.stride ? 1 : -1, z = 0.08 + 0.14 * fw, x = s * 0.215 * o.sw;
-    B.box([0.13, 0.13, 0.07], [x, 0.7, z], bagCol);                                       // 手さげの本体
-    B.put(new THREE.TorusGeometry(0.035, 0.005, 4, 10, Math.PI), handle, [x, 0.765, z]);  // 持ち手（上の半円）
+    const [x, wy, z] = armPose(o, s).W;                                                   // 手さげは手（手首）からぶら下げる
+    B.box([0.13, 0.13, 0.07], [x, wy - 0.175, z], bagCol);                                // 手さげの本体
+    B.put(new THREE.TorusGeometry(0.035, 0.005, 4, 10, Math.PI), handle, [x, wy - 0.11, z]);  // 持ち手（上の半円）
   } else if (bag === 'shoulder') {
     // 肩から反対側の腰へ斜めに掛けたベルト、腰の横のかばん
     B.taper([s * 0.12 * o.sw, 1.4, 0.12], [-s * 0.12 * o.hw, 0.98, 0.135], 0.006, 0.006, handle);
@@ -407,6 +433,23 @@ function figure(B, o) {
   }
   // 首と頭。頭は断面（HEAD_P）の回転体で、顔の目・鼻・口は表面（faceZ）の上に置く
   B.put(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 12, 1), o.warm, [0, 1.48, 0]);   // 首（下の肌の色）
+  B.inHead(() => head(B, o));                                                             // 頭・顔（首の上で少し前へ傾ける）
+  for (const s of [-1, 1]) arm(B, s, o);
+  if (o.bag) bagItem(B, o);
+  B.inHead(() => {
+    if (o.cap) {
+      hatDome(B, 0.125, o.cap);
+      B.box([0.2, 0.02, 0.11], [0, 1.645, 0.12], o.cap);                              // 帽子のひさし
+    } else {
+      hair(B, o.hair, o.hairCol);
+    }
+    if (o.sunHat) sunHat(B, o.sunHat);
+  });
+  if (o.extra) o.extra(B, o);
+}
+
+// 頭と顔の部品（頭の回転体、下あご、頬、目・鼻・口・耳、年配の皺とめがね）
+function head(B, o) {
   B.lathe(HEAD_P, o.skin, HEAD_S, 14);                                                    // 頭（頭蓋・頬・あご）
   // 下あご（顎の線より下を下の肌の色で覆う。少し外へ出して段差で顎の線を出す）
   B.lathe([1.488, 1.494, 1.508, 1.526].map(y => [headR(y) + 0.0015, y]), o.warm, HEAD_S, 14);
@@ -433,16 +476,6 @@ function figure(B, o) {
   for (const s of [-1, 1]) B.ball([s * 0.08, 1.58, 0], 0.024, o.skin, [0.45, 1, 0.7], [8, 6]); // 耳（楕円体）
   if (o.age === 'elder') wrinkles(B, o.skin);
   if (o.glasses) glasses(B);
-  for (const s of [-1, 1]) arm(B, s, o);
-  if (o.bag) bagItem(B, o);
-  if (o.cap) {
-    hatDome(B, 0.125, o.cap);
-    B.box([0.2, 0.02, 0.11], [0, 1.645, 0.12], o.cap);                                // 帽子のひさし
-  } else {
-    hair(B, o.hair, o.hairCol);
-  }
-  if (o.sunHat) sunHat(B, o.sunHat);
-  if (o.extra) o.extra(B, o);
 }
 
 const OUTFITS = [
