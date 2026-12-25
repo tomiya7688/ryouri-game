@@ -2,7 +2,7 @@ import { CONFIG } from './config.js';
 import { DISHES } from './data/dishes.js';
 import { INGREDIENTS, SHOP_ITEMS, FERTILIZERS } from './data/ingredients.js';
 import { CROPS } from './data/crops.js';
-import { cropNeeds } from './game/farm.js';
+import { cropNeeds, AMOUNTS } from './game/farm.js';
 import { fmtTime, dishInfo, canCook, seedName, weatherLabel, standardKcal, yen, kcalOf, ingKey } from './game/state.js';
 import { CUT_ITEMS, SHAPES, weightOfWhole } from './game/cutting.js';
 
@@ -407,6 +407,36 @@ function meterRow(label, value, max, band, text, note = '', warn = false) {
     + `${note ? `<small class="${warn ? 'warn' : 'muted'}">${note}</small>` : ''}</div>`;
 }
 
+// 水・肥料の量の選択。選んだ量は画面の再描画をまたいで保持する。
+// 各ボタンの data-amount に入れ、クリック時に plotAction の arg として渡す。
+const amountSel = { water: 'normal', fertilize: 'normal' };
+const AMOUNT_LABEL = { small: '少し', normal: '普通', large: 'たっぷり' };
+const AMOUNT_HINT = {
+  water: {
+    small: '少し: 水分は少ししか上がらない。時間も短い',
+    normal: '普通: 水分が適度に上がる',
+    large: 'たっぷり: 水分が多く上がる、根腐れの危険',
+  },
+  fertilize: {
+    small: '少し: 養分は少しだけ上がる。塩分はたまりにくい',
+    normal: '普通: 養分が上がる。塩分は少しずつたまる',
+    large: 'たっぷり: 養分が多く上がる、塩分がたまり肥料焼けの危険',
+  },
+};
+function amountPicker(kind) {
+  return AMOUNTS.map(a => `<label style="margin-right:8px;white-space:nowrap"><input type="radio" name="amt-${kind}" value="${a}" data-amt-for="${kind}"${amountSel[kind] === a ? ' checked' : ''}> ${AMOUNT_LABEL[a]}</label>`).join('');
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('change', e => {
+    const kind = e.target?.dataset?.amtFor;
+    if (!kind) return;
+    amountSel[kind] = e.target.value;
+    document.querySelectorAll(`[data-act="${kind}"]`).forEach(b => { b.dataset.amount = amountSel[kind]; });
+    const hint = document.getElementById(`amt-hint-${kind}`);
+    if (hint) hint.textContent = AMOUNT_HINT[kind][amountSel[kind]];
+  });
+}
+
 function plotPanel(state, ui) {
   const i = ui.plotId ?? 0;
   const p = state.plots[i];
@@ -416,8 +446,16 @@ function plotPanel(state, ui) {
   const buttons = `<div class="list">
       ${p.crop ? '' : `<div class="row"><select id="seed">${seedOpts || '<option value="">種がない（PCで購入）</option>'}</select>
         <button data-act="plant" data-plot="${i}">植える</button></div>`}
-      <button data-act="water" data-plot="${i}">水やり（水道代 ${CONFIG.fixedCosts.waterPerWatering}円）</button>
-      <button data-act="fertilize" data-plot="${i}">追肥（化成肥料 残${fert}袋）</button>
+      <div class="row" style="padding:2px 0;border-bottom:0">
+        <button data-act="water" data-plot="${i}" data-amount="${amountSel.water}">水やり（水道代 ${CONFIG.fixedCosts.waterPerWatering}円）</button>
+        <span>${amountPicker('water')}</span>
+      </div>
+      <small id="amt-hint-water" class="muted">${AMOUNT_HINT.water[amountSel.water]}</small>
+      <div class="row" style="padding:2px 0;border-bottom:0">
+        <button data-act="fertilize" data-plot="${i}" data-amount="${amountSel.fertilize}">追肥（化成肥料 残${fert}袋）</button>
+        <span>${amountPicker('fertilize')}</span>
+      </div>
+      <small id="amt-hint-fertilize" class="muted">${AMOUNT_HINT.fertilize[amountSel.fertilize]}</small>
       <button data-act="weed" data-plot="${i}">除草</button>
       <button data-act="pest" data-plot="${i}">害虫を取る</button>
       <button data-act="harvest" data-plot="${i}">収穫</button>
