@@ -784,14 +784,16 @@ export class World {
             w.path = [w.home.exit, { x: w.home.x, z: w.home.z }];
             return;
           }
-          // 出口へ道が通らない。探し直しの回数が上限に届いたら、発生点へ戻って消える（経路は routeTo で迂回）
-          if (++w.retry >= MAX_STROLL_RETRY) {
-            const route = this.routeTo(w, w.home.exit);
-            if (!route) { this.hideWalker(w); return; }   // 出口へ歩ける道がない。当たり判定の中は通らず、消す
+          // 出口へ直線で行けない（街路樹などが間にある）。中継点で迂回できるなら、すぐその経路で戻る。
+          // 探し直しを待つと、探す先が出口の近くに限られて止まり続け、15 s で消えてしまう（R26 の街路樹で確認）
+          const detour = this.routeTo(w, w.home.exit);
+          if (detour) {
             w.stage = 'back';
-            w.path = [...route, { x: w.home.x, z: w.home.z }];
+            w.path = [...detour, { x: w.home.x, z: w.home.z }];
             return;
           }
+          // 迂回もできない。探し直しの回数が上限に届いたら、発生点へ戻って消える
+          if (++w.retry >= MAX_STROLL_RETRY) { this.hideWalker(w); return; }
           const t = this.pickStroll(w, w.home.exit.x);
           if (t) w.path = [t]; else w.idle = 1;
           return;
