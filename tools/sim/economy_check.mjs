@@ -43,6 +43,10 @@ const DAYS = opt('days', 30);
 const STEP = opt('step', 5);
 
 const DAY = 1440;
+// 食材の値段のシナリオ（この実行の中だけ。data/ingredients.js は変えない）。
+// 通販の値段（100g あたり）に掛ける倍率。1 は data の値そのまま（その場合 30 日で +274%）。既定 55 は目安の範囲の中ほど。
+const ING_SCALE = opt('ing', 55);
+for (const i of SHOP_ITEMS) i.price = Math.round(i.price * ING_SCALE);
 const SHOP = Object.fromEntries(SHOP_ITEMS.map(i => [i.name, i]));
 const FIXED_PER_DAY = CONFIG.fixedCosts.rentPerDay + CONFIG.fixedCosts.utilitiesPerDay + CONFIG.fixedCosts.waterPerDay;
 const YIELD = w => Math.round(w * 0.97);          // 切ったあとの重さ（finishCutting と同じ式）
@@ -120,16 +124,7 @@ function staticOf(d) {
 // ---------- シミュレーション ----------
 function runSim({ seed, days, step }) {
   const rng = mulberry32(seed);
-  // finishCutting（src/game/state.js）は advance に rng を渡さない。そのため、既定の Math.random が
-  // 使われ、切った回数で結果が変わってしまう。実行中だけ Math.random を同じ乱数列に差し替えて、
-  // 結果を決まるようにする（終わったら元に戻す）。
-  const realRandom = Math.random;
-  Math.random = rng;
-  try {
-    return simulate(rng, days, step);
-  } finally {
-    Math.random = realRandom;
-  }
+  return simulate(rng, days, step);
 }
 
 function simulate(rng, days, step) {
@@ -140,7 +135,7 @@ function simulate(rng, days, step) {
   const rows = new Map();        // day -> 日ごとの集計
   const acc = {
     purchases: 0, gas: 0, cooks: 0, cutOps: 0, cutStrokes: 0,
-    purchasedG: {}, usedG: {}, cutLossG: {}, buyFail: {}, plateQ: [], reasons: {},
+    purchasedG: {}, usedG: {}, cutLossG: {}, buyFail: {}, plateQ: [], reasons: {}, payShare: {},
     blockedSteps: 0,
   };
   const bump = (o, k, v) => { o[k] = (o[k] ?? 0) + v; };
@@ -174,7 +169,8 @@ function simulate(rng, days, step) {
     for (const ev of events) {
       if (ev.type !== 'leave') continue;
       const rec = recs.get(ev.order.id);
-      if (rec) rec.result = ev.result;
+      if (rec) { rec.result = ev.result; rec.pay = ev.pay ?? 0; rec.share = ev.share ?? 0; }
+      if (ev.share != null) bump(acc.payShare, `${Math.round(ev.share * 100)}%`, 1);
       rowFor(dayOf(state.now))[ev.result]++;
     }
   }
@@ -209,7 +205,7 @@ function simulate(rng, days, step) {
     if (!r.ok) return false;
     const session = new CutSession(name, shape);
     for (const s of cutStrokes(name, shape)) session.stroke(...s);
-    const fin = finishCutting(state, session, r.weight);
+    const fin = finishCutting(state, session, r.weight, rng);
     acc.cutOps++; acc.cutStrokes += session.strokes;
     bump(acc.cutLossG, name, r.weight - YIELD(r.weight));
     handleEvents(fin.events);
@@ -439,6 +435,8 @@ function report(res) {
   const perOrder = accepted ? acc.purchases / accepted : 0;
   p(`所持金 ${yen(money0)} → ${yen(state.money)}（差 ${yen(net)}）`);
   p(`売上（導出）${yen(revenue)}・材料の購入 ${yen(acc.purchases)}（売上比 ${pct(acc.purchases, revenue)}、受けた注文 1 件あたり ${yen(perOrder)}）`);
+  p(`30 日の増減 ${(100 * net / money0).toFixed(1)}%（目安：+10%〜+60%）・食材の値段の倍率 ×${ING_SCALE}（data の値に掛けた、この実行だけの値）`);
+  p(`支払いの割合（決着した注文）：${Object.entries(acc.payShare).sort().map(([k, v]) => `${k} ${v}件`).join('、') || 'なし'}`);
   p(`調理のガス代 ${yen(acc.gas)}・固定費 ${yen(fixed)}（1日 ${yen(FIXED_PER_DAY)}）`);
   const avgPrice = served.length ? served.reduce((s, r) => s + (r.price ?? 0), 0) / served.length : 0;
   p(`受けた価格の平均 ${yen(avgPrice)}（提供した注文）`);
