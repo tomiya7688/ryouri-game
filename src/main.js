@@ -201,7 +201,9 @@ el.panelBody.addEventListener('click', e => {
     message(r.msg);
   } else if (['plant', 'water', 'fertilize', 'weed', 'pest', 'harvest'].includes(act)) {
     const plotId = Number(t.dataset.plot);
-    const arg = act === 'plant' ? document.getElementById('seed')?.value : undefined;
+    const arg = act === 'plant' ? document.getElementById('seed')?.value
+      : (act === 'water' || act === 'fertilize') ? t.dataset.amount
+      : undefined;
     if (act === 'plant' && !arg) { message('種を選んでください'); }
     else {
       const r = farmAction(state, plotId, act, arg);
