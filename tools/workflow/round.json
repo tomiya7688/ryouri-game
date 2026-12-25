@@ -1,12 +1,13 @@
 {
-  "round": "2026-12-24-r25",
-  "shortfall_reason": "手で料理する流れの担当（R24）が main.js・state.js・grab.js を編集中のため、それらに触る作業は終了後に出す",
+  "round": "2026-12-25-r26",
   "tasks": [
-    {"name": "厨房機器を Blender でモデル化して置き換える", "model": "haiku", "files": ["tools/blender/build_kitchen.py", "src/assets/models/kitchen.glb", "src/world.js", "src/buildings3d.js"]},
-    {"name": "車を箱と円柱から、Blender の車のモデルに置き換える", "model": "haiku", "files": ["tools/blender/build_cars.py", "src/assets/models/cars.glb", "src/city.js"]},
-    {"name": "通行人と客の体形・顔・服を作り込む", "model": "haiku", "files": ["src/people.js"]},
-    {"name": "コンビニ・スーパー・魚市場・直売所の見た目を作り込む", "model": "haiku", "files": ["src/districts.js"]},
-    {"name": "田舎の畑・農家・道の見た目を作り込む", "model": "haiku", "files": ["src/rural.js"]},
-    {"name": "アスファルト・舗装・壁の質感を高める", "model": "haiku", "files": ["tools/make_textures.py", "src/assets/tex", "src/textures.js"]}
+    {"name": "南の街路樹を縁石側へ寄せ、通行人の経路が樹に当たらないよう world.js を直す（検証: stall_check で contacts 0、carriageway 0）", "model": "haiku", "files": ["tools/blender/build_props.py", "src/assets/models/street_props.glb", "src/assets/models/street_props.json", "src/world.js"]},
+    {"name": "売上・評判・料理の出来を結び付け、お金が増えすぎないよう材料費と固定費を調整する（tools/sim/economy_check.mjs で確認、state.js の finishCutting の Math.random を rng に直す）", "model": "haiku", "files": ["src/game/state.js", "tools/sim/economy_check.mjs"]},
+    {"name": "畑の水・肥料の量（small/normal/large）を選べる UI を ui.js に足し、plotAction を呼ぶ", "model": "haiku", "files": ["src/ui.js"]},
+    {"name": "止まりすぎの計測ツールの定義を明確にし、出力を3指標に分ける（コードの動きは変えない）", "model": "haiku", "files": ["tools/sim/stall_check.cjs"]},
+    {"name": "docs/game-design.md の実装状況表を R24・R25 の結果に合わせて更新し、docs/decisions.md に R24・R25 の決定を追加する", "model": "haiku", "files": ["docs/game-design.md", "docs/decisions.md"]},
+    {"name": "通りの全景を4方向から撮り直し、ユーザーの指摘項目ごとに残りを判定して docs/reference/street-r26.md に書く（コードは変えない）", "model": "haiku", "files": ["docs/reference/street-r26.md"]},
+    {"name": "通行人の前傾と歩幅を、はっきり歩く姿にする（三角形は 9000 以下）", "model": "haiku", "files": ["src/people.js"]},
+    {"name": "店の前の歩道にある街灯と赤いポストを、歩く帯の外へ寄せる（city.js のみ、当たり判定の数は変えない）", "model": "haiku", "files": ["src/city.js"]}
   ]
 }
