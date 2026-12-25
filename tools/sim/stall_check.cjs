@@ -10,19 +10,22 @@
 // 動き: ページを開き、rAF を止め、Math.random を seed で固定してから、
 // world.updateWalkers(1/30) を seconds 秒ぶん（30 倍の回数）呼ぶ。ゲームの他の処理は動かさない。
 //
-// 数えるもの（定義は下の DEFINITIONS と同じ）:
-//   (a) contacts        : 見えている通行人が、当たり判定の箱から半径 0.3 m（--contact-r で変更可）以内に入った回数
-//                         （world.blocked(x, z, 0.3) が「true」に変わった所を 1 回と数える）
-//   (b) carriageway     : 見えている通行人の z が、車道の帯（-1.05..5.55）の外から中へ入った回数
-//   (c2) 止まりすぎ 30 s : 見えていて、直前の基準点から 0.2 m 以上離れずに 30 s たった区間の数（消える前の止まりは数えられない。参考）
-//                         （離れたら基準点を今の位置に取り直す。1 つの区間は 1 回だけ数える）
-//                         決定（docs/decisions.md）: 半径 0.2 m 以内で 30 s 以上止まったら「止まりすぎ」
-//   (c1) 15秒で家に戻した回数（動きとして集計）
-//                         : 止まった時間が STALL_SEC（15 s）を超えて、hideWalker で消えた回数。
-//                           仕組みどおりの動きなので「止まりすぎ」には数えない（参考値として別に出す）
-//   (c3) 静止して家に戻された 10 秒【見出しの数（主）】
-//                         : hideWalker で消える直前に、0.2 m 以内で 10 s 以上静止していた（基準点から離れていない）回数。
-//                           15 s で消えた人は 30 s に届かないので (c2) では 0 になる。その隠れた分をここで見せる。
+// 数えるもの（定義は下の DEFINITIONS と同じ。出力の見出しにも同じ文を出す）:
+//
+// 【3 つの列】
+//   主  「静止して家に戻された 10 s」（stillHides）
+//         : 消える直前に半径 0.2 m 以内で 10 s 以上静止していて、hideWalker で家に戻された回数。見出しの数。
+//   0 であるべき「止まりすぎ 30 s」（stallsOver30）
+//         : 見えたまま、半径 0.2 m 以内で 30 s 以上静止した区間の数（消える前の止まりは数えない）。0 が目標。
+//   参考「15 秒で家に戻した」（stallHides）
+//         : 止まった時間が 15 s（STALL_SEC）を超えて、hideWalker で家に戻された回数。仕組みどおりの動き。
+//
+// 【そのほか】
+//   contacts    : 通行人が当たり判定（建物・障害物の箱）に触れた回数。半径 0.3 m（--contact-r で変更可）以内に入った時を 1 回と数える。
+//   carriageway : 通行人が車道に入った回数。z が車道の帯（-1.05..5.55）の外から中へ入った時を 1 回と数える。
+//
+// 注: 止まりすぎ 30 s の区間は、離れたら基準点を今の位置に取り直し、1 区間につき 1 回だけ数える。
+// 決定（docs/decisions.md）: 半径 0.2 m 以内で 30 s 以上止まったら「止まりすぎ」。
 
 'use strict';
 const fs = require('fs');
@@ -63,6 +66,15 @@ const STILL_R = 0.2;                          // (c2) 動いていないとみ�
 const STILL_STEPS = Math.round(30 / DT);      // (c2) 30 s ぶんのステップ数
 const STILL_HIDE_SEC = 10;                    // (c3) 消える直前にこの秒数以上静止していたら数える
 const STILL_HIDE_STEPS = Math.round(STILL_HIDE_SEC / DT);
+
+// 出力の見出しに出す定義（上のコメントと同じ文）
+const DEFINITIONS = [
+  '主   静止して家に戻された 10 s: 消える直前に半径 0.2 m 以内で 10 s 以上静止していて、hideWalker で家に戻された回数（見出しの数）',
+  '0が目標 止まりすぎ 30 s: 見えたまま、半径 0.2 m 以内で 30 s 以上静止した区間の数（消える前の止まりは数えない）',
+  '参考  15 秒で家に戻した: 止まった時間が 15 s を超えて、hideWalker で家に戻された回数（仕組みどおりの動き）',
+  'contacts: 通行人が当たり判定（箱）に触れた回数。半径 0.3 m 以内に入った時を 1 回と数える',
+  'carriageway: 通行人が車道に入った回数。z が車道の帯（-1.05..5.55）の外から中へ入った時を 1 回と数える',
+];
 
 // ---- ページの中で動かす処理（文字列で渡す） ----
 const initScript = (seed) => {
@@ -192,13 +204,18 @@ function summarize(rows) {
     }, null, 2));
     return;
   }
-  console.log('静止して家に戻された 10 秒（10 秒以上、半径 0.2 m 以内で静止してから消えた）: 合計 ' + totalStill + '  / seed 平均 ' + avg.stillHides.toFixed(2));
-  console.log('止まりすぎ 30 s（消える前の止まりは数えられない）（30 s 以上、0.2 m 以内で静止）: 合計 ' + total + '  / seed 平均 ' + avg.stallsOver30.toFixed(2));
-  console.log('15秒で家に戻した回数（止まった時間が 15 s を超えて消えた。仕組みどおりの動き）: 合計 ' + totalStall15 + '  / seed 平均 ' + avg.stallHides.toFixed(2));
-  console.log('file: ' + file + '  seconds: ' + seconds + '  contact-r: ' + contactR);
-  console.log('seed  止まりすぎ30s(c2,参考)  静止して家に戻された10s(c3,主)  15秒で家に戻した(c1,参考)  contacts(a)  carriageway(b)  console.error  pageerror');
+  console.log('== 定義（列の意味） ==');
+  for (const d of DEFINITIONS) console.log('  ' + d);
+  console.log('file: ' + file + '  seconds: ' + seconds + '  seeds: ' + seeds.join(',') + '  contact-r: ' + contactR);
+  console.log('');
+  console.log('== 結果 ==');
+  console.log('[主] 静止して家に戻された 10 s（見出しの数）: 合計 ' + totalStill + '  / seed 平均 ' + avg.stillHides.toFixed(2));
+  console.log('[0が目標] 止まりすぎ 30 s: 合計 ' + total + '  / seed 平均 ' + avg.stallsOver30.toFixed(2));
+  console.log('[参考] 15 秒で家に戻した: 合計 ' + totalStall15 + '  / seed 平均 ' + avg.stallHides.toFixed(2));
+  console.log('');
+  console.log('seed  [主]静止10s家へ  [0が目標]止まりすぎ30s  [参考]15s家へ  contacts  carriageway  console.error  pageerror');
   for (const r of rows) {
-    console.log([r.seed, r.stallsOver30, r.stillHides, r.stallHides, r.contacts, r.carriageway, r.errors.console, r.errors.pageerror].map(v => String(v).padStart(8)).join(' ') + (r.error ? '  ERROR: ' + r.error : ''));
+    console.log([r.seed, r.stillHides, r.stallsOver30, r.stallHides, r.contacts, r.carriageway, r.errors.console, r.errors.pageerror].map(v => String(v).padStart(8)).join(' ') + (r.error ? '  ERROR: ' + r.error : ''));
   }
-  console.log('avg   ' + keys.map(k => avg[k].toFixed(2)).join(' / ') + '   (順: 止まりすぎ / 静止して家に戻した / 15秒で家に戻した / contacts / carriageway)');
+  console.log('avg   ' + [avg.stillHides, avg.stallsOver30, avg.stallHides, avg.contacts, avg.carriageway].map(v => v.toFixed(2)).join('  ') + '   (順: [主]静止10s家へ / [0が目標]止まりすぎ30s / [参考]15s家へ / contacts / carriageway)');
 }
