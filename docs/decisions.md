@@ -54,3 +54,4 @@
 | テクスチャの量（R25） | 質感の PNG は合計で +2 MB を上限にする（R25 の実績は +0.44 MB） | 写真らしくする作業で容量が増えすぎると読み込みが遅くなるため（c0a9ce0） |
 | 人の三角形の上限（R25） | 1 人あたりの三角形は 9,000 を上限にする（実績は 4,332〜7,200） | 通行人を増やしても描画が重くならないように、上限を決めて超えないようにするため（8013263） |
 | ツール固有ルールの分離と共通手順化 | Claude 固有ルール（モデル割合・台帳・attribution・worktree 分割）は `CLAUDE.md` と `.claude/workflow.md` に、Codex 固有ルールは `AGENTS.md` と `.codex/workflow.md` に閉じ込め、`docs/workflow.md` をツール非依存の共通手順にする。ブランチは `local/main` と `origin/main` を常に最新・同一に保つ | ツールをまたいでも共通の品質・手順だけで効率よく開発でき、不要な制約の混入を防ぐため |
+| Godot 4 版を主、Roblox Studio 版を並行試作 | `godot/`（Godot 4 + GDScript）を主な移行先として構築し、並行して `roblox/`（Roblox Studio + Luau）を少しずつ構築する。ゲームデータ（CONFIG・108 料理・96 食材・12 作物・肥料）は `shared/data/*.json` を単一ソースとして `tools/export_shared_data.mjs` で書き出す | 既存 JS（Three.js + singlefile 43 MB）の物理・経路探索・照明・UI 実装コストが高いため、標準エンジン機能で効率を上げる |
