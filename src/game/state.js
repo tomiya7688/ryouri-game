@@ -2,10 +2,10 @@ import { CONFIG } from '../config.js';
 import { DISHES } from '../data/dishes.js';
 import { INGREDIENTS, SHOP_ITEMS, FERTILIZERS } from '../data/ingredients.js';
 import { CROPS } from '../data/crops.js';
-import { createPlots, dailyFarmTick, randomWeather, plotAction, clamp } from './farm.js';
+import { createPlots, dailyFarmTick, randomWeather, rollWeatherForecast, plotAction, clamp } from './farm.js';
 import { prepKey, weightOfWhole, SHAPES } from './cutting.js';
 import { simulateCooking, cookedScore, prepareItems, categoryOf, CATEGORY, DEFAULT_HEAT } from './cooking.js';
-import { rollFlavorRequest, tasteFit, rollComplaint, rollReview, reviewStars, arrivalFactor } from './customers.js';
+import { rollFlavorRequest, tasteFit, rollComplaint, rollReview, reviewStars, arrivalFactor, reviewComment } from './customers.js';
 import { createPlayer, tickPlayer, eat } from './player.js';
 
 const DAY = 1440;
@@ -27,12 +27,15 @@ export function rollDemand(rng = Math.random) {
 }
 
 export function createState(rng = Math.random) {
+  const next = rollWeatherForecast(rng);
   return {
     now: (CONFIG.startDay - 1) * DAY + CONFIG.wakeMinute,
     money: CONFIG.startMoney,
     reputation: CONFIG.shop.startReputation,
     location: 'shop',        // 'shop' | 'farm'
     weather: randomWeather(rng),
+    weatherForecast: next.forecast,
+    nextWeather: next.actual,
     demand: rollDemand(rng), // 今日の客の多さ（来店と電話の確率に掛ける）
     fuel: CONFIG.car.startLiters,
     stock: {},               // 食材 name -> g ／ 種 '種:X' ・肥料 '肥料:X' -> 袋
@@ -590,17 +593,29 @@ function tryServe(state, o, events, rng = Math.random) {
   addLog(state, `提供${req}（${label}・${kcal}kcal／目安の${pct}%・出来${Math.round(finalQ)}・支払い${Math.round(share * 100)}%）+${yen(pay)}・評判 ${gain >= 0 ? '+' : ''}${gain}${complaint ? '・文句を言われた' : ''}`);
   if (rollReview(rng, { quality: finalQ, complaint })) {
     const stars = reviewStars({ quality: finalQ, complaint });
-    state.reviews.push({ day: dayOf(state.now), dish: o.dishes.join('、'), stars, text: reviewText(stars, complaint) });
+    const avgSalt = used.reduce((s, p) => s + (p.saltRatio ?? 1), 0) / used.length;
+    const maxChar = Math.max(...used.map(p => p.char ?? 0));
+    const avgCoreC = used.reduce((s, p) => s + (p.coreC ?? 75), 0) / used.length;
+    const text = reviewComment(rng, {
+      stars,
+      quality: finalQ,
+      request: o.request,
+      fit: avgFit,
+      kcal,
+      targetKcal: o.kcal,
+      price: o.price,
+      suggested: o.suggested,
+      saltRatio: avgSalt,
+      char: maxChar,
+      coreC: avgCoreC,
+      complaint,
+    });
+    state.reviews.push({ day: dayOf(state.now), dish: o.dishes.join('、'), stars, text });
     if (state.reviews.length > 30) state.reviews.shift();
     addLog(state, `客が口コミを書いた（★${stars}）`);
   }
   finish(state, o, events, verdict, { pay, share });
   return true;
-}
-
-function reviewText(stars, complaint) {
-  const base = ['二度と来ない', '少し残念', '普通においしい', 'また来たい', '素晴らしい味でした'][stars - 1];
-  return complaint ? `${base}。ただ、なぜか文句を言われた` : base;
 }
 
 function finish(state, o, events, result, extra = {}) {
@@ -663,7 +678,10 @@ function newDay(state, events, rng) {
   const fixed = f.rentPerDay + f.utilitiesPerDay + f.waterPerDay;
   state.money -= fixed;
   addLog(state, `固定費を支払い（家賃・光熱費・水道 計${yen(fixed)}）`);
-  state.weather = randomWeather(rng);
+  state.weather = state.nextWeather ?? randomWeather(rng);
+  const next = rollWeatherForecast(rng);
+  state.weatherForecast = next.forecast;
+  state.nextWeather = next.actual;
   state.demand = rollDemand(rng);
   for (const r of dailyFarmTick(state.plots, state.weather, rng)) addLog(state, r);
   // 受付していない注文は 1 日過ぎたら流れる

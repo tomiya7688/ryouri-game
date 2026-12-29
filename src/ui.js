@@ -21,7 +21,7 @@ export function renderHud(state, el) {
     .map(r => `<li>★${r.stars} ${esc(r.dish)}<br><small>${esc(r.text)}</small></li>`).join('');
   el.topLeft.innerHTML = `
     <div class="big">${fmtTime(state.now)}</div>
-    <div>${state.location === 'shop' ? '店（店主兼シェフ）' : '畑'} ／ 天気：${weatherLabel(state.weather)}</div>
+    <div>${state.location === 'shop' ? '店（店主兼シェフ）' : '畑'} ／ 天気：${weatherLabel(state.weather)}${state.weatherForecast ? `（明日予報：${weatherLabel(state.weatherForecast)}）` : ''}</div>
     <div${moneyColor}>所持金：${yen(state.money)}</div>
     <div>評判：<b>${Math.round(state.reputation)}</b> ／ ガソリン：${state.fuel.toFixed(1)}L</div>
     <div>空腹：${hunger} ／ やる気：${mood}</div>`;
