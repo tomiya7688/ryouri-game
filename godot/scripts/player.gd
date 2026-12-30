@@ -1,5 +1,5 @@
 extends CharacterBody3D
-## 一人称プレイヤー（WASD 移動・マウス視点・E で操作・T で 30 分待つ・Esc でカーソル解除）。
+## 一人称プレイヤー（WASD 移動・マウス視点・E で操作・G で掴む/置く・T で 30 分待つ・Esc で解除）。
 
 signal interact_requested(target_id: String, target_label: String)
 
@@ -12,6 +12,8 @@ signal interact_requested(target_id: String, target_label: String)
 var ui_open: bool = false
 var current_target_id: String = ""
 var current_target_label: String = ""
+var held_body: RigidBody3D = null
+var held_label: String = ""
 var _gravity: float = 9.8
 
 func _ready() -> void:
@@ -39,7 +41,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		camera.rotate_x(-event.relative.y * mouse_sensitivity)
 		camera.rotation.x = clamp(camera.rotation.x, deg_to_rad(-80.0), deg_to_rad(80.0))
 
-	if not ui_open and event.is_action_pressed("interact") and current_target_id != "":
+	if not ui_open and event.is_action_pressed("grab"):
+		_toggle_grab()
+	elif not ui_open and event.is_action_pressed("interact") and current_target_id != "":
 		interact_requested.emit(current_target_id, current_target_label)
 	elif not ui_open and event.is_action_pressed("wait_time"):
 		GameState.advance(30)
@@ -61,13 +65,42 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0.0
 
 	move_and_slide()
+	_update_held(delta)
 	_update_target()
+
+func _toggle_grab() -> void:
+	if held_body != null:
+		held_body.freeze = false
+		held_body.gravity_scale = 1.0
+		held_body.linear_velocity = (-camera.global_transform.basis.z) * 1.4
+		held_body = null
+		held_label = ""
+		return
+	if ray and ray.is_colliding():
+		var col := ray.get_collider()
+		if col is RigidBody3D and col.has_meta("grabbable"):
+			held_body = col
+			held_label = str(col.get_meta("grab_label", "物"))
+			held_body.freeze = true
+			held_body.gravity_scale = 0.0
+
+func _update_held(_delta: float) -> void:
+	if held_body == null:
+		return
+	var target_pos := camera.global_position + (-camera.global_transform.basis.z) * 1.45 + Vector3(0, -0.18, 0)
+	held_body.global_position = target_pos
+	held_body.rotation = Vector3(0, rotation.y, 0)
 
 func _update_target() -> void:
 	current_target_id = ""
 	current_target_label = ""
+	if held_body != null:
+		current_target_label = "[G] %s を置く" % held_label
+		return
 	if ray and ray.is_colliding():
 		var col := ray.get_collider()
 		if col is Node and col.has_meta("interact_id"):
 			current_target_id = str(col.get_meta("interact_id"))
 			current_target_label = str(col.get_meta("interact_label"))
+		elif col is RigidBody3D and col.has_meta("grabbable"):
+			current_target_label = "[G] %s を掴む" % str(col.get_meta("grab_label", "物"))

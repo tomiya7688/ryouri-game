@@ -5,19 +5,25 @@ extends Node3D
 var _sun: DirectionalLight3D
 var _lamp_lights: Array[OmniLight3D] = []
 var _walkers: Array[Dictionary] = []
+var _plot_visuals: Array[Dictionary] = []
 
 func _ready() -> void:
 	_setup_lighting()
 	_build_ground_and_road()
 	_build_shop()
+	_build_kitchen_props()
 	_build_districts()
 	_build_farm_area()
 	_build_walkers()
 	_try_load_optional_glb("res://models/street_buildings.glb", Vector3(0, 0, 0))
 	_try_load_optional_glb("res://models/kitchen.glb", Vector3(0, 0, 0))
 	_try_load_optional_glb("res://models/cars.glb", Vector3(0, 0, 0))
-	GameState.state_changed.connect(_update_time_lighting)
+	GameState.state_changed.connect(_on_state_changed)
+	_on_state_changed()
+
+func _on_state_changed() -> void:
 	_update_time_lighting()
+	_update_farm_visuals()
 
 func _process(delta: float) -> void:
 	_update_walkers(delta)
@@ -164,6 +170,40 @@ func _build_shop() -> void:
 	_add_box(s, "Car", Vector3(2.0, 1.4, 4.2), Vector3(-9.0, 0.7, 1.0), Color(0.86, 0.88, 0.90), "car", "車（店⇔畑 移動）", 0.35)
 	_add_label(s, "車：畑へ [E]", Vector3(-9.0, 1.9, 1.0))
 
+func _add_grab_prop(parent: Node3D, node_name: String, label: String, size: Vector3, pos: Vector3, color: Color, roughness: float = 0.45) -> RigidBody3D:
+	var rb := RigidBody3D.new()
+	rb.name = node_name
+	rb.position = pos
+	rb.mass = 0.6
+	rb.set_meta("grabbable", true)
+	rb.set_meta("grab_label", label)
+
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mi.mesh = box
+	mi.material_override = _make_mat(color, roughness)
+	rb.add_child(mi)
+
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	col.shape = shape
+	rb.add_child(col)
+
+	parent.add_child(rb)
+	return rb
+
+func _build_kitchen_props() -> void:
+	var props := Node3D.new()
+	props.name = "KitchenProps"
+	add_child(props)
+	_add_grab_prop(props, "Pot", "鍋", Vector3(0.32, 0.22, 0.32), Vector3(-1.4, 1.15, -7.8), Color(0.55, 0.58, 0.62), 0.25)
+	_add_grab_prop(props, "Pan", "フライパン", Vector3(0.34, 0.08, 0.34), Vector3(-0.7, 1.10, -7.8), Color(0.18, 0.20, 0.22), 0.30)
+	_add_grab_prop(props, "Plate", "白い皿", Vector3(0.28, 0.05, 0.28), Vector3(0.0, 1.08, -7.8), Color(0.95, 0.94, 0.92), 0.20)
+	_add_grab_prop(props, "TomatoProp", "トマト", Vector3(0.14, 0.12, 0.14), Vector3(0.6, 1.10, -7.8), Color(0.84, 0.20, 0.16), 0.35)
+	_add_grab_prop(props, "OnionProp", "玉ねぎ", Vector3(0.13, 0.12, 0.13), Vector3(1.0, 1.10, -7.8), Color(0.82, 0.62, 0.36), 0.65)
+
 func _build_districts() -> void:
 	var d := Node3D.new()
 	d.name = "Districts"
@@ -183,17 +223,89 @@ func _build_districts() -> void:
 	_add_box(d, "SuperBand", Vector3(16.2, 0.9, 0.25), Vector3(-20.0, 4.2, 9.9), Color(0.18, 0.36, 0.68))
 	_add_label(d, "スーパー [E]", Vector3(-20.0, 2.6, 9.7), 180.0)
 
+	# 競合レストラン（東側）
+	_add_box(d, "RivalRestaurant", Vector3(9.5, 4.2, 8.0), Vector3(11.5, 2.1, -8.5), Color(0.76, 0.34, 0.24), "rival", "競合レストラン（評判確認）")
+	_add_box(d, "RivalAwning", Vector3(9.7, 0.55, 1.2), Vector3(11.5, 3.0, -4.2), Color(0.18, 0.14, 0.12))
+	_add_label(d, "競合店 [E]", Vector3(11.5, 2.4, -4.1))
+
+	# 農産物直売所（畑の入口）
+	_add_box(d, "FarmStand", Vector3(4.2, 2.8, 2.8), Vector3(23.2, 1.4, -14.2), Color(0.66, 0.48, 0.30), "farm_stand", "農産物直売所（出荷）")
+	_add_label(d, "農産物直売所 [E]", Vector3(23.2, 3.3, -12.6))
+
+	# 海辺の魚市場（北奥）
+	_add_box(d, "SeaWater", Vector3(110.0, 0.2, 24.0), Vector3(0.0, -0.35, -34.0), Color(0.12, 0.42, 0.68), "", "", 0.15)
+	_add_box(d, "FishPier", Vector3(14.0, 0.35, 8.0), Vector3(0.0, 0.05, -24.5), Color(0.50, 0.44, 0.36))
+	_add_box(d, "FishMarketRoof", Vector3(12.0, 0.4, 6.5), Vector3(0.0, 3.6, -24.0), Color(0.28, 0.42, 0.56))
+	_add_box(d, "FishStall", Vector3(6.5, 1.1, 1.6), Vector3(0.0, 0.55, -23.5), Color(0.78, 0.86, 0.90), "fish_market", "海辺の魚市場（仕入れ）", 0.35)
+	_add_label(d, "魚市場 [E]", Vector3(0.0, 2.1, -22.2))
+
 func _build_farm_area() -> void:
 	var f := Node3D.new()
 	f.name = "FarmArea"
 	f.position = Vector3(20, 0, -10)
 	add_child(f)
+	_plot_visuals.clear()
 	for i in range(FarmSim.PLOT_COUNT):
 		var col := i % 4
 		var row := int(i / 4)
 		var p := Vector3(col * 2.2, 0.12, row * 2.2)
-		_add_box(f, "Plot_%d" % i, Vector3(1.8, 0.24, 1.8), p, Color(0.36, 0.24, 0.15), "farm", "畑（12区画管理）")
+		var soil_body := _add_box(f, "Plot_%d" % i, Vector3(1.8, 0.24, 1.8), p, Color(0.36, 0.24, 0.15), "farm", "畑（12区画管理）")
+		var soil_mesh := soil_body.get_child(0) as MeshInstance3D
+
+		var crop_mi := MeshInstance3D.new()
+		var c_box := BoxMesh.new()
+		c_box.size = Vector3(0.85, 0.9, 0.85)
+		crop_mi.mesh = c_box
+		crop_mi.material_override = _make_mat(Color(0.24, 0.62, 0.26), 0.7)
+		crop_mi.position = Vector3(0, 0.55, 0)
+		crop_mi.visible = false
+		soil_body.add_child(crop_mi)
+
+		var weed_mi := MeshInstance3D.new()
+		var w_box := BoxMesh.new()
+		w_box.size = Vector3(1.4, 0.22, 0.25)
+		weed_mi.mesh = w_box
+		weed_mi.material_override = _make_mat(Color(0.42, 0.52, 0.20), 0.85)
+		weed_mi.position = Vector3(0, 0.2, 0.65)
+		weed_mi.visible = false
+		soil_body.add_child(weed_mi)
+
+		var pest_mi := MeshInstance3D.new()
+		var p_box := BoxMesh.new()
+		p_box.size = Vector3(0.28, 0.28, 0.28)
+		pest_mi.mesh = p_box
+		pest_mi.material_override = _make_mat(Color(0.90, 0.20, 0.18), 0.4)
+		pest_mi.position = Vector3(0.55, 0.45, -0.55)
+		pest_mi.visible = false
+		soil_body.add_child(pest_mi)
+
+		_plot_visuals.append({"soil": soil_mesh, "crop": crop_mi, "weed": weed_mi, "pest": pest_mi})
 	_add_label(f, "畑 [E]", Vector3(3.3, 1.4, -1.2))
+
+func _update_farm_visuals() -> void:
+	for i in range(mini(_plot_visuals.size(), GameState.plots.size())):
+		var vis: Dictionary = _plot_visuals[i]
+		var plot: Dictionary = GameState.plots[i]
+		var soil := vis["soil"] as MeshInstance3D
+		if soil and soil.material_override is StandardMaterial3D:
+			var m_frac := clampf(float(plot.get("moisture", 50.0)) / 100.0, 0.0, 1.0)
+			(soil.material_override as StandardMaterial3D).albedo_color = Color(0.52, 0.36, 0.22).lerp(Color(0.20, 0.13, 0.08), m_frac)
+		var crop_mi := vis["crop"] as MeshInstance3D
+		var crop_name := str(plot.get("crop", ""))
+		if crop_mi:
+			if crop_name == "":
+				crop_mi.visible = false
+			else:
+				var g := clampf(float(plot.get("growth", 0.0)), 0.12, 1.0)
+				crop_mi.visible = true
+				crop_mi.scale = Vector3(0.45 + g * 0.65, 0.2 + g * 0.9, 0.45 + g * 0.65)
+				crop_mi.position.y = 0.12 + 0.45 * crop_mi.scale.y
+		var weed_mi := vis["weed"] as MeshInstance3D
+		if weed_mi:
+			weed_mi.visible = float(plot.get("weed", 0.0)) > 20.0
+		var pest_mi := vis["pest"] as MeshInstance3D
+		if pest_mi:
+			pest_mi.visible = bool(plot.get("pest", false))
 
 func _build_walkers() -> void:
 	var w_root := Node3D.new()

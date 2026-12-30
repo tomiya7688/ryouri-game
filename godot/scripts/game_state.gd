@@ -388,6 +388,32 @@ func buy_and_eat(item_name: String, cost: int, hunger_gain: float, mood_gain: fl
 	state_changed.emit()
 	return true
 
+# ----- 農産物直売所・魚市場 -----
+
+func sell_to_farm_stand(ing_name: String, grams: int = 100) -> bool:
+	if grams <= 0 or int(stock.get(ing_name, 0)) < grams:
+		return false
+	var item: Dictionary = GameData.shop_by_name.get(ing_name, {})
+	var unit_100 := int(round(float(item.get("price", 150)) * 1.1))
+	var earn := int(round(float(unit_100) * grams / 100.0))
+	stock[ing_name] = int(stock[ing_name]) - grams
+	money += earn
+	add_log("農産物直売所に%s %dg を出荷（+%s）" % [ing_name, grams, GameData.format_yen(earn)])
+	state_changed.emit()
+	return true
+
+func buy_fish_market(ing_name: String, grams: int = 300) -> bool:
+	var item: Dictionary = GameData.shop_by_name.get(ing_name, {})
+	if item.is_empty() or grams <= 0:
+		return false
+	var cost := int(round(float(item.get("price", 300)) * 0.8 * grams / 100.0))
+	money -= cost
+	stock[ing_name] = int(stock.get(ing_name, 0)) + grams
+	add_log("魚市場で%s %dg を仕入れ（%s・即入手）" % [ing_name, grams, GameData.format_yen(cost)])
+	advance(10)
+	state_changed.emit()
+	return true
+
 # ----- 裏手の直売 -----
 
 func list_plate_for_sale(plate_id: int, price: int) -> bool:

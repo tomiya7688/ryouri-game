@@ -33,6 +33,9 @@ func _process(_delta: float) -> void:
 	if _player.current_target_id != "" and not panel.visible:
 		prompt_label.text = "[E] %s" % _player.current_target_label
 		prompt_label.visible = true
+	elif _player.current_target_label != "" and not panel.visible:
+		prompt_label.text = _player.current_target_label
+		prompt_label.visible = true
 	else:
 		prompt_label.visible = false
 
@@ -82,6 +85,9 @@ func _rebuild_panel() -> void:
 			["サンドイッチ", 320, 34.0, 10.0],
 			["寿司パック", 980, 60.0, 24.0],
 		])
+		"farm_stand": _build_farm_stand_panel()
+		"fish_market": _build_fish_market_panel()
+		"rival": _build_rival_panel()
 		"phone": _build_phone_panel()
 
 func _add_text(txt: String) -> void:
@@ -294,6 +300,44 @@ func _build_food_shop_panel(shop_name: String, items: Array) -> void:
 			GameState.buy_and_eat(nm, cost, hg, mg)
 			_rebuild_panel()
 		)
+
+func _build_farm_stand_panel() -> void:
+	_add_text("農産物直売所：在庫食材をその場で買い取ってもらえます（通販基準の 1.1 倍）。")
+	var any := false
+	for k in GameState.stock.keys():
+		if str(k).begins_with("種:") or int(GameState.stock[k]) < 100:
+			continue
+		any = true
+		var nm := str(k)
+		var item: Dictionary = GameData.shop_by_name.get(nm, {})
+		var earn := int(round(float(item.get("price", 150)) * 1.1))
+		_add_button("%s 100g を出荷（+%s / 在庫 %dg）" % [nm, GameData.format_yen(earn), int(GameState.stock[nm])], func():
+			GameState.sell_to_farm_stand(nm, 100)
+			_rebuild_panel()
+		)
+	if not any:
+		_add_text("出荷できる食材（100g 以上）がありません。")
+
+func _build_fish_market_panel() -> void:
+	_add_text("海辺の魚市場：魚介類を通販の 8 割で即仕入れできます（10 分経過）。")
+	for nm in ["白身魚", "鮭", "エビ", "イカ", "イワシ", "アンチョビ"]:
+		var item: Dictionary = GameData.shop_by_name.get(nm, {})
+		if item.is_empty():
+			continue
+		var cost := int(round(float(item.get("price", 300)) * 0.8 * 3.0))
+		_add_button("%s 300g（%s・即入手）" % [nm, GameData.format_yen(cost)], func():
+			GameState.buy_fish_market(nm, 300)
+			_rebuild_panel()
+		)
+
+func _build_rival_panel() -> void:
+	var my_rep := int(round(GameState.reputation))
+	var rival_rep := 58
+	_add_text("競合レストラン（東側）\n相手の評判（推定）: %d\n自店「一膳食堂」の評判: %d\n差: %+d" % [rival_rep, my_rep, my_rep - rival_rep])
+	if my_rep >= rival_rep:
+		_add_text("評判でリードしています！口コミの星を維持しましょう。")
+	else:
+		_add_text("もう少しで追いつきます。注文の要望に応えて評判を上げましょう。")
 
 func _build_phone_panel() -> void:
 	if not GameState.ringing.is_empty():
