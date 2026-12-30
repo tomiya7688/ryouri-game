@@ -1,5 +1,5 @@
 extends Node
-## ゲーム全体の状態とルール（時間・注文・調理・提供・通販・直売・畑・固定費）を管理する Autoload。
+## ゲーム全体の状態とルール（時間・注文・電話・調理・提供・通販・直売・畑・給油・食事・固定費）を管理する Autoload。
 
 signal state_changed
 
@@ -18,14 +18,15 @@ var fuel: float = 30.0
 var hunger: float = 100.0
 var mood: float = 100.0
 
-var stock: Dictionary = {}
-var plates: Array = []
-var deliveries: Array = []
-var incoming: Array = []
-var accepted: Array = []
-var ringing: Dictionary = {}
-var reviews: Array = []
-var plots: Array = []
+var stock: Dictionary = {}       # 食材名 -> g / 種 '種:作物名' -> 袋
+var plates: Array = []           # 料理 { id, dish, grams, kcal, quality, salt_ratio, char, core_c, reasons }
+var deliveries: Array = []       # 配送中 { items: { key: qty }, at }
+var incoming: Array = []         # 未受付の注文
+var accepted: Array = []         # 受付済み注文
+var ringing: Dictionary = {}     # 電話着信中 { at }
+var listings: Array = []         # 裏手の直売 { id, kind:'g'|'plate', name, qty, base, price, plate? }
+var reviews: Array = []          # 口コミ { day, dish, stars, text }
+var plots: Array = []            # 畑 12 区画
 var logs: Array[String] = []
 
 var _next_id := 1
@@ -47,22 +48,25 @@ func _reset_state() -> void:
 	money = int(cfg.get("startMoney", 3000000))
 	reputation = float(cfg.get("shop", {}).get("startReputation", 50))
 	fuel = float(cfg.get("car", {}).get("startLiters", 30))
+	hunger = 100.0
+	mood = 100.0
+	location = "shop"
 	weather = FarmSim.random_weather(rng)
 	var next_w := FarmSim.roll_weather_forecast(rng)
 	weather_forecast = next_w["forecast"]
 	next_weather = next_w["actual"]
 	demand = _roll_demand()
 	plots = FarmSim.create_plots()
-	stock = {"米": 1000, "牛肉": 500, "玉ねぎ": 400, "塩": 200, "トマト": 450, "卵": 300}
+	stock = {"米": 1000, "牛肉": 500, "玉ねぎ": 400, "塩": 200, "トマト": 450, "卵": 300, "種:トマト": 2}
 	plates.clear()
 	deliveries.clear()
 	incoming.clear()
 	accepted.clear()
 	ringing.clear()
+	listings.clear()
 	reviews.clear()
 	logs.clear()
 	add_log("一膳食堂を開店した（初期資金 %s）" % GameData.format_yen(money))
-	# 初日からすぐ確認できるようテスト注文を1件入れる
 	_spawn_order("walkin")
 	state_changed.emit()
 
@@ -87,7 +91,7 @@ func fmt_time(t: int = -1) -> String:
 
 func add_log(msg: String) -> void:
 	logs.append(msg)
-	if logs.size() > 30:
+	if logs.size() > 40:
 		logs.pop_front()
 
 func _roll_demand() -> float:
@@ -137,16 +141,18 @@ func _spawn_order(channel: String) -> void:
 	add_log("新しい注文（%s）：%s" % ["来店" if channel == "walkin" else "電話", "、".join(names)])
 
 func accept_order(order_id: int, price: int) -> bool:
+	var shop: Dictionary = GameData.config.get("shop", {})
+	var clamped_price := int(clamp(price, int(shop.get("priceMin", 30000)), int(shop.get("priceMax", 100000))))
 	for i in range(incoming.size()):
 		var o: Dictionary = incoming[i]
 		if int(o["id"]) == order_id:
 			incoming.remove_at(i)
-			var next_day_base := (day_of(now)) * DAY
-			o["price"] = price
+			var next_day_base := day_of(now) * DAY
+			o["price"] = clamped_price
 			o["arrive_at"] = next_day_base + int(GameData.config.get("dinnerMinute", 17 * 60)) + rng.randi_range(0, 240)
 			o["deadline"] = next_day_base + int(GameData.config.get("serviceEndMinute", 21 * 60))
 			accepted.append(o)
-			add_log("注文を受付：%s（%s）" % ["、".join(o["dishes"]), GameData.format_yen(price)])
+			add_log("注文を受付：%s（%s）" % ["、".join(o["dishes"]), GameData.format_yen(clamped_price)])
 			state_changed.emit()
 			return true
 	return false
@@ -161,17 +167,36 @@ func decline_order(order_id: int) -> void:
 			state_changed.emit()
 			return
 
-func cook_dish(dish_name: String, heat: float = CookingSim.DEFAULT_HEAT, minutes: float = -1.0) -> Dictionary:
+func answer_phone() -> bool:
+	if ringing.is_empty():
+		return false
+	ringing.clear()
+	_spawn_order("phone")
+	add_log("電話に出て注文を聞いた")
+	state_changed.emit()
+	return true
+
+func can_cook(dish_name: String) -> Dictionary:
 	var d := GameData.dish_info(dish_name)
 	if d.is_empty():
-		return {"ok": false, "msg": "料理が見つからない"}
+		return {"ok": false, "missing": ["料理なし"]}
+	var missing: Array[String] = []
 	var ings: Dictionary = d.get("ingredients", {})
 	for ing_name in ings.keys():
 		if ing_name == "水":
 			continue
-		if int(stock.get(ing_name, 0)) < int(ings[ing_name]):
-			return {"ok": false, "msg": "%sが足りない" % ing_name}
+		var need := int(ings[ing_name])
+		var have := int(stock.get(ing_name, 0))
+		if have < need:
+			missing.append("%s(不足%dg)" % [ing_name, need - have])
+	return {"ok": missing.is_empty(), "missing": missing}
 
+func cook_dish(dish_name: String, heat: float = CookingSim.DEFAULT_HEAT, minutes: float = -1.0) -> Dictionary:
+	var check := can_cook(dish_name)
+	if not check.get("ok", false):
+		return {"ok": false, "msg": "、".join(check.get("missing", []))}
+	var d := GameData.dish_info(dish_name)
+	var ings: Dictionary = d.get("ingredients", {})
 	var total_g := 0.0
 	var salt_g := 0.0
 	for ing_name in ings.keys():
@@ -201,7 +226,10 @@ func cook_dish(dish_name: String, heat: float = CookingSim.DEFAULT_HEAT, minutes
 	}
 	_next_id += 1
 	plates.append(plate)
-	add_log("%sを調理（出来%d・ガス代%s）" % [dish_name, plate["quality"], GameData.format_yen(gas)])
+	var rtxt := ""
+	if not (cs["reasons"] as Array).is_empty():
+		rtxt = "（" + "・".join(cs["reasons"]) + "）"
+	add_log("%sを調理（出来%d%s・ガス代%s）" % [dish_name, plate["quality"], rtxt, GameData.format_yen(gas)])
 	advance(int(round(cook_min)))
 	state_changed.emit()
 	return {"ok": true, "plate": plate}
@@ -218,6 +246,83 @@ func buy_online(ing_name: String, grams: int = 500) -> bool:
 	state_changed.emit()
 	return true
 
+func buy_seed(crop_name: String, bags: int = 1) -> bool:
+	var spec: Dictionary = GameData.crops.get(crop_name, {})
+	if spec.is_empty() or bags <= 0:
+		return false
+	var price := int(spec.get("seedPrice", 200)) * bags
+	var hours := int(spec.get("seedHours", 2))
+	var key := "種:" + crop_name
+	money -= price
+	deliveries.append({"items": {key: bags}, "at": now + hours * 60})
+	add_log("%sの種を%d袋注文（%s・%d時間後）" % [crop_name, bags, GameData.format_yen(price), hours])
+	state_changed.emit()
+	return true
+
+# ----- 畑 -----
+
+func plant_crop(plot_id: int, crop_name: String) -> bool:
+	if plot_id < 0 or plot_id >= plots.size():
+		return false
+	var p: Dictionary = plots[plot_id]
+	if str(p["crop"]) != "":
+		return false
+	var seed_key := "種:" + crop_name
+	if int(stock.get(seed_key, 0)) <= 0:
+		add_log("%sの種がない（PC通販で買えます）" % crop_name)
+		state_changed.emit()
+		return false
+	stock[seed_key] = int(stock[seed_key]) - 1
+	p["crop"] = crop_name
+	p["growth"] = 0.0
+	p["health"] = 100.0
+	add_log("区画%dに%sを植えた" % [plot_id + 1, crop_name])
+	state_changed.emit()
+	return true
+
+func water_plot(plot_id: int, amount_key: String = "normal") -> bool:
+	if plot_id < 0 or plot_id >= plots.size():
+		return false
+	var r := FarmSim.apply_water(plots[plot_id], amount_key)
+	var cost := int(r.get("cost", 20))
+	money -= cost
+	var lbl := str(FarmSim.AMOUNTS.get(amount_key, FarmSim.AMOUNTS["normal"])["label"])
+	add_log("区画%dに水やり（%s・%s）" % [plot_id + 1, lbl, GameData.format_yen(cost)])
+	state_changed.emit()
+	return true
+
+func fertilize_plot(plot_id: int, amount_key: String = "normal") -> bool:
+	if plot_id < 0 or plot_id >= plots.size():
+		return false
+	FarmSim.apply_fertilizer(plots[plot_id], amount_key)
+	var lbl := str(FarmSim.AMOUNTS.get(amount_key, FarmSim.AMOUNTS["normal"])["label"])
+	add_log("区画%dに追肥（%s）" % [plot_id + 1, lbl])
+	state_changed.emit()
+	return true
+
+func weed_plot(plot_id: int) -> bool:
+	if plot_id < 0 or plot_id >= plots.size():
+		return false
+	FarmSim.apply_weed(plots[plot_id])
+	add_log("区画%dを除草・駆除した" % (plot_id + 1))
+	state_changed.emit()
+	return true
+
+func harvest_plot(plot_id: int) -> bool:
+	if plot_id < 0 or plot_id >= plots.size():
+		return false
+	var r := FarmSim.harvest(plots[plot_id], GameData.crops)
+	if not r.get("ok", false):
+		return false
+	var c := str(r["crop"])
+	var g := int(r["grams"])
+	stock[c] = int(stock.get(c, 0)) + g
+	add_log("区画%dの%sを %dg 収穫した" % [plot_id + 1, c, g])
+	state_changed.emit()
+	return true
+
+# ----- 車・給油 -----
+
 func drive_toggle() -> bool:
 	var car: Dictionary = GameData.config.get("car", {})
 	var need := float(car.get("fuelPerDrive", 6))
@@ -232,6 +337,138 @@ func drive_toggle() -> bool:
 	state_changed.emit()
 	return true
 
+func refuel_step() -> bool:
+	var car: Dictionary = GameData.config.get("car", {})
+	var cap := float(car.get("tankLiters", 40))
+	if fuel >= cap - 0.01:
+		add_log("タンクは満タン")
+		state_changed.emit()
+		return false
+	var step_l := minf(float(car.get("refuelLitersPerStep", 10)), cap - fuel)
+	var cost := int(round(step_l * float(car.get("gasPricePerLiter", 170))))
+	fuel += step_l
+	money -= cost
+	add_log("給油 %.1fL（%s・残り %.1fL）" % [step_l, GameData.format_yen(cost), fuel])
+	advance(int(car.get("refuelMinutesPerStep", 5)))
+	state_changed.emit()
+	return true
+
+func call_road_service() -> bool:
+	var car: Dictionary = GameData.config.get("car", {})
+	var fee := int(car.get("roadServiceFee", 8000))
+	var add_l := float(car.get("roadServiceLiters", 10))
+	var cap := float(car.get("tankLiters", 40))
+	money -= fee
+	fuel = minf(cap, fuel + add_l)
+	add_log("ロードサービスを呼んだ（%s・+%.0fL）" % [GameData.format_yen(fee), add_l])
+	advance(int(car.get("roadServiceMinutes", 120)))
+	state_changed.emit()
+	return true
+
+# ----- 食べる・買い物（コンビニ／スーパー） -----
+
+func eat_plate(plate_id: int) -> bool:
+	for i in range(plates.size()):
+		if int(plates[i]["id"]) == plate_id:
+			var p: Dictionary = plates[i]
+			plates.remove_at(i)
+			hunger = clamp(hunger + 48.0, 0.0, 100.0)
+			mood = clamp(mood + 22.0, 0.0, 100.0)
+			add_log("%sを食べた（空腹 %d / やる気 %d）" % [p["dish"], int(hunger), int(mood)])
+			state_changed.emit()
+			return true
+	return false
+
+func buy_and_eat(item_name: String, cost: int, hunger_gain: float, mood_gain: float) -> bool:
+	money -= cost
+	hunger = clamp(hunger + hunger_gain, 0.0, 100.0)
+	mood = clamp(mood + mood_gain, 0.0, 100.0)
+	add_log("%sを買って食べた（%s・空腹 %d / やる気 %d）" % [item_name, GameData.format_yen(cost), int(hunger), int(mood)])
+	advance(10)
+	state_changed.emit()
+	return true
+
+# ----- 裏手の直売 -----
+
+func list_plate_for_sale(plate_id: int, price: int) -> bool:
+	for i in range(plates.size()):
+		if int(plates[i]["id"]) == plate_id:
+			var p: Dictionary = plates[i]
+			plates.remove_at(i)
+			listings.append({
+				"id": _next_id,
+				"kind": "plate",
+				"name": p["dish"],
+				"qty": 1,
+				"base": 3500,
+				"price": max(100, price),
+				"plate": p,
+			})
+			_next_id += 1
+			add_log("直売台に%sを出品（%s）" % [p["dish"], GameData.format_yen(price)])
+			state_changed.emit()
+			return true
+	return false
+
+func list_ingredient_for_sale(ing_name: String, grams: int = 100, price_per_100: int = -1) -> bool:
+	if grams <= 0 or int(stock.get(ing_name, 0)) < grams:
+		return false
+	var mult := float(GameData.config.get("stall", {}).get("baseMultiplier", 1.3))
+	var shop_item: Dictionary = GameData.shop_by_name.get(ing_name, {})
+	var base := int(round(float(shop_item.get("price", 150)) * mult))
+	var unit_price := base if price_per_100 < 0 else max(10, price_per_100)
+	stock[ing_name] = int(stock[ing_name]) - grams
+	listings.append({
+		"id": _next_id,
+		"kind": "g",
+		"name": ing_name,
+		"qty": grams,
+		"base": base,
+		"price": unit_price,
+	})
+	_next_id += 1
+	add_log("直売台に%s %dg を出品（100g=%s）" % [ing_name, grams, GameData.format_yen(unit_price)])
+	state_changed.emit()
+	return true
+
+func remove_listing(listing_id: int) -> bool:
+	for i in range(listings.size()):
+		var l: Dictionary = listings[i]
+		if int(l["id"]) == listing_id:
+			listings.remove_at(i)
+			if l["kind"] == "plate":
+				plates.append(l["plate"])
+			else:
+				stock[l["name"]] = int(stock.get(l["name"], 0)) + int(l["qty"])
+			add_log("直売の%sを取り下げた" % l["name"])
+			state_changed.emit()
+			return true
+	return false
+
+func _hourly_stall_sales() -> void:
+	if listings.is_empty():
+		return
+	for i in range(listings.size() - 1, -1, -1):
+		var l: Dictionary = listings[i]
+		var ratio := float(l["price"]) / max(1.0, float(l["base"]))
+		var chance := clamp(0.45 / max(0.3, ratio * ratio), 0.04, 0.85)
+		if rng.randf() < chance:
+			if l["kind"] == "plate":
+				money += int(l["price"])
+				add_log("直売で%sが売れた（+%s）" % [l["name"], GameData.format_yen(l["price"])])
+				listings.remove_at(i)
+			else:
+				var sell_g := mini(100, int(l["qty"]))
+				var earn := int(round(float(l["price"]) * sell_g / 100.0))
+				money += earn
+				l["qty"] = int(l["qty"]) - sell_g
+				add_log("直売で%s %dg が売れた（+%s）" % [l["name"], sell_g, GameData.format_yen(earn)])
+				if int(l["qty"]) <= 0:
+					listings.remove_at(i)
+			break
+
+# ----- 時間進行 -----
+
 func advance(minutes: int) -> void:
 	var remaining := minutes
 	while remaining > 0:
@@ -245,7 +482,6 @@ func advance(minutes: int) -> void:
 	state_changed.emit()
 
 func _tick_minute() -> void:
-	# 空腹・やる気
 	hunger = max(0.0, hunger - 0.04)
 	if hunger < 25.0:
 		mood = max(0.0, mood - 0.05)
@@ -259,15 +495,33 @@ func _tick_minute() -> void:
 			deliveries.remove_at(i)
 			add_log("通販の荷物が届いた")
 
-	# 注文の発生
 	var m := minute_of(now)
 	var orders_cfg: Dictionary = GameData.config.get("orders", {})
 	var arr_f := CustomerSim.arrival_factor(reviews)
+
+	# 来店注文
 	if m >= int(GameData.config.get("walkInStart", 540)) and m < int(GameData.config.get("walkInEnd", 1020)):
 		if incoming.size() < int(orders_cfg.get("maxIncoming", 8)):
 			var p := float(orders_cfg.get("walkInPerHour", 0.25)) / 60.0 * arr_f * demand
 			if rng.randf() < p:
 				_spawn_order("walkin")
+
+	# 電話着信とタイムアウト
+	if not ringing.is_empty():
+		var wait_lim := int(orders_cfg.get("phoneWaitMinutes", 60))
+		if now - int(ringing["at"]) >= wait_lim:
+			ringing.clear()
+			add_log("電話に出られず注文を逃した")
+	elif m >= int(GameData.config.get("phoneStart", 540)) and m < int(GameData.config.get("phoneEnd", 1320)):
+		if incoming.size() < int(orders_cfg.get("maxIncoming", 8)):
+			var p_phone := float(orders_cfg.get("phonePerHour", 0.15)) / 60.0 * arr_f * demand
+			if rng.randf() < p_phone:
+				ringing = {"at": now}
+				add_log("電話が鳴っている（[E] 電話で応答）")
+
+	# 毎時の直売判定
+	if m % 60 == 0:
+		_hourly_stall_sales()
 
 	# 来店・提供・締切
 	for i in range(accepted.size() - 1, -1, -1):
@@ -281,6 +535,17 @@ func _tick_minute() -> void:
 				add_log("締切に間に合わず失注（評判 %d）" % pen)
 				accepted.remove_at(i)
 
+func _judge_meal(actual_kcal: float, target_kcal: float) -> Dictionary:
+	var meal: Dictionary = GameData.config.get("meal", {})
+	var ratio := actual_kcal / max(1.0, target_kcal)
+	if ratio >= float(meal.get("goodLow", 0.9)) and ratio <= float(meal.get("goodHigh", 1.1)):
+		return {"verdict": "good", "ratio": ratio}
+	if ratio >= float(meal.get("okLow", 0.75)) and ratio <= float(meal.get("okHigh", 1.25)):
+		return {"verdict": "ok", "ratio": ratio}
+	if ratio < float(meal.get("refuseLow", 0.5)) or ratio > float(meal.get("refuseHigh", 1.5)):
+		return {"verdict": "refused", "ratio": ratio}
+	return {"verdict": "overEaten" if ratio > 1.25 else "underFed", "ratio": ratio}
+
 func _try_serve(o: Dictionary) -> bool:
 	var used: Array = []
 	for dn in o["dishes"]:
@@ -293,31 +558,68 @@ func _try_serve(o: Dictionary) -> bool:
 			return false
 		used.append(found)
 
+	var kcal := 0.0
+	var avg_q := 0.0
+	var avg_fit := 0.0
+	var avg_salt := 0.0
+	var max_char := 0.0
+	var avg_core := 0.0
+	for p in used:
+		kcal += float(p["kcal"])
+		avg_q += float(p["quality"])
+		avg_fit += float(CustomerSim.taste_fit(p, o["request"]))
+		avg_salt += float(p.get("salt_ratio", 1.0))
+		max_char = maxf(max_char, float(p.get("char", 0.0)))
+		avg_core += float(p.get("core_c", 75))
+	var cnt := float(max(1, used.size()))
+	avg_q /= cnt
+	avg_fit /= cnt
+	avg_salt /= cnt
+	avg_core /= cnt
+	var final_q := (avg_q + avg_fit) * 0.5
+
+	var judged := _judge_meal(kcal, float(o["kcal"]))
+	var verdict := str(judged["verdict"])
+	var rep_cfg: Dictionary = GameData.config.get("reputation", {})
+
+	if verdict == "refused":
+		var pen := int(rep_cfg.get("refused", -10))
+		reputation = clamp(reputation + pen, 0.0, 100.0)
+		add_log("受け取り拒否（評判 %d）" % pen)
+		return true
+
 	for p in used:
 		plates.erase(p)
 
-	var avg_q := 0.0
-	var avg_fit := 0.0
-	for p in used:
-		avg_q += float(p["quality"])
-		avg_fit += float(CustomerSim.taste_fit(p, o["request"]))
-	avg_q /= max(1, used.size())
-	avg_fit /= max(1, used.size())
-	var final_q := (avg_q + avg_fit) * 0.5
 	var complaint := CustomerSim.roll_complaint(rng, final_q, o["request"])
-	var rep_cfg: Dictionary = GameData.config.get("reputation", {})
-	var gain := int(rep_cfg.get("good", 3))
-	if final_q >= 80.0: gain += int(rep_cfg.get("qualityBonus", 1))
-	if complaint: gain -= 1
+	var gain := int(rep_cfg.get(verdict, 1))
+	if verdict == "good" and final_q >= float(rep_cfg.get("qualityBonusMin", 80)):
+		gain += int(rep_cfg.get("qualityBonus", 1))
+	if final_q < 40.0:
+		gain -= 4
+	if complaint:
+		gain -= 1
 
-	var pay := int(o["price"])
+	var share := 1.0
+	if verdict == "underFed":
+		share = float(GameData.config.get("meal", {}).get("underPayFactor", 0.7))
+	elif final_q < 40.0:
+		share = 0.65
+	var pay := int(round(float(o["price"]) * share))
+
 	money += pay
 	reputation = clamp(reputation + gain, 0.0, 100.0)
-	add_log("提供完了（出来%d）+%s・評判 %+d" % [int(round(final_q)), GameData.format_yen(pay), gain])
+	add_log("提供完了（出来%d）+%s・評判 %+d%s" % [int(round(final_q)), GameData.format_yen(pay), gain, "・文句あり" if complaint else ""])
 
 	if CustomerSim.roll_review(rng, final_q, complaint):
 		var stars := CustomerSim.review_stars(final_q, complaint)
-		var text := CustomerSim.review_comment(rng, stars, {"quality": final_q, "complaint": complaint})
+		var text := CustomerSim.review_comment(rng, stars, {
+			"quality": final_q,
+			"char": max_char,
+			"core_c": int(round(avg_core)),
+			"salt_ratio": avg_salt,
+			"complaint": complaint,
+		})
 		reviews.append({"day": day_of(now), "dish": "、".join(o["dishes"]), "stars": stars, "text": text})
 		if reviews.size() > 30:
 			reviews.pop_front()
@@ -333,6 +635,7 @@ func _new_day() -> void:
 	weather_forecast = nw["forecast"]
 	next_weather = nw["actual"]
 	demand = _roll_demand()
+	incoming = incoming.filter(func(o): return int(o["created_at"]) >= now - DAY)
 	add_log("翌朝になった（固定費 %s・天気：%s）" % [GameData.format_yen(fixed), GameData.weather_label(weather)])
 	for msg in FarmSim.daily_tick(plots, weather, GameData.crops, rng):
 		add_log(msg)

@@ -1,5 +1,5 @@
 extends CanvasLayer
-## HUD と操作パネル（注文ボード・コンロ・PC通販・畑・車）。
+## HUD と操作パネル（注文ボード・コンロ・PC通販・畑・直売・給油・コンビニ/スーパー・電話）。
 
 @onready var status_label: Label = $TopLeft/VBox/StatusLabel
 @onready var right_label: Label = $TopRight/VBox/RightLabel
@@ -12,6 +12,10 @@ extends CanvasLayer
 
 var _current_panel: String = ""
 var _player: Node = null
+var _price_draft: Dictionary = {}   # order_id -> int
+var _cook_heat: float = CookingSim.DEFAULT_HEAT
+var _selected_crop: String = "トマト"
+var _selected_amount: String = "normal"
 
 func bind_player(p: Node) -> void:
 	_player = p
@@ -66,6 +70,18 @@ func _rebuild_panel() -> void:
 		"stove": _build_stove_panel()
 		"pc": _build_pc_panel()
 		"farm": _build_farm_panel()
+		"stall": _build_stall_panel()
+		"gas": _build_gas_panel()
+		"convenience": _build_food_shop_panel("コンビニ", [
+			["おにぎり", 180, 26.0, 6.0],
+			["幕の内弁当", 580, 56.0, 14.0],
+			["コーヒー", 150, 5.0, 12.0],
+		])
+		"supermarket": _build_food_shop_panel("スーパー", [
+			["惣菜パック", 450, 46.0, 12.0],
+			["サンドイッチ", 320, 34.0, 10.0],
+			["寿司パック", 980, 60.0, 24.0],
+		])
 		"phone": _build_phone_panel()
 
 func _add_text(txt: String) -> void:
@@ -80,103 +96,224 @@ func _add_button(txt: String, cb: Callable) -> void:
 	b.pressed.connect(cb)
 	panel_body.add_child(b)
 
+func _add_row_buttons(items: Array) -> void:
+	var h := HBoxContainer.new()
+	for pair in items:
+		var b := Button.new()
+		b.text = str(pair[0])
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var cb: Callable = pair[1]
+		b.pressed.connect(cb)
+		h.add_child(b)
+	panel_body.add_child(h)
+
 func _build_orders_panel() -> void:
 	if GameState.incoming.is_empty():
 		_add_text("未受付の注文はありません。")
 		return
+	var step := int(GameData.config.get("shop", {}).get("priceStep", 5000))
+	var pmin := int(GameData.config.get("shop", {}).get("priceMin", 30000))
+	var pmax := int(GameData.config.get("shop", {}).get("priceMax", 100000))
 	for o in GameState.incoming:
+		var oid := int(o["id"])
+		if not _price_draft.has(oid):
+			_price_draft[oid] = int(o["suggested"])
+		var cur_price := int(_price_draft[oid])
 		var req_label: String = str(o.get("request", {}).get("label", "なし"))
-		_add_text("・%s（目安 %dkcal / 要望: %s / 提案 %s）" % [
+		_add_text("・%s（目安 %dkcal / 要望: %s / 提案 %s / 提示 %s）" % [
 			"、".join(o["dishes"]),
 			int(o["kcal"]),
 			req_label,
 			GameData.format_yen(o["suggested"]),
+			GameData.format_yen(cur_price),
 		])
-		var oid := int(o["id"])
-		var sug := int(o["suggested"])
-		_add_button("この価格で受ける (%s)" % GameData.format_yen(sug), func():
-			GameState.accept_order(oid, sug)
-			_rebuild_panel()
-		)
-		_add_button("断る（評判 -2）", func():
-			GameState.decline_order(oid)
-			_rebuild_panel()
-		)
+		_add_row_buttons([
+			["-%s" % GameData.format_yen(step), func():
+				_price_draft[oid] = maxi(pmin, cur_price - step)
+				_rebuild_panel()
+			],
+			["+%s" % GameData.format_yen(step), func():
+				_price_draft[oid] = mini(pmax, cur_price + step)
+				_rebuild_panel()
+			],
+			["この価格で受付", func():
+				GameState.accept_order(oid, cur_price)
+				_price_draft.erase(oid)
+				_rebuild_panel()
+			],
+			["断る(-2)", func():
+				GameState.decline_order(oid)
+				_price_draft.erase(oid)
+				_rebuild_panel()
+			],
+		])
 
 func _build_stove_panel() -> void:
-	_add_text("作れる料理を選んで調理します（現在地ガス代が自動計算されます）。")
-	var shown := 0
+	var heat_name := "弱火" if _cook_heat < 0.45 else ("中火" if _cook_heat < 0.72 else "強火")
+	_add_text("現在の火加減: %s (%.2f)" % [heat_name, _cook_heat])
+	_add_row_buttons([
+		["弱火 (0.35)", func(): _cook_heat = 0.35; _rebuild_panel()],
+		["中火 (0.55)", func(): _cook_heat = 0.55; _rebuild_panel()],
+		["強火 (0.85)", func(): _cook_heat = 0.85; _rebuild_panel()],
+	])
+
+	if not GameState.plates.is_empty():
+		_add_text("— 調理済み料理（自分で食べる） —")
+		for pl in GameState.plates:
+			var pid := int(pl["id"])
+			_add_button("%s（出来%d）を食べる" % [pl["dish"], int(pl["quality"])], func():
+				GameState.eat_plate(pid)
+				_rebuild_panel()
+			)
+
+	_add_text("— 料理を作る（全%d品） —" % GameData.dishes.size())
 	for d in GameData.dishes:
-		if shown >= 15:
-			break
 		var dn := str(d["name"])
-		_add_button("%s（%s・%d分）" % [dn, d.get("origin", ""), int(d.get("cookMinutes", 30))], func():
-			var res := GameState.cook_dish(dn)
+		var chk := GameState.can_cook(dn)
+		var ok := bool(chk.get("ok", false))
+		var suffix := "✓ 作れる" if ok else "不足: " + "、".join(chk.get("missing", []))
+		_add_button("%s（%s・%d分） [%s]" % [dn, d.get("origin", ""), int(d.get("cookMinutes", 30)), suffix], func():
+			var res := GameState.cook_dish(dn, _cook_heat)
 			if not res.get("ok", false):
 				GameState.add_log("調理不可: %s" % res.get("msg", ""))
 			_rebuild_panel()
 		)
-		shown += 1
 
 func _build_pc_panel() -> void:
-	_add_text("通販（500g 単位で注文。時間経過で届きます）。")
-	var shown := 0
+	_add_text("— 種を買う（12作物） —")
+	for crop_name in GameData.crops.keys():
+		var spec: Dictionary = GameData.crops[crop_name]
+		var price := int(spec.get("seedPrice", 200))
+		_add_button("種:%s（%s・%d時間後）" % [crop_name, GameData.format_yen(price), int(spec.get("seedHours", 2))], func():
+			GameState.buy_seed(crop_name, 1)
+			_rebuild_panel()
+		)
+
+	_add_text("— 食材を買う（500g・全%d種） —" % GameData.shop_items.size())
 	for item in GameData.shop_items:
-		if shown >= 20:
-			break
 		var nm := str(item["name"])
 		var p500 := int(round(float(item["price"]) * 5.0))
 		_add_button("%s 500g（%s・%d時間後）" % [nm, GameData.format_yen(p500), int(item.get("hours", 1))], func():
 			GameState.buy_online(nm, 500)
 			_rebuild_panel()
 		)
-		shown += 1
 
 func _build_farm_panel() -> void:
-	_add_text("畑 12 区画（水・肥料は標準量で適用。翌朝に天候反映）。")
+	_add_text("植える作物: %s ／ 水・肥料の量: %s" % [_selected_crop, FarmSim.AMOUNTS[_selected_amount]["label"]])
+	var crop_btns: Array = []
+	for cname in GameData.crops.keys():
+		var c := str(cname)
+		var have := int(GameState.stock.get("種:" + c, 0))
+		crop_btns.append(["%s(%d)" % [c, have], func(): _selected_crop = c; _rebuild_panel()])
+		if crop_btns.size() == 4:
+			_add_row_buttons(crop_btns)
+			crop_btns = []
+	if not crop_btns.is_empty():
+		_add_row_buttons(crop_btns)
+
+	_add_row_buttons([
+		["少なめ", func(): _selected_amount = "small"; _rebuild_panel()],
+		["普通", func(): _selected_amount = "normal"; _rebuild_panel()],
+		["たっぷり", func(): _selected_amount = "large"; _rebuild_panel()],
+	])
+
 	for p in GameState.plots:
 		var idx := int(p["id"])
 		var crop := str(p["crop"])
-		_add_text("区画%d: %s / 生育 %d%% / 水分 %d / 養分 %d / 雑草 %d / 健康 %d" % [
+		var pest_txt := "【害虫!】" if bool(p.get("pest", false)) else ""
+		_add_text("区画%d: %s %s / 生育%d%% 水%d 養%d 草%d 健康%d" % [
 			idx + 1,
 			"空き" if crop == "" else crop,
+			pest_txt,
 			int(round(float(p["growth"]) * 100.0)),
 			int(round(float(p["moisture"]))),
 			int(round(float(p["nutrient"]))),
 			int(round(float(p["weed"]))),
 			int(round(float(p["health"]))),
 		])
+		var row: Array = []
 		if crop == "":
-			_add_button("区画%dにトマトを植える" % (idx + 1), func():
-				p["crop"] = "トマト"
-				_rebuild_panel()
-			)
+			row.append(["植える", func(): GameState.plant_crop(idx, _selected_crop); _rebuild_panel()])
 		elif float(p["growth"]) >= 1.0:
-			_add_button("区画%dを収穫する" % (idx + 1), func():
-				var r := FarmSim.harvest(p, GameData.crops)
-				if r.get("ok", false):
-					var c := str(r["crop"])
-					var g := int(r["grams"])
-					GameState.stock[c] = int(GameState.stock.get(c, 0)) + g
-					GameState.add_log("%sを %dg 収穫した" % [c, g])
+			row.append(["収穫", func(): GameState.harvest_plot(idx); _rebuild_panel()])
+		row.append(["水やり", func(): GameState.water_plot(idx, _selected_amount); _rebuild_panel()])
+		row.append(["追肥", func(): GameState.fertilize_plot(idx, _selected_amount); _rebuild_panel()])
+		row.append(["除草", func(): GameState.weed_plot(idx); _rebuild_panel()])
+		_add_row_buttons(row)
+
+func _build_stall_panel() -> void:
+	_add_text("— 出品中（%d件） —" % GameState.listings.size())
+	if GameState.listings.is_empty():
+		_add_text("なし")
+	else:
+		for l in GameState.listings:
+			var lid := int(l["id"])
+			var unit := "皿" if l["kind"] == "plate" else "%dg" % int(l["qty"])
+			_add_button("%s（%s・%s）を取り下げる" % [l["name"], unit, GameData.format_yen(l["price"])], func():
+				GameState.remove_listing(lid)
 				_rebuild_panel()
 			)
-		_add_button("区画%dに水やり（20円）" % (idx + 1), func():
-			var r := FarmSim.apply_water(p, "normal")
-			GameState.money -= int(r.get("cost", 20))
+
+	_add_text("— 料理を出品 —")
+	for pl in GameState.plates:
+		var pid := int(pl["id"])
+		_add_button("%s（出来%d）を 3,500円で出品" % [pl["dish"], int(pl["quality"])], func():
+			GameState.list_plate_for_sale(pid, 3500)
+			_rebuild_panel()
+		)
+
+	_add_text("— 食材を 100g 出品 —")
+	for k in GameState.stock.keys():
+		if str(k).begins_with("種:") or int(GameState.stock[k]) < 100:
+			continue
+		var nm := str(k)
+		_add_button("%s 100g を出品（在庫 %dg）" % [nm, int(GameState.stock[nm])], func():
+			GameState.list_ingredient_for_sale(nm, 100)
+			_rebuild_panel()
+		)
+
+func _build_gas_panel() -> void:
+	_add_text("燃料: %.1fL / 40L（1L=170円）" % GameState.fuel)
+	_add_button("10L 給油する（5分）", func():
+		GameState.refuel_step()
+		_rebuild_panel()
+	)
+	_add_button("ロードサービス（8,000円・2時間・+10L）", func():
+		GameState.call_road_service()
+		_rebuild_panel()
+	)
+
+func _build_food_shop_panel(shop_name: String, items: Array) -> void:
+	_add_text("%sで軽食・弁当を買って食べます（10分経過）。" % shop_name)
+	for it in items:
+		var nm := str(it[0])
+		var cost := int(it[1])
+		var hg := float(it[2])
+		var mg := float(it[3])
+		_add_button("%s（%s / 空腹+%d やる気+%d）" % [nm, GameData.format_yen(cost), int(hg), int(mg)], func():
+			GameState.buy_and_eat(nm, cost, hg, mg)
 			_rebuild_panel()
 		)
 
 func _build_phone_panel() -> void:
-	_add_text("電話（9:00〜22:00 の間に鳴ります）。")
+	if not GameState.ringing.is_empty():
+		_add_text("着信中です！注文を受けますか？")
+		_add_button("電話に出る", func():
+			GameState.answer_phone()
+			_rebuild_panel()
+		)
+	else:
+		_add_text("着信はありません（9:00〜22:00 に鳴ります）。")
 	_add_button("30分待つ", func():
 		GameState.advance(30)
 		_rebuild_panel()
 	)
 
 func _refresh() -> void:
-	status_label.text = "%s\n%s ／ 天気: %s（明日予報: %s）\n所持金: %s ／ 評判: %d\n燃料: %.1fL ／ 空腹: %d ／ やる気: %d" % [
+	var ring_txt := " 【着信中!】" if not GameState.ringing.is_empty() else ""
+	status_label.text = "%s%s\n%s ／ 天気: %s（明日予報: %s）\n所持金: %s ／ 評判: %d\n燃料: %.1fL ／ 空腹: %d ／ やる気: %d" % [
 		GameState.fmt_time(),
+		ring_txt,
 		"店（一膳食堂）" if GameState.location == "shop" else "畑",
 		GameData.weather_label(GameState.weather),
 		GameData.weather_label(GameState.weather_forecast),
@@ -190,7 +327,11 @@ func _refresh() -> void:
 	r_lines.append("【受付済み注文】%d件" % GameState.accepted.size())
 	for o in GameState.accepted:
 		r_lines.append("・%s (%s)" % ["、".join(o["dishes"]), GameData.format_yen(o["price"])])
-	r_lines.append("【注文ボード】%d件 / 【配送中】%d件" % [GameState.incoming.size(), GameState.deliveries.size()])
+	r_lines.append("【注文ボード】%d / 【配送中】%d / 【直売】%d" % [
+		GameState.incoming.size(),
+		GameState.deliveries.size(),
+		GameState.listings.size(),
+	])
 	r_lines.append("【調理済み料理】%d皿" % GameState.plates.size())
 	for pl in GameState.plates:
 		r_lines.append("・%s（出来%d）" % [pl["dish"], int(pl["quality"])])

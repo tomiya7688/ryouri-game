@@ -4,3 +4,7 @@ dist/
 # 外部スキルの隔離（導入前の検査用、Git に入れない）
 tools/skills/quarantine/
 .claude/worktrees/
+
+# Godot キャッシュと同期済み GLB（tools/sync_godot_assets.mjs で生成）
+godot/.godot/
+godot/models/*.glb

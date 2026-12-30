@@ -1,35 +1,27 @@
 # Godot 4 版（一膳食堂）
 
-Godot 4.x（GDScript）で再構築した `ryouri-game` です。
-データ（108 料理・96 食材・12 作物・定数）は `shared/data/` から `tools/export_shared_data.mjs` 経由で `godot/data/` に同期されます。
+Godot 4.x（GDScript）で構築している `ryouri-game` の主実装です。
+ゲームデータ（108 料理・96 食材・12 作物・定数）は `shared/data/*.json` から `tools/sync_godot_assets.mjs` で同期します。
 
 ## 起動方法
 
-1. Godot 4.4 以降（この環境の `editor_doc_cache-4.7.res` から 4.7 も可）で `godot/project.godot` を開く
-2. 再生（F5）で一人称の一膳食堂が起動します
+1. （任意）既存 Blender GLB アセットも読み込む場合:
+   ```bash
+   node tools/sync_godot_assets.mjs
+   ```
+   （`godot/models/*.glb` は `.gitignore` 対象で、リポジトリを肥大化させません）
+2. Godot 4.4 以降で `godot/project.godot` を開き、再生（F5）
 
-## 操作
+## 実装済みゲームループ
 
-| キー | 操作 |
-|---|---|
-| W A S D | 移動 |
-| マウス | 視点 |
-| E | 近くの対象を操作（注文ボード・コンロ・PC通販・電話・車・畑） |
-| T | 30分待つ |
-| Esc | パネルを閉じる／カーソル解除 |
-
-## 構成
-
-- `scripts/game_data.gd`: Autoload（`data/*.json` 読込）
-- `scripts/game_state.gd`: Autoload（時間・注文・調理・提供・通販・車・固定費）
-- `scripts/cooking_sim.gd`: 調理物理（温度・水分・焦げ・塩・出来スコア）
-- `scripts/farm_sim.gd`: 畑（12区画・天気・翌日予報・水／肥料3段階）
-- `scripts/customer_sim.gd`: 客の要望・文句・口コミ・来店係数
-- `scripts/player.gd`: 一人称プレイヤー
-- `scripts/shop_world.gd`: 3D ワールド（`models/*.glb` を置くと自動読込）
-- `scripts/hud.gd`: HUD と各操作パネル
-- `scenes/main.tscn`: メインシーン
-
-## 既存 Blender GLB 資産の流用
-
-`src/assets/models/*.glb` を `godot/models/` にコピーすると、`shop_world.gd` の `_try_load_optional_glb` から読み込めます。
+- 一人称移動・操作（WASD / マウス / E / T / Esc）
+- 注文ボード（±5,000円価格調整、味の要望、受付／断る）
+- 電話（9:00〜22:00 着信・60分タイムアウト・応答で注文発生）
+- コンロ（弱火／中火／強火、全 108 料理、材料不足表示、調理物理・ガス代、自分の料理を食べる）
+- 提供・評価（kcal 判定、受け取り拒否、出来に応じた支払割合、口コミ本文）
+- PC 通販（食材 96 種・種 12 作物、配送時間）
+- 畑 12 区画（12 作物種まき、水・肥料 3 段階、除草・害虫駆除、収穫、天気・翌日予報）
+- 裏手の直売台（料理・食材 100g 単位の出品・取り下げ・毎時自動販売）
+- 車・ガソリンスタンド（店⇔畑 6L/30分、10L 給油、ロードサービス）
+- コンビニ・スーパー（弁当・惣菜を買って食べ、空腹・やる気回復）
+- 通行人 NPC（歩道上を安全に往復）・昼夜照明と複数街灯
