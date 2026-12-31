@@ -227,7 +227,8 @@ export function buildShopExterior(world) {
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0xb8b2a4, roughness: 0.9 });   // 敷居の石（側面の窓と同じ）
   const slatMat = new THREE.MeshStandardMaterial({ color: 0x3d2a1a, roughness: 0.9 });
   const frameWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.8 }); // 格子窓の外枠（薄い木）
-  const warmMat = new THREE.MeshStandardMaterial({ color: 0xe9b872, emissive: 0xffa54a, emissiveIntensity: 0.4, roughness: 0.9 }); // 店の中の暖かい灯り
+  const warmMat = new THREE.MeshStandardMaterial({ color: 0xf5c57e, emissive: 0xffa040, emissiveIntensity: 1.8, roughness: 0.9 }); // 店の中の暖かい灯り（奥の壁。夜も明るく見える）
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff0c8, emissive: 0xffc070, emissiveIntensity: 2.5, roughness: 0.9 }); // 店の中の天井の照明（窓の上の端）
 
   // 2階：漆喰の壁（床の上の高さ 3.2〜6.2、店の前面と同じ面）
   box(s, -6.3, 6.3, 3.2, 6.2, -14, -4, plasterMat);
@@ -330,6 +331,8 @@ export function buildShopExterior(world) {
   const lattice = (x0, x1, y0, y1, z, sx, sy) => {
     // 店の中の暖かい色の板（ガラスの奥、壁の直前）。ガラス越しに明るく見える
     box(s, x0, x1, y0, y1, z - 0.042, z - 0.032, warmMat, false);
+    // 天井の照明の帯（窓の上の内側）。ガラス越しに、中に灯りがあると分かる
+    box(s, x0 + 0.1, x1 - 0.1, y1 - 0.16, y1 - 0.1, z - 0.03, z - 0.024, lampMat, false);
     box(s, x0, x1, y0, y1, z - 0.02, z + 0.02, glassMat, false);
     const bw = 0.05, zb = 0.035;
     box(s, x0 - bw, x0, y0 - bw, y1 + bw, z - zb, z + zb, frameWoodMat);
