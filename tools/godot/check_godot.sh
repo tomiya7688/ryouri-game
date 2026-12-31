@@ -12,4 +12,7 @@ timeout 240 "$G" --headless --path "$ROOT/godot" --import >"$LOG.import" 2>&1
 if grep -E "Parse Error|Failed to load script|Compile Error" "$LOG.import" >/dev/null; then grep -E "Parse Error|Failed to load script|Compile Error" "$LOG.import" | sort | uniq -c; echo "NG: import で解析エラー（ログ: $LOG.import）"; exit 1; fi
 timeout 120 "$G" --headless --path "$ROOT/godot" --quit-after 300 >"$LOG" 2>&1
 if grep -q "ERROR" "$LOG"; then grep "ERROR" "$LOG" | sort | uniq -c; echo "NG: 起動時にエラー（ログ: $LOG）"; exit 1; fi
-echo "OK: エラーなし（起動 300 フレーム）"
+# 1 日の試験（注文 → 通販 → 調理 → 提供）。RESULT: OK 以外は失敗
+timeout 200 "$G" --headless --path "$ROOT/godot" -s res://tests/play_day_test.gd >"$LOG.day" 2>&1
+if ! grep -q "RESULT: OK" "$LOG.day"; then grep "FAIL\|RESULT\|ERROR" "$LOG.day" | head -20; echo "NG: 1 日の試験（ログ: $LOG.day）"; exit 1; fi
+echo "OK: エラーなし（起動 300 フレーム）・1 日の試験 OK"
