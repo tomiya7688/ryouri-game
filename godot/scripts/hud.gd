@@ -134,25 +134,25 @@ func _build_orders_panel() -> void:
 			GameData.format_yen(cur_price),
 		])
 		_add_row_buttons([
-			["-%s" % GameData.format_yen(step), func():
-				_price_draft[oid] = maxi(pmin, cur_price - step)
-				_rebuild_panel()
-			],
-			["+%s" % GameData.format_yen(step), func():
-				_price_draft[oid] = mini(pmax, cur_price + step)
-				_rebuild_panel()
-			],
-			["この価格で受付", func():
-				GameState.accept_order(oid, cur_price)
-				_price_draft.erase(oid)
-				_rebuild_panel()
-			],
-			["断る(-2)", func():
-				GameState.decline_order(oid)
-				_price_draft.erase(oid)
-				_rebuild_panel()
-			],
+			["-%s" % GameData.format_yen(step), _nudge_price.bind(oid, cur_price, -step, pmin, pmax)],
+			["+%s" % GameData.format_yen(step), _nudge_price.bind(oid, cur_price, step, pmin, pmax)],
+			["この価格で受付", _accept_price.bind(oid, cur_price)],
+			["断る(-2)", _decline_price.bind(oid)],
 		])
+
+func _nudge_price(oid: int, cur: int, delta: int, pmin: int, pmax: int) -> void:
+	_price_draft[oid] = clampi(cur + delta, pmin, pmax)
+	_rebuild_panel()
+
+func _accept_price(oid: int, cur: int) -> void:
+	GameState.accept_order(oid, cur)
+	_price_draft.erase(oid)
+	_rebuild_panel()
+
+func _decline_price(oid: int) -> void:
+	GameState.decline_order(oid)
+	_price_draft.erase(oid)
+	_rebuild_panel()
 
 func _build_stove_panel() -> void:
 	var heat_name := "弱火" if _cook_heat < 0.45 else ("中火" if _cook_heat < 0.72 else "強火")

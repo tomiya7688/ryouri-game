@@ -116,7 +116,7 @@ func suggested_price(dish_names: Array) -> int:
 	var pmin := float(shop.get("priceMin", 30000))
 	var pmax := float(shop.get("priceMax", 100000))
 	var step := float(shop.get("priceStep", 5000))
-	var f := clamp(((avg_r - 1.0) / 4.0) * 0.7 + 0.15, 0.0, 1.0)
+	var f: float = clampf(((float(avg_r) - 1.0) / 4.0) * 0.7 + 0.15, 0.0, 1.0)
 	return int(round((pmin + f * (pmax - pmin)) / step) * step)
 
 func _spawn_order(channel: String) -> void:
@@ -124,7 +124,7 @@ func _spawn_order(channel: String) -> void:
 		return
 	var d: Dictionary = GameData.dishes[rng.randi_range(0, GameData.dishes.size() - 1)]
 	var names: Array = [d["name"]]
-	var order := {
+	var order: Dictionary = {
 		"id": _next_id,
 		"channel": channel,
 		"dishes": names,
@@ -211,7 +211,7 @@ func cook_dish(dish_name: String, heat: float = CookingSim.DEFAULT_HEAT, minutes
 	var gas := int(round(cook_min * float(GameData.config.get("fixedCosts", {}).get("gasPerCookMinute", 15))))
 	money -= gas
 	var sim := CookingSim.simulate_cooking(total_g, cook_min, heat, 0.65, salt_g)
-	var std_salt := salt_g / max(0.1, total_g / 100.0)
+	var std_salt: float = float(salt_g) / maxf(0.1, float(total_g) / 100.0)
 	var cs := CookingSim.cooked_score(sim, std_salt if salt_g > 0.0 else 1.0)
 	var plate := {
 		"id": _next_id,
@@ -442,7 +442,7 @@ func list_ingredient_for_sale(ing_name: String, grams: int = 100, price_per_100:
 	var mult := float(GameData.config.get("stall", {}).get("baseMultiplier", 1.3))
 	var shop_item: Dictionary = GameData.shop_by_name.get(ing_name, {})
 	var base := int(round(float(shop_item.get("price", 150)) * mult))
-	var unit_price := base if price_per_100 < 0 else max(10, price_per_100)
+	var unit_price: float = float(base) if float(price_per_100) < 0.0 else maxf(10.0, float(price_per_100))
 	stock[ing_name] = int(stock[ing_name]) - grams
 	listings.append({
 		"id": _next_id,
@@ -476,8 +476,8 @@ func _hourly_stall_sales() -> void:
 		return
 	for i in range(listings.size() - 1, -1, -1):
 		var l: Dictionary = listings[i]
-		var ratio := float(l["price"]) / max(1.0, float(l["base"]))
-		var chance := clamp(0.45 / max(0.3, ratio * ratio), 0.04, 0.85)
+		var ratio: float = float(l["price"]) / maxf(1.0, float(l["base"]))
+		var chance: float = clampf(0.45 / maxf(0.3, ratio * ratio), 0.04, 0.85)
 		if rng.randf() < chance:
 			if l["kind"] == "plate":
 				money += int(l["price"])
@@ -523,7 +523,7 @@ func _tick_minute() -> void:
 
 	var m := minute_of(now)
 	var orders_cfg: Dictionary = GameData.config.get("orders", {})
-	var arr_f := CustomerSim.arrival_factor(reviews)
+	var arr_f: float = CustomerSim.arrival_factor(reviews)
 
 	# 来店注文
 	if m >= int(GameData.config.get("walkInStart", 540)) and m < int(GameData.config.get("walkInEnd", 1020)):
@@ -563,7 +563,7 @@ func _tick_minute() -> void:
 
 func _judge_meal(actual_kcal: float, target_kcal: float) -> Dictionary:
 	var meal: Dictionary = GameData.config.get("meal", {})
-	var ratio := actual_kcal / max(1.0, target_kcal)
+	var ratio: float = float(actual_kcal) / maxf(1.0, float(target_kcal))
 	if ratio >= float(meal.get("goodLow", 0.9)) and ratio <= float(meal.get("goodHigh", 1.1)):
 		return {"verdict": "good", "ratio": ratio}
 	if ratio >= float(meal.get("okLow", 0.75)) and ratio <= float(meal.get("okHigh", 1.25)):

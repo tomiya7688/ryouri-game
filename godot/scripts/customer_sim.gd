@@ -42,7 +42,7 @@ static func taste_fit(plate: Dictionary, request: Dictionary) -> int:
 		return 70
 	if request.has("salt"):
 		var target := float(request["salt"])
-		var diff := abs(float(plate.get("salt_ratio", 1.0)) - target) / max(0.1, target)
+		var diff: float = abs(float(plate.get("salt_ratio", 1.0)) - target) / maxf(0.1, target)
 		return int(max(0, round(100.0 - diff * 100.0)))
 	if request.has("char"):
 		var c := float(plate.get("char", 0.0))
@@ -63,8 +63,8 @@ static func roll_complaint(rng: RandomNumberGenerator, quality: float, request: 
 	return rng.randf() < min(0.9, p)
 
 static func roll_review(rng: RandomNumberGenerator, quality: float, complaint: bool) -> bool:
-	var extreme := abs(quality - 50.0) / 50.0
-	var p := 0.08 + 0.3 * extreme + (0.1 if complaint else 0.0)
+	var extreme: float = absf(quality - 50.0) / 50.0
+	var p: float = 0.08 + 0.3 * extreme + (0.1 if complaint else 0.0)
 	return rng.randf() < min(0.7, p)
 
 static func review_stars(quality: float, complaint: bool) -> int:

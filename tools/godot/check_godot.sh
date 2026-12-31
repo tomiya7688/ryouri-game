@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Godot 版の検証ゲート（作業の完了前に必ず通す）。
+# 使い方: GODOT=/path/to/Godot tools/godot/check_godot.sh
+# 1) import 2) 300 フレーム headless 起動。ERROR / SCRIPT ERROR が 1 件でもあれば失敗。
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+G="${GODOT:-}"
+if [ -z "$G" ] || [ ! -x "$G" ]; then echo "GODOT に Godot 4.4 の実行ファイルを指定してください"; exit 2; fi
+LOG="${TMPDIR:-/tmp}/godot-check-$$.log"
+# import の進捗表示の既知の ERROR（tasks.has / progress dialog）は無視し、解析エラーだけを見る
+timeout 240 "$G" --headless --path "$ROOT/godot" --import >"$LOG.import" 2>&1
+if grep -E "Parse Error|Failed to load script|Compile Error" "$LOG.import" >/dev/null; then grep -E "Parse Error|Failed to load script|Compile Error" "$LOG.import" | sort | uniq -c; echo "NG: import で解析エラー（ログ: $LOG.import）"; exit 1; fi
+timeout 120 "$G" --headless --path "$ROOT/godot" --quit-after 300 >"$LOG" 2>&1
+if grep -q "ERROR" "$LOG"; then grep "ERROR" "$LOG" | sort | uniq -c; echo "NG: 起動時にエラー（ログ: $LOG）"; exit 1; fi
+echo "OK: エラーなし（起動 300 フレーム）"

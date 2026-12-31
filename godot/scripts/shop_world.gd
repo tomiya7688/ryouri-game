@@ -54,7 +54,7 @@ func _update_time_lighting() -> void:
 	var m := GameState.minute_of()
 	var hour := float(m) / 60.0
 	var is_night := hour < 6.0 or hour >= 18.5
-	var angle := clamp((hour - 6.0) / 12.0, 0.0, 1.0)
+	var angle: float = clampf((hour - 6.0) / 12.0, 0.0, 1.0)
 	if is_night:
 		_sun.light_energy = 0.14
 		_sun.light_color = Color(0.55, 0.65, 0.95)
