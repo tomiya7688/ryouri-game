@@ -112,6 +112,32 @@ export function shopLit(b) {
   return ((n % 10) + 10) % 10 < 3;
 }
 
+// 夜の明るさ（0 = 昼、1 = 夜）。非点灯の建物の発光を、夜にだけ弱くする。
+// 対象は非点灯の店内（INTERIOR_GLOW）と、非点灯の店の窓の奥（材質 win_inner）。
+// 明かりの入った店（LIT_INTERIOR_GLOW、材質 win_inner_lit など）は変えない。
+// 材質は作り直さず、既存の材質の emissive だけを書き換える（毎フレームの材質作成はしない）。
+const NIGHT_DIM = 0.7;
+let nightFactor = 0;
+const nightMats = []; // { mat, base } 読み込み時に登録した非点灯の発光材質
+const nightSeen = new Set();
+function applyNight(entry) {
+  const k = 1 - NIGHT_DIM * nightFactor;
+  entry.mat.emissive.setRGB(entry.base[0] * k, entry.base[1] * k, entry.base[2] * k);
+}
+// 材質を 1 回だけ登録する（共有材質は 1 つの base で扱う）。base は昼の発光の値。
+function registerNightMat(mat, base) {
+  if (nightSeen.has(mat)) return;
+  nightSeen.add(mat);
+  const entry = { mat, base: [...base] };
+  nightMats.push(entry);
+  applyNight(entry);
+}
+// 夜の明るさを設定する。f = 0（昼、既定）で読み込み時と同じ見た目、f = 1 で最も暗い。
+export function setNightFactor(f) {
+  nightFactor = Math.min(1, Math.max(0, Number(f) || 0));
+  for (const e of nightMats) applyNight(e);
+}
+
 export function loadStreetBuildings(world) {
   for (const b of layout) {
     world.colliders.push({ minX: b.x0, maxX: b.x0 + b.w, minZ: b.z0, maxZ: b.z0 + b.d });
@@ -140,7 +166,15 @@ export function loadStreetBuildings(world) {
         const m = /^b(\d+)_interior$/.exec(o.name);
         const litShop = o.material.name === 'shop_dark' && m && shopLit(layout[+m[1]]);
         o.material = o.material.clone();
-        o.material.emissive.setRGB(...(litShop ? LIT_INTERIOR_GLOW : INTERIOR_GLOW));
+        if (litShop) {
+          o.material.emissive.setRGB(...LIT_INTERIOR_GLOW);
+        } else {
+          o.material.emissive.setRGB(...INTERIOR_GLOW);
+          registerNightMat(o.material, INTERIOR_GLOW);
+        }
+      } else if (o.material?.name === 'win_inner') {
+        // 非点灯の店の窓の奥。夜は弱める（win_inner_lit は別の材質なので変わらない）
+        registerNightMat(o.material, o.material.emissive.toArray());
       }
     });
     world.scene.add(gltf.scene);
