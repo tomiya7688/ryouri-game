@@ -490,11 +490,15 @@ export class World {
     else daylight = 1 - (h - 18) / 2.5 * 0.85;
     const cloud = weather === 'rain' ? 0.6 : weather === 'cloudy' ? 0.85 : 1;
     const k = Math.max(0.12, daylight) * cloud;
-    this.sun.intensity = 2.2 * k;
-    this.hemi.intensity = 0.8 * (0.5 + 0.5 * k);
+    // 夜の暗さ（夕方 18 時から少しずつ、22 時でほぼ最大。昼の 7〜18 時は 1 のまま）
+    const night = h < 5 || h >= 20.5 ? 1 : h < 7 ? 1 - (h - 5) / 2 : h >= 18 ? Math.min(1, (h - 18) / 2.5) : 0;
+    const dim = 1 - 0.55 * night;
+    this.sun.intensity = 2.2 * k * dim;
+    this.hemi.intensity = 0.8 * (0.5 + 0.5 * k) * dim;
     const sky = new THREE.Color(0x9fd3ff).multiplyScalar(0.12 + 0.88 * k);
     if (weather === 'rain') sky.lerp(new THREE.Color(0x6b7680), 0.5);
     if (h >= 17 && h < 20) sky.lerp(new THREE.Color(0xf39a5b), (1 - Math.abs(h - 18.5) / 1.5) * 0.4);
+    sky.multiplyScalar(dim);
     this.scene.background = sky;
     this.scene.fog.color.copy(sky);
   }
