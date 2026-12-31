@@ -1,22 +1,4 @@
-# 作業ルール（このリポジトリで Claude が守ること）
+# CLAUDE.md（Claude Code 向け入口）
 
-- 開発の作業手順は `docs/workflow.md` に従う。必ず読んでから作業を始める。
-- 作業はサブエージェント（`isolation: worktree`）に分けて進める。モデルは haiku を既定にし、非常に複雑な設計や判断が必要な場合だけ sonnet を使う。
-- エージェントは `main` に直接 push しない。統合は進行役が行う。
-- 「直った」と言う前に、`docs/workflow.md` の検証手順（ビルド、撮影、画像の確認、エラーなし、`__dbg` が残っていない）を全部行う。
-- 作業の進め方は、口頭ではなく本ファイルと `docs/` の文書を正とする。
-
-## 並列数
-
-- 並列で進める作業の目安は **8つ**。目安なので超えてもよい。
-- 少なすぎるほうが問題。並列の数を絞って、作業が遅れないようにする。
-- 担当ファイルが重なる作業は並列にせず、順番に出す。
-- 詳細は `docs/workflow.md` の「並列数」を参照。
-- 使用割合は、sonnet 4%、opus 1% を厳密に守る（超えないように検査で止める）。haiku 95% は目安。sonnet と opus は、検査で上限内と確認できたときだけ使う。起動したら `record_launch.py` で台帳に記録する。
-- サブエージェントを出す前に、必ず `python3 tools/workflow/check_round.py tools/workflow/round.json` を実行し、OK になってから出す（8つ未満は理由が必要）。
-
-## 決定の仕方
-
-- 未決定の点は、担当の Claude が一番よいと判断した案で決める。ユーザーに決定を求めて止まらない。
-- 決めた内容は `docs/decisions.md` の表に 1 行で書く（項目、決定、理由）。
-- 覆すときは、理由を書いて表の行を更新する。
+共通の開発・検証・ブランチ手順は [docs/workflow.md](docs/workflow.md) に従ってください。
+Claude Code 固有のルール（サブエージェント分割、`isolation: worktree`、モデル割合制限、`tools/workflow/` の検査・台帳、コミット attribution）は [.claude/workflow.md](.claude/workflow.md) に閉じ込めてあります。必ず両方を読んでから作業を始めてください。
