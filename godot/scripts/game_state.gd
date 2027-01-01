@@ -2,6 +2,13 @@ extends Node
 ## ゲーム全体の状態とルール（時間・注文・電話・調理・提供・通販・直売・畑・給油・食事・固定費）を管理する Autoload。
 
 signal state_changed
+signal day_ended(report: Dictionary)
+
+const SAVE_PATH := "user://save.dat"
+const SAVE_VERSION := 1
+const SAVE_KEYS := ["now", "money", "reputation", "location", "weather", "weather_forecast", "next_weather", "demand",
+	"fuel", "hunger", "mood", "stock", "plates", "prep", "pan", "deliveries", "incoming", "accepted", "ringing",
+	"listings", "reviews", "plots", "logs", "_next_id", "today", "last_report"]
 
 const DAY := 1440
 
@@ -30,6 +37,10 @@ var listings: Array = []         # 裏手の直売 { id, kind:'g'|'plate', name,
 var reviews: Array = []          # 口コミ { day, dish, stars, text }
 var plots: Array = []            # 畑 12 区画
 var logs: Array[String] = []
+var today: Dictionary = {}       # 今日の集計 { sales, served, failed, money, reputation }
+var last_report: Dictionary = {}
+var running := true              # false の間は時間が進まない（開始画面）
+var save_path := SAVE_PATH
 
 var _next_id := 1
 var _minute_accum := 0.0
@@ -70,11 +81,15 @@ func _reset_state() -> void:
 	listings.clear()
 	reviews.clear()
 	logs.clear()
+	last_report = {}
+	_start_today()
 	add_log("一膳食堂を開店した（初期資金 %s）" % GameData.format_yen(money))
 	_spawn_order("walkin")
 	state_changed.emit()
 
 func _process(delta: float) -> void:
+	if not running:
+		return
 	var rate := float(GameData.config.get("gameMinutesPerRealSecond", 3))
 	_minute_accum += delta * rate
 	if _minute_accum >= 1.0:
@@ -523,7 +538,7 @@ func sell_to_farm_stand(ing_name: String, grams: int = 100) -> bool:
 	var unit_100 := int(round(float(item.get("price", 150)) * 1.1))
 	var earn := int(round(float(unit_100) * grams / 100.0))
 	stock[ing_name] = int(stock[ing_name]) - grams
-	money += earn
+	_earn(earn)
 	add_log("農産物直売所に%s %dg を出荷（+%s）" % [ing_name, grams, GameData.format_yen(earn)])
 	state_changed.emit()
 	return true
@@ -606,13 +621,13 @@ func _hourly_stall_sales() -> void:
 		var chance: float = clampf(0.45 / maxf(0.3, ratio * ratio), 0.04, 0.85)
 		if rng.randf() < chance:
 			if l["kind"] == "plate":
-				money += int(l["price"])
+				_earn(int(l["price"]))
 				add_log("直売で%sが売れた（+%s）" % [l["name"], GameData.format_yen(l["price"])])
 				listings.remove_at(i)
 			else:
 				var sell_g := mini(100, int(l["qty"]))
 				var earn := int(round(float(l["price"]) * sell_g / 100.0))
-				money += earn
+				_earn(earn)
 				l["qty"] = int(l["qty"]) - sell_g
 				add_log("直売で%s %dg が売れた（+%s）" % [l["name"], sell_g, GameData.format_yen(earn)])
 				if int(l["qty"]) <= 0:
@@ -687,6 +702,7 @@ func _tick_minute() -> void:
 			elif now >= int(o["deadline"]):
 				var pen := int(GameData.config.get("reputation", {}).get("failed", -10))
 				reputation = clamp(reputation + pen, 0.0, 100.0)
+				today["failed"] = int(today.get("failed", 0)) + 1
 				add_log("締切に間に合わず失注（評判 %d）" % pen)
 				accepted.remove_at(i)
 
@@ -740,6 +756,7 @@ func _try_serve(o: Dictionary) -> bool:
 	if verdict == "refused":
 		var pen := int(rep_cfg.get("refused", -10))
 		reputation = clamp(reputation + pen, 0.0, 100.0)
+		today["failed"] = int(today.get("failed", 0)) + 1
 		add_log("受け取り拒否（評判 %d）" % pen)
 		return true
 
@@ -762,7 +779,8 @@ func _try_serve(o: Dictionary) -> bool:
 		share = 0.65
 	var pay := int(round(float(o["price"]) * share))
 
-	money += pay
+	_earn(pay)
+	today["served"] = int(today.get("served", 0)) + 1
 	reputation = clamp(reputation + gain, 0.0, 100.0)
 	add_log("提供完了（出来%d）+%s・評判 %+d%s" % [int(round(final_q)), GameData.format_yen(pay), gain, "・文句あり" if complaint else ""])
 
@@ -785,6 +803,20 @@ func _new_day() -> void:
 	var fc: Dictionary = GameData.config.get("fixedCosts", {})
 	var fixed := int(fc.get("rentPerDay", 10000)) + int(fc.get("utilitiesPerDay", 3000)) + int(fc.get("waterPerDay", 1000))
 	money -= fixed
+	var sales := int(today.get("sales", 0))
+	last_report = {
+		"day": day_of(now) - 1,
+		"sales": sales,
+		"fixed": fixed,
+		"spent": int(today.get("money", money)) + sales - fixed - money,
+		"profit": money - int(today.get("money", money)),
+		"money": money,
+		"served": int(today.get("served", 0)),
+		"failed": int(today.get("failed", 0)),
+		"reputation": reputation,
+		"rep_change": reputation - float(today.get("reputation", reputation)),
+	}
+	_start_today()
 	weather = next_weather
 	var nw := FarmSim.roll_weather_forecast(rng)
 	weather_forecast = nw["forecast"]
@@ -794,3 +826,53 @@ func _new_day() -> void:
 	add_log("翌朝になった（固定費 %s・天気：%s）" % [GameData.format_yen(fixed), GameData.weather_label(weather)])
 	for msg in FarmSim.daily_tick(plots, weather, GameData.crops, rng):
 		add_log(msg)
+	day_ended.emit(last_report)
+
+func _earn(amount: int) -> void:
+	money += amount
+	today["sales"] = int(today.get("sales", 0)) + amount
+
+func _start_today() -> void:
+	today = {"sales": 0, "served": 0, "failed": 0, "money": money, "reputation": reputation}
+
+# ----- 保存と読み込み -----
+
+func has_save() -> bool:
+	return FileAccess.file_exists(save_path)
+
+func save_game() -> bool:
+	var data := {"version": SAVE_VERSION, "rng_state": rng.state}
+	for k in SAVE_KEYS:
+		data[k] = get(k)
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	if f == null:
+		add_log("保存に失敗した")
+		return false
+	f.store_var(data)
+	f.close()
+	return true
+
+func load_game() -> bool:
+	var f := FileAccess.open(save_path, FileAccess.READ)
+	if f == null:
+		return false
+	var data: Variant = f.get_var()
+	f.close()
+	if not (data is Dictionary) or int(data.get("version", 0)) != SAVE_VERSION:
+		add_log("保存データを読み込めない")
+		return false
+	for k in SAVE_KEYS:
+		if not data.has(k):
+			continue
+		if k == "logs":
+			logs.assign(data[k])
+		else:
+			set(k, data[k])
+	rng.state = int(data.get("rng_state", rng.state))
+	state_changed.emit()
+	return true
+
+func new_game() -> void:
+	_next_id = 1
+	_reset_state()
+

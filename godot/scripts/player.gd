@@ -44,8 +44,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not ui_open and event.is_action_pressed("grab"):
 		_toggle_grab()
 	elif not ui_open and event.is_action_pressed("interact") and current_target_id != "":
+		if GameState.mood < 25.0 and randf() < 0.25:
+			GameState.add_log("やる気が出ない…体が動かなかった（何か食べよう）")
+			GameState.state_changed.emit()
+			return
 		interact_requested.emit(current_target_id, current_target_label)
-	elif not ui_open and event.is_action_pressed("wait_time"):
+	elif not ui_open and GameState.running and event.is_action_pressed("wait_time"):
 		GameState.advance(30)
 
 func _physics_process(delta: float) -> void:

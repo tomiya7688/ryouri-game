@@ -1,0 +1,53 @@
+extends SceneTree
+
+# 車・給油・買い物と食事・魚市場・裏手の直売・電話の試験
+
+var _fail := 0
+
+func _check(ok: bool, msg: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + msg)
+	if not ok:
+		_fail += 1
+
+func _initialize() -> void:
+	await process_frame
+	var GS: Node = root.get_node("/root/GameState")
+	GS.set_process(false)
+	GS.rng.seed = 11
+
+	var fuel: float = GS.fuel
+	_check(GS.drive_toggle() and GS.location == "farm" and GS.fuel < fuel, "車で畑へ行くとガソリンが減る")
+	GS.fuel = 1.0
+	_check(not GS.drive_toggle() and GS.location == "farm", "ガソリンが足りないと移動できない")
+	var money: int = GS.money
+	_check(GS.refuel_step() and GS.fuel > 1.0 and GS.money < money, "給油すると燃料が増えて代金がかかる")
+	GS.fuel = 0.0
+	money = GS.money
+	_check(GS.call_road_service() and GS.fuel > 0.0 and GS.money < money, "ロードサービスで動けるようになる")
+	_check(GS.drive_toggle() and GS.location == "shop", "店に戻れる")
+
+	GS.hunger = 20.0
+	GS.mood = 20.0
+	money = GS.money
+	_check(GS.buy_and_eat("幕の内弁当", 580, 56.0, 14.0) and GS.hunger > 60.0 and GS.mood > 25.0 and GS.money == money - 580, "買って食べると空腹とやる気が戻る")
+
+	GS.stock["鮭"] = 0
+	_check(GS.buy_fish_market("鮭", 300) and int(GS.stock["鮭"]) == 300, "魚市場で仕入れるとすぐ在庫に入る")
+
+	_check(GS.list_ingredient_for_sale("鮭", 100) and int(GS.stock["鮭"]) == 200, "裏手の直売に出品できる")
+	money = GS.money
+	var guard := 0
+	while not GS.listings.is_empty() and guard < 200:
+		GS._hourly_stall_sales()
+		guard += 1
+	_check(GS.listings.is_empty() and GS.money > money, "直売が売れて代金が入る")
+
+	GS.incoming.clear()
+	GS.ringing = {"at": GS.now}
+	_check(GS.answer_phone() and GS.incoming.size() == 1, "電話に出ると注文が入る")
+	var rep: float = GS.reputation
+	GS.decline_order(int(GS.incoming[0]["id"]))
+	_check(GS.incoming.is_empty() and GS.reputation < rep, "断ると評判が下がる")
+
+	print("RESULT: %s（失敗 %d 件）" % ["OK" if _fail == 0 else "NG", _fail])
+	quit(0 if _fail == 0 else 1)

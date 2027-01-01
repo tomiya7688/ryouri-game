@@ -102,8 +102,8 @@ func _add_label(parent: Node3D, text: String, pos: Vector3, rot_y: float = 0.0, 
 	lbl.text = text
 	lbl.position = pos
 	lbl.rotation_degrees = Vector3(0, rot_y, 0)
-	lbl.font_size = 42
-	lbl.pixel_size = 0.008
+	lbl.font_size = 64
+	lbl.pixel_size = 0.0022
 	lbl.modulate = color
 	lbl.outline_size = 6
 	parent.add_child(lbl)

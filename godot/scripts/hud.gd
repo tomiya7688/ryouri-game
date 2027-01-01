@@ -24,11 +24,20 @@ var _selected_amount: String = "normal"
 func bind_player(p: Node) -> void:
 	_player = p
 	p.interact_requested.connect(_on_interact)
+	GameState.running = false
+	_open_panel("start", "一膳食堂")
 
 func _ready() -> void:
 	panel.visible = false
 	close_btn.pressed.connect(close_panel)
 	GameState.state_changed.connect(_refresh)
+	GameState.day_ended.connect(_on_day_ended)
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.09, 0.08, 0.07, 0.98)
+	box.border_color = Color(0.75, 0.55, 0.3)
+	box.set_border_width_all(2)
+	box.set_corner_radius_all(8)
+	panel.add_theme_stylebox_override("panel", box)
 	_refresh()
 
 func _process(delta: float) -> void:
@@ -63,6 +72,8 @@ func _open_panel(panel_id: String, title: String) -> void:
 	_rebuild_panel()
 
 func close_panel() -> void:
+	if _current_panel == "start" and not GameState.running:
+		return  # 開始画面は「はじめる」を選ぶまで閉じない
 	_pouring = ""
 	_current_panel = ""
 	panel.visible = false
@@ -77,6 +88,8 @@ func _rebuild_panel() -> void:
 	_clear_body()
 	match _current_panel:
 		"orders": _build_orders_panel()
+		"start": _build_start_panel()
+		"report": _build_report_panel()
 		"stove": _build_stove_panel()
 		"prep": _build_prep_panel()
 		"pc": _build_pc_panel()
@@ -97,6 +110,64 @@ func _rebuild_panel() -> void:
 		"fish_market": _build_fish_market_panel()
 		"rival": _build_rival_panel()
 		"phone": _build_phone_panel()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo) or not GameState.running:
+		return
+	if event.keycode == KEY_F5:
+		if GameState.save_game():
+			GameState.add_log("保存した")
+		GameState.state_changed.emit()
+	elif event.keycode == KEY_F9:
+		if GameState.load_game():
+			close_panel()
+			GameState.add_log("読み込んだ")
+	elif event.keycode == KEY_F1:
+		_open_panel("start", "操作説明")
+
+const HELP := """WASD: 移動　マウス: 見回す　E: 使う　G: 掴む／置く　T: 30分待つ
+F5: 保存　F9: 読み込み　F1: この説明　Esc: 閉じる
+
+【営業の流れ】
+1. 注文ボードか電話で注文を受け、値段を決める
+2. PC通販・畑・魚市場で材料をそろえる
+3. 調理台で量って切り、コンロで火にかけて、皿に盛る
+4. 翌日の夕方に客が来る。皿がそろっていれば提供される"""
+
+func _build_start_panel() -> void:
+	_add_text(HELP)
+	if GameState.running:
+		_add_button("閉じる", close_panel)
+		return
+	if GameState.has_save():
+		_add_button("続きから", _start_game.bind(true))
+	_add_button("はじめから", _start_game.bind(false))
+
+func _start_game(resume: bool) -> void:
+	if resume:
+		if not GameState.load_game():
+			return
+	else:
+		GameState.new_game()
+	GameState.running = true
+	close_panel()
+
+func _on_day_ended(_report: Dictionary) -> void:
+	GameState.save_game.call_deferred()
+	if GameState.running:
+		_open_panel("report", "1日の報告")
+
+func _build_report_panel() -> void:
+	var r: Dictionary = GameState.last_report
+	if r.is_empty():
+		_add_text("まだ報告はありません。")
+		return
+	_add_text("%d日目の締め\n\n売上: %s\n固定費: %s\nその他の支出: %s\n差し引き: %s\n所持金: %s\n\n提供: %d件 ／ 失注: %d件\n評判: %d（%+d）\n\n（自動で保存しました）" % [
+		int(r["day"]), GameData.format_yen(r["sales"]), GameData.format_yen(r["fixed"]),
+		GameData.format_yen(r["spent"]), GameData.format_yen(r["profit"]), GameData.format_yen(r["money"]),
+		int(r["served"]), int(r["failed"]), int(round(r["reputation"])), int(round(r["rep_change"])),
+	])
+	_add_button("次の日へ", close_panel)
 
 func _add_text(txt: String) -> void:
 	var l := Label.new()

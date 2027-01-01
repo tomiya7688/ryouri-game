@@ -20,6 +20,10 @@ func _initialize() -> void:
 	_check(not GD.dishes.is_empty(), "料理データが読み込まれている")
 	_check(GD.shop_by_name.size() > 0, "通販の食材データが読み込まれている")
 
+	# 乱数の種を固定して、毎回同じ注文で確かめる
+	GS.set_process(false)
+	GS.rng.seed = 7
+	GS.incoming.clear()
 	# 1) 注文を 1 件受け付ける
 	GS._spawn_order("walkin")
 	_check(GS.incoming.size() >= 1, "来店の注文が発生する")
@@ -37,7 +41,11 @@ func _initialize() -> void:
 		if GD.shop_by_name.has(ing_name):
 			_check(GS.buy_online(ing_name, int(ings[ing_name]) + 50), "通販で %s を買える" % ing_name)
 			bought += 1
-	GS.advance(12 * 60)
+	var wait := 0
+	while not GS.deliveries.is_empty() and wait < 72:
+		GS.advance(60)
+		wait += 1
+	_check(GS.deliveries.is_empty(), "注文した食材がすべて届く（%d 時間）" % wait)
 	for ing_name in ings.keys():
 		if ing_name == "水" or not GD.shop_by_name.has(ing_name):
 			continue
