@@ -13,7 +13,11 @@ extends CanvasLayer
 var _current_panel: String = ""
 var _player: Node = null
 var _price_draft: Dictionary = {}   # order_id -> int
-var _cook_heat: float = CookingSim.DEFAULT_HEAT
+var _live_label: Label = null
+var _scale_labels: Dictionary = {}  # 食材名 -> Label
+var _pouring: String = ""
+var _pour_time := 0.0
+var _pour_carry := 0.0
 var _selected_crop: String = "トマト"
 var _selected_amount: String = "normal"
 
@@ -27,7 +31,9 @@ func _ready() -> void:
 	GameState.state_changed.connect(_refresh)
 	_refresh()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_pour_step(delta)
+	_update_live()
 	if _player == null:
 		return
 	if _player.current_target_id != "" and not panel.visible:
@@ -57,6 +63,7 @@ func _open_panel(panel_id: String, title: String) -> void:
 	_rebuild_panel()
 
 func close_panel() -> void:
+	_pouring = ""
 	_current_panel = ""
 	panel.visible = false
 	if _player:
@@ -71,6 +78,7 @@ func _rebuild_panel() -> void:
 	match _current_panel:
 		"orders": _build_orders_panel()
 		"stove": _build_stove_panel()
+		"prep": _build_prep_panel()
 		"pc": _build_pc_panel()
 		"farm": _build_farm_panel()
 		"stall": _build_stall_panel()
@@ -155,35 +163,188 @@ func _decline_price(oid: int) -> void:
 	_rebuild_panel()
 
 func _build_stove_panel() -> void:
-	var heat_name := "弱火" if _cook_heat < 0.45 else ("中火" if _cook_heat < 0.72 else "強火")
-	_add_text("現在の火加減: %s (%.2f)" % [heat_name, _cook_heat])
-	_add_row_buttons([
-		["弱火 (0.35)", func(): _cook_heat = 0.35; _rebuild_panel()],
-		["中火 (0.55)", func(): _cook_heat = 0.55; _rebuild_panel()],
-		["強火 (0.85)", func(): _cook_heat = 0.85; _rebuild_panel()],
-	])
+	if not GameState.pan.is_empty():
+		_build_pan_controls()
+	elif not GameState.prep.is_empty():
+		_add_text("%sの材料が調理台にあります。" % GameState.prep["dish"])
+		_add_row_buttons([
+			["弱火にかける", _put_in_pan.bind(CookingSim.LOW_HEAT)],
+			["中火にかける", _put_in_pan.bind(CookingSim.DEFAULT_HEAT)],
+			["強火にかける", _put_in_pan.bind(CookingSim.HIGH_HEAT)],
+		])
+	else:
+		_add_text("鍋は空です。調理台で材料を量ってください。")
 
 	if not GameState.plates.is_empty():
-		_add_text("— 調理済み料理（自分で食べる） —")
+		_add_text("— 盛った料理（自分で食べる） —")
 		for pl in GameState.plates:
-			var pid := int(pl["id"])
-			_add_button("%s（出来%d）を食べる" % [pl["dish"], int(pl["quality"])], func():
-				GameState.eat_plate(pid)
-				_rebuild_panel()
-			)
+			_add_button("%s（出来%d）を食べる" % [pl["dish"], int(pl["quality"])], _eat.bind(int(pl["id"])))
 
-	_add_text("— 料理を作る（全%d品） —" % GameData.dishes.size())
-	for d in GameData.dishes:
-		var dn := str(d["name"])
-		var chk := GameState.can_cook(dn)
-		var ok := bool(chk.get("ok", false))
-		var suffix := "✓ 作れる" if ok else "不足: " + "、".join(chk.get("missing", []))
-		_add_button("%s（%s・%d分） [%s]" % [dn, d.get("origin", ""), int(d.get("cookMinutes", 30)), suffix], func():
-			var res := GameState.cook_dish(dn, _cook_heat)
-			if not res.get("ok", false):
-				GameState.add_log("調理不可: %s" % res.get("msg", ""))
-			_rebuild_panel()
-		)
+func _put_in_pan(heat: float) -> void:
+	GameState.put_in_pan(heat)
+	_rebuild_panel()
+
+func _eat(plate_id: int) -> void:
+	GameState.eat_plate(plate_id)
+	_rebuild_panel()
+
+func _build_pan_controls() -> void:
+	_live_label = Label.new()
+	_live_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel_body.add_child(_live_label)
+	_update_live()
+	_add_row_buttons([
+		["弱火", GameState.set_heat.bind(CookingSim.LOW_HEAT)],
+		["中火", GameState.set_heat.bind(CookingSim.DEFAULT_HEAT)],
+		["強火", GameState.set_heat.bind(CookingSim.HIGH_HEAT)],
+	])
+	_add_row_buttons([
+		["かき混ぜる", GameState.stir_pan],
+		["塩をひとつまみ(0.5g)", GameState.season_pan.bind(0.5)],
+	])
+	_add_row_buttons([
+		["火から下ろして盛る", _plate_pan],
+		["捨てる", _discard_pan],
+	])
+	_add_text("時間が経つほど火が入ります。パネルを閉じても鍋は煮え続けます。")
+
+func _plate_pan() -> void:
+	GameState.plate_pan()
+	_rebuild_panel()
+
+func _discard_pan() -> void:
+	GameState.discard_pan()
+	_rebuild_panel()
+
+func _update_live() -> void:
+	if _current_panel != "stove" or not is_instance_valid(_live_label) or GameState.pan.is_empty():
+		return
+	var pan: Dictionary = GameState.pan
+	var sim: Dictionary = pan["sim"]
+	var heat: float = float(pan["heat"])
+	var heat_name := "弱火" if heat < 0.45 else ("中火" if heat < 0.72 else "強火")
+	_live_label.text = "%s（%s）\n経過 %d分（レシピ %d分） ／ 中心温度 %d℃\n様子: %s" % [
+		pan["dish"], heat_name, int(sim["minutes"]), int(sim["recipe_min"]),
+		int(round(float(sim["core"]))), CookingSim.look(sim),
+	]
+
+# ----- 調理台（量る・切る） -----
+
+func _build_prep_panel() -> void:
+	if GameState.prep.is_empty():
+		_add_text("作る料理を選んでください。受けた注文の料理は上に出ます。")
+		var shown: Array = []
+		for o in GameState.accepted:
+			for dn in o["dishes"]:
+				if not shown.has(dn):
+					shown.append(dn)
+		for d in GameData.dishes:
+			if not shown.has(d["name"]):
+				shown.append(d["name"])
+		for dn in shown:
+			var chk := GameState.can_cook(dn)
+			var suffix := "✓" if chk.get("ok", false) else "不足: " + "、".join(chk.get("missing", []))
+			_add_button("%s [%s]" % [dn, suffix], _start_prep.bind(str(dn)))
+		return
+
+	var dish := str(GameState.prep["dish"])
+	var info := GameData.dish_info(dish)
+	var cut_spec: Dictionary = info.get("cut", {})
+	_add_text("【%s】レシピを見ながら秤で量ります（長押しで入る）。" % dish)
+	_scale_labels.clear()
+	for ing_name in (info.get("ingredients", {}) as Dictionary).keys():
+		var nm := str(ing_name)
+		var label := Label.new()
+		panel_body.add_child(label)
+		_scale_labels[nm] = label
+		var h := HBoxContainer.new()
+		var pour := Button.new()
+		pour.text = "入れる（長押し）"
+		pour.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pour.button_down.connect(_start_pour.bind(nm))
+		pour.button_up.connect(_stop_pour)
+		h.add_child(pour)
+		for delta in [1, -10]:
+			var b := Button.new()
+			b.text = "%+dg" % delta
+			b.pressed.connect(_add_grams.bind(nm, delta))
+			h.add_child(b)
+		if cut_spec.has(nm):
+			var cb := Button.new()
+			cb.text = "切る（%s）" % cut_spec[nm]
+			cb.pressed.connect(_open_cut.bind(nm, str(cut_spec[nm])))
+			h.add_child(cb)
+		panel_body.add_child(h)
+		_update_scale(nm)
+	_add_row_buttons([
+		["量り終えた（コンロで火にかける）", close_panel],
+		["やめる", _cancel_prep],
+	])
+
+func _start_prep(dish: String) -> void:
+	GameState.start_prep(dish)
+	_rebuild_panel()
+
+func _cancel_prep() -> void:
+	GameState.cancel_prep()
+	_rebuild_panel()
+
+func _start_pour(ing_name: String) -> void:
+	_pouring = ing_name
+	_pour_time = 0.0
+	_pour_carry = 0.0
+
+func _stop_pour() -> void:
+	_pouring = ""
+
+func _pour_step(delta: float) -> void:
+	if _pouring == "" or GameState.prep.is_empty():
+		_pouring = ""
+		return
+	_pour_time += delta
+	# 傾けるほど勢いがつく。やる気が低いと手元がぶれる
+	var rate := minf(200.0, 8.0 + _pour_time * _pour_time * 60.0)
+	if GameState.mood < 25.0:
+		rate *= randf_range(0.5, 2.0)
+	_pour_carry += rate * delta
+	var grams := int(_pour_carry)
+	if grams > 0:
+		_pour_carry -= grams
+		_add_grams(_pouring, grams)
+
+func _add_grams(ing_name: String, grams: int) -> void:
+	GameState.add_amount(ing_name, grams)
+	_update_scale(ing_name)
+
+func _update_scale(ing_name: String) -> void:
+	var label: Label = _scale_labels.get(ing_name)
+	if label == null or not is_instance_valid(label) or GameState.prep.is_empty():
+		return
+	var info := GameData.dish_info(str(GameState.prep["dish"]))
+	var have := "∞" if ing_name == "水" else "%dg" % int(GameState.stock.get(ing_name, 0))
+	var cut_txt := ""
+	var cuts: Dictionary = GameState.prep["cuts"]
+	if cuts.has(ing_name):
+		cut_txt = " ／ 切り %d点" % int(cuts[ing_name])
+	label.text = "%s: %dg（レシピ %dg・在庫 %s%s）" % [
+		ing_name, int(GameState.prep["amounts"].get(ing_name, 0)),
+		int(info["ingredients"][ing_name]), have, cut_txt,
+	]
+
+func _open_cut(ing_name: String, style: String) -> void:
+	_stop_pour()
+	_clear_body()
+	var board := CutBoard.new()
+	board.setup(ing_name, style, GameState.mood < 25.0)
+	board.finished.connect(_on_cut_finished.bind(ing_name))
+	panel_body.add_child(board)
+	_add_text("白い線が包丁です。マウスで位置を決めてクリック。均等に切るほど良い出来になります。")
+	_add_button("切り終える", board.finish)
+
+func _on_cut_finished(score: float, ing_name: String) -> void:
+	GameState.set_cut(ing_name, score)
+	GameState.add_log("%sを切った（%d点）" % [ing_name, int(score)])
+	_rebuild_panel()
 
 func _build_pc_panel() -> void:
 	_add_text("— 種を買う（12作物） —")

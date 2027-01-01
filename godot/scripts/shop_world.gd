@@ -151,6 +151,9 @@ func _build_shop() -> void:
 	_add_box(s, "Stove", Vector3(1.5, 0.95, 0.9), Vector3(-2.8, 0.475, -11.8), Color(0.24, 0.26, 0.28), "stove", "コンロ（調理・食事）", 0.35)
 	_add_label(s, "コンロ [E]", Vector3(-2.8, 1.55, -11.8))
 
+	_add_box(s, "CuttingBoard", Vector3(0.9, 0.08, 0.55), Vector3(1.6, 0.99, -7.8), Color(0.80, 0.66, 0.44), "prep", "調理台（量る・切る）")
+	_add_label(s, "調理台 [E]", Vector3(1.6, 1.5, -7.8))
+
 	_add_box(s, "Fridge", Vector3(1.1, 2.0, 0.85), Vector3(-4.2, 1.0, -11.8), Color(0.82, 0.86, 0.88), "", "", 0.35)
 
 	_add_box(s, "OrderBoard", Vector3(1.4, 0.9, 0.12), Vector3(-1.8, 1.65, -7.2), Color(0.32, 0.24, 0.16), "orders", "注文ボード（受付・価格調整）")

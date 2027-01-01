@@ -57,3 +57,4 @@
 | Godot 4 版を主、Roblox Studio 版を並行試作 | `godot/`（Godot 4 + GDScript）を主な移行先として構築し、並行して `roblox/`（Roblox Studio + Luau）を少しずつ構築する。ゲームデータ（CONFIG・108 料理・96 食材・12 作物・肥料）は `shared/data/*.json` を単一ソースとして `tools/export_shared_data.mjs` で書き出す | 既存 JS（Three.js + singlefile 43 MB）の物理・経路探索・照明・UI 実装コストが高いため、標準エンジン機能で効率を上げる |
 | Roblox Studio 版の一時保留 | Roblox Studio が他プロジェクトで使用中のため、`roblox/` および Roblox Studio MCP への作業は一時保留し、`godot/`（Godot 4 版）に集中する | 競合を避け、Godot 版の実装に注力するため |
 | 完成の対象は Godot 版（`godot/`） | 完成までの作業は Godot 4 版に集中する。Three.js 版（ルート直下）は参照用に残す（街の GLB・質感・計測ツールの元）。Godot 版は起動時にエラーがあったため、まず解析エラーを 0 にした（tools/godot/check_godot.sh） | Godot 版がリモートの主実装として定められている（6ab9d6d、docs/decisions.md の既存行）。README の「実装済み」は実機で確かめられていなかったため、起動で確かめる手順を先に入れる |
+| Godot 版の調理は手作業（量る・切る・鍋の時間経過） | 一覧のボタンで一発調理する画面をやめ、調理台（秤・まな板）とコンロ（鍋が経過時間で煮え、放置で焦げる）にする。火の通りはレシピ時間を基準にした進み方にする | 旧計算は中火でレシピ時間どおり作っても生焼けになった。料理を自分で行うことはユーザーの主要な要望 |

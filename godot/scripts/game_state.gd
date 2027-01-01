@@ -20,6 +20,8 @@ var mood: float = 100.0
 
 var stock: Dictionary = {}       # 食材名 -> g / 種 '種:作物名' -> 袋
 var plates: Array = []           # 料理 { id, dish, grams, kcal, quality, salt_ratio, char, core_c, reasons }
+var prep: Dictionary = {}        # 下ごしらえ中 { dish, amounts, cuts }
+var pan: Dictionary = {}         # 火にかけた鍋 { dish, amounts, cut_score, salt_added, heat, sim }
 var deliveries: Array = []       # 配送中 { items: { key: qty }, at }
 var incoming: Array = []         # 未受付の注文
 var accepted: Array = []         # 受付済み注文
@@ -59,6 +61,8 @@ func _reset_state() -> void:
 	plots = FarmSim.create_plots()
 	stock = {"米": 1000, "牛肉": 500, "玉ねぎ": 400, "塩": 200, "トマト": 450, "卵": 300, "種:トマト": 2}
 	plates.clear()
+	prep = {}
+	pan = {}
 	deliveries.clear()
 	incoming.clear()
 	accepted.clear()
@@ -191,48 +195,170 @@ func can_cook(dish_name: String) -> Dictionary:
 			missing.append("%s(不足%dg)" % [ing_name, need - have])
 	return {"ok": missing.is_empty(), "missing": missing}
 
-func cook_dish(dish_name: String, heat: float = CookingSim.DEFAULT_HEAT, minutes: float = -1.0) -> Dictionary:
-	var check := can_cook(dish_name)
-	if not check.get("ok", false):
-		return {"ok": false, "msg": "、".join(check.get("missing", []))}
-	var d := GameData.dish_info(dish_name)
-	var ings: Dictionary = d.get("ingredients", {})
-	var total_g := 0.0
-	var salt_g := 0.0
-	for ing_name in ings.keys():
-		var g := float(ings[ing_name])
-		total_g += g
-		if ing_name == "塩":
-			salt_g += g
-		elif ing_name != "水":
-			stock[ing_name] = int(stock.get(ing_name, 0)) - int(round(g))
+# ----- 下ごしらえ（量る・切る） -----
 
-	var cook_min := float(d.get("cookMinutes", 30)) if minutes < 0.0 else minutes
-	var gas := int(round(cook_min * float(GameData.config.get("fixedCosts", {}).get("gasPerCookMinute", 15))))
-	money -= gas
-	var sim := CookingSim.simulate_cooking(total_g, cook_min, heat, 0.65, salt_g)
-	var std_salt: float = float(salt_g) / maxf(0.1, float(total_g) / 100.0)
-	var cs := CookingSim.cooked_score(sim, std_salt if salt_g > 0.0 else 1.0)
+func start_prep(dish_name: String) -> bool:
+	if GameData.dish_info(dish_name).is_empty():
+		return false
+	prep = {"dish": dish_name, "amounts": {}, "cuts": {}}
+	state_changed.emit()
+	return true
+
+func cancel_prep() -> void:
+	prep = {}
+	state_changed.emit()
+
+## 秤に grams を足す（負なら戻す）。在庫より多くは量れない。量った結果の g を返す。
+func add_amount(ing_name: String, grams: int) -> int:
+	if prep.is_empty():
+		return 0
+	var amounts: Dictionary = prep["amounts"]
+	var have := 100000 if ing_name == "水" else int(stock.get(ing_name, 0))
+	var v := clampi(int(amounts.get(ing_name, 0)) + grams, 0, have)
+	amounts[ing_name] = v
+	return v
+
+func set_cut(ing_name: String, score: float) -> void:
+	if prep.is_empty():
+		return
+	(prep["cuts"] as Dictionary)[ing_name] = clampf(score, 0.0, 100.0)
+	state_changed.emit()
+
+# ----- 鍋（時間が進むと煮える） -----
+
+## 量った材料を鍋に入れて火にかける。切っていない材料は切り方 0 点。
+func put_in_pan(heat: float) -> bool:
+	if prep.is_empty() or not pan.is_empty():
+		return false
+	var dish_name := str(prep["dish"])
+	var d := GameData.dish_info(dish_name)
+	var std: Dictionary = d.get("ingredients", {})
+	var amounts: Dictionary = prep["amounts"]
+	var total := 0.0
+	var water := 0.0
+	for ing_name in amounts.keys():
+		var g := float(amounts[ing_name])
+		total += g
+		water += g if ing_name == "水" else (0.0 if ing_name == "塩" else g * 0.65)
+		if ing_name != "水":
+			stock[ing_name] = maxi(0, int(stock.get(ing_name, 0)) - int(g))
+	if total <= 0.0:
+		add_log("鍋に入れる材料を量っていない")
+		state_changed.emit()
+		return false
+	var cut_total := 0.0
+	var cut_count := 0
+	for ing_name in (d.get("cut", {}) as Dictionary).keys():
+		if not std.has(ing_name):
+			continue
+		cut_total += float((prep["cuts"] as Dictionary).get(ing_name, 0.0))
+		cut_count += 1
+	pan = {
+		"dish": dish_name,
+		"amounts": amounts.duplicate(),
+		"cut_score": 100.0 if cut_count == 0 else cut_total / cut_count,
+		"salt_added": 0.0,
+		"heat": heat,
+		"sim": CookingSim.new_state(total, water, float(d.get("cookMinutes", 30))),
+	}
+	prep = {}
+	add_log("%sを火にかけた" % dish_name)
+	state_changed.emit()
+	return true
+
+func set_heat(heat: float) -> void:
+	if not pan.is_empty():
+		pan["heat"] = heat
+		state_changed.emit()
+
+func stir_pan() -> void:
+	if not pan.is_empty():
+		(pan["sim"] as Dictionary)["stirred"] = 5
+		state_changed.emit()
+
+func season_pan(grams: float) -> bool:
+	if pan.is_empty() or float(stock.get("塩", 0)) < grams:
+		return false
+	# 塩は g 単位の整数在庫なので、端数は貯めてから引く
+	var before: float = float(pan["salt_added"])
+	pan["salt_added"] = before + grams
+	stock["塩"] = int(stock["塩"]) - (int(ceil(before + grams)) - int(ceil(before)))
+	state_changed.emit()
+	return true
+
+func discard_pan() -> void:
+	if not pan.is_empty():
+		add_log("%sを捨てた" % pan["dish"])
+		pan = {}
+		state_changed.emit()
+
+## 塩加減（レシピの塩分濃度を 1.0 とする）
+func _salt_ratio(p: Dictionary) -> float:
+	var std: Dictionary = GameData.dish_info(str(p["dish"])).get("ingredients", {})
+	var std_total := 0.0
+	for k in std.keys():
+		std_total += float(std[k])
+	var sim: Dictionary = p["sim"]
+	var salt: float = float((p["amounts"] as Dictionary).get("塩", 0)) + float(p["salt_added"])
+	var std_salt := float(std.get("塩", 0))
+	var concentrate := 1.0 + maxf(0.0, CookingSim.loss_frac(sim) - 0.15)
+	if std_salt <= 0.0:
+		return (1.0 + float(p["salt_added"]) / maxf(1.0, std_total * 0.008)) * concentrate
+	return (salt / float(sim["mass"])) / (std_salt / std_total) * concentrate
+
+## 火から下ろして皿に盛る
+func plate_pan() -> Dictionary:
+	if pan.is_empty():
+		return {}
+	var dish_name := str(pan["dish"])
+	var sim: Dictionary = pan["sim"]
+	var cs := CookingSim.cooked_score(sim, _salt_ratio(pan), float(pan["cut_score"]))
+	var kcal := 0.0
+	var amounts: Dictionary = pan["amounts"]
+	for ing_name in amounts.keys():
+		var info: Dictionary = GameData.ingredients.get(ing_name, {})
+		kcal += float(info.get("kcal", 0.0)) * float(amounts[ing_name]) / 100.0
 	var plate := {
 		"id": _next_id,
 		"dish": dish_name,
-		"grams": int(sim["mass_g"]),
-		"kcal": GameData.standard_kcal(dish_name),
+		"grams": int(round(CookingSim.final_mass(sim))),
+		"kcal": int(round(kcal)),
 		"quality": int(cs["score"]),
 		"salt_ratio": float(cs["salt_ratio"]),
 		"char": float(sim["char"]),
-		"core_c": int(sim["core_c"]),
+		"core_c": int(round(float(sim["core"]))),
 		"reasons": cs["reasons"],
 	}
 	_next_id += 1
 	plates.append(plate)
+	pan = {}
 	var rtxt := ""
 	if not (cs["reasons"] as Array).is_empty():
 		rtxt = "（" + "・".join(cs["reasons"]) + "）"
-	add_log("%sを調理（出来%d%s・ガス代%s）" % [dish_name, plate["quality"], rtxt, GameData.format_yen(gas)])
-	advance(int(round(cook_min)))
+	add_log("%sを盛った（出来%d%s）" % [dish_name, plate["quality"], rtxt])
 	state_changed.emit()
-	return {"ok": true, "plate": plate}
+	return plate
+
+## 標準の分量・中火・レシピ時間でまとめて作る（試験・模擬用。画面の操作では使わない）
+func cook_dish(dish_name: String, heat: float = CookingSim.DEFAULT_HEAT, minutes: float = -1.0) -> Dictionary:
+	var check := can_cook(dish_name)
+	if not check.get("ok", false):
+		return {"ok": false, "msg": "、".join(check.get("missing", []))}
+	if not pan.is_empty():
+		return {"ok": false, "msg": "鍋が使用中"}
+	var d := GameData.dish_info(dish_name)
+	start_prep(dish_name)
+	var ings: Dictionary = d.get("ingredients", {})
+	for ing_name in ings.keys():
+		add_amount(ing_name, int(ings[ing_name]))
+	for ing_name in (d.get("cut", {}) as Dictionary).keys():
+		set_cut(ing_name, 100.0)
+	if not put_in_pan(heat):
+		return {"ok": false, "msg": "鍋に入れられない"}
+	var cook_min := int(d.get("cookMinutes", 30)) if minutes < 0.0 else int(minutes)
+	advance(cook_min)
+	var plate := plate_pan()
+	return {"ok": not plate.is_empty(), "plate": plate}
 
 func buy_online(ing_name: String, grams: int = 500) -> bool:
 	var item: Dictionary = GameData.shop_by_name.get(ing_name, {})
@@ -508,6 +634,9 @@ func advance(minutes: int) -> void:
 	state_changed.emit()
 
 func _tick_minute() -> void:
+	if not pan.is_empty():
+		CookingSim.step(pan["sim"], float(pan["heat"]))
+		money -= int(GameData.config.get("fixedCosts", {}).get("gasPerCookMinute", 15))
 	hunger = max(0.0, hunger - 0.04)
 	if hunger < 25.0:
 		mood = max(0.0, mood - 0.05)
