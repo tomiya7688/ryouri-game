@@ -2,6 +2,8 @@ extends Node
 ## ゲーム全体の状態とルール（時間・注文・電話・調理・提供・通販・直売・畑・給油・食事・固定費）を管理する Autoload。
 
 signal state_changed
+signal served(order: Dictionary)
+signal order_received(channel: String)
 signal day_ended(report: Dictionary)
 
 const SAVE_PATH := "user://save.dat"
@@ -157,6 +159,7 @@ func _spawn_order(channel: String) -> void:
 	}
 	_next_id += 1
 	incoming.append(order)
+	order_received.emit(channel)
 	add_log("新しい注文（%s）：%s" % ["来店" if channel == "walkin" else "電話", "、".join(names)])
 
 func accept_order(order_id: int, price: int) -> bool:
@@ -781,6 +784,7 @@ func _try_serve(o: Dictionary) -> bool:
 
 	_earn(pay)
 	today["served"] = int(today.get("served", 0)) + 1
+	served.emit(o)
 	reputation = clamp(reputation + gain, 0.0, 100.0)
 	add_log("提供完了（出来%d）+%s・評判 %+d%s" % [int(round(final_q)), GameData.format_yen(pay), gain, "・文句あり" if complaint else ""])
 

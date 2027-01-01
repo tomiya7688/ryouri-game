@@ -5,12 +5,12 @@ Godot 4.x（GDScript）で構築している `ryouri-game` の主実装です。
 
 ## 起動方法
 
-1. （任意）既存 Blender GLB アセットも読み込む場合:
-   ```bash
-   node tools/sync_godot_assets.mjs
-   ```
-   （`godot/models/*.glb` は `.gitignore` 対象で、リポジトリを肥大化させません）
-2. Godot 4.4 以降で `godot/project.godot` を開き、再生（F5）
+Godot 4.4 以降で `godot/project.godot` を開き、再生（F5）。
+店のモデルは `assets/shop.glb`（同梱）。作り直すとき:
+
+```bash
+blender -b --factory-startup --python tools/blender/build_shop.py -- godot/assets
+```
 
 ## 検証
 

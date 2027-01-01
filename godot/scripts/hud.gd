@@ -32,12 +32,24 @@ func _ready() -> void:
 	close_btn.pressed.connect(close_panel)
 	GameState.state_changed.connect(_refresh)
 	GameState.day_ended.connect(_on_day_ended)
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.09, 0.08, 0.07, 0.98)
-	box.border_color = Color(0.75, 0.55, 0.3)
-	box.set_border_width_all(2)
-	box.set_corner_radius_all(8)
-	panel.add_theme_stylebox_override("panel", box)
+	right_label.custom_minimum_size = Vector2(290, 0)
+	var ui := UiTheme.make()
+	for c in get_children():
+		if c is Control:
+			(c as Control).theme = ui
+	prompt_label.add_theme_color_override("font_color", Color(1.0, 0.95, 0.82))
+	prompt_label.add_theme_color_override("font_outline_color", Color(0.12, 0.06, 0.04))
+	prompt_label.add_theme_constant_override("outline_size", 8)
+	var dot := ColorRect.new()
+	dot.color = Color(1.0, 0.96, 0.86, 0.85)
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot.set_anchors_preset(Control.PRESET_CENTER)
+	dot.offset_left = -3
+	dot.offset_top = -3
+	dot.offset_right = 3
+	dot.offset_bottom = 3
+	add_child(dot)
+	move_child(dot, panel.get_index())
 	_refresh()
 
 func _process(delta: float) -> void:
@@ -586,43 +598,37 @@ func _build_phone_panel() -> void:
 	)
 
 func _refresh() -> void:
-	var ring_txt := " 【着信中!】" if not GameState.ringing.is_empty() else ""
-	status_label.text = "%s%s\n%s ／ 天気: %s（明日予報: %s）\n所持金: %s ／ 評判: %d\n燃料: %.1fL ／ 空腹: %d ／ やる気: %d" % [
-		GameState.fmt_time(),
-		ring_txt,
-		"店（一膳食堂）" if GameState.location == "shop" else "畑",
-		GameData.weather_label(GameState.weather),
-		GameData.weather_label(GameState.weather_forecast),
-		GameData.format_yen(GameState.money),
-		int(round(GameState.reputation)),
-		GameState.fuel,
-		int(round(GameState.hunger)),
-		int(round(GameState.mood)),
+	var lines: Array[String] = [
+		"%s　%s%s" % [GameState.fmt_time(), GameData.weather_label(GameState.weather), "（畑）" if GameState.location == "farm" else ""],
+		"%s　評判 %d" % [GameData.format_yen(GameState.money), int(round(GameState.reputation))],
+		"空腹 %d　やる気 %d" % [int(round(GameState.hunger)), int(round(GameState.mood))],
 	]
-	var r_lines: Array[String] = []
-	r_lines.append("【受付済み注文】%d件" % GameState.accepted.size())
-	for o in GameState.accepted:
-		r_lines.append("・%s (%s)" % ["、".join(o["dishes"]), GameData.format_yen(o["price"])])
-	r_lines.append("【注文ボード】%d / 【配送中】%d / 【直売】%d" % [
-		GameState.incoming.size(),
-		GameState.deliveries.size(),
-		GameState.listings.size(),
-	])
-	r_lines.append("【調理済み料理】%d皿" % GameState.plates.size())
-	for pl in GameState.plates:
-		r_lines.append("・%s（出来%d）" % [pl["dish"], int(pl["quality"])])
-	r_lines.append("【直近の口コミ】")
-	var start: int = max(0, GameState.reviews.size() - 3)
-	if GameState.reviews.is_empty():
-		r_lines.append("まだない")
-	else:
-		for i in range(GameState.reviews.size() - 1, start - 1, -1):
-			var rv: Dictionary = GameState.reviews[i]
-			r_lines.append("★%d %s: %s" % [int(rv["stars"]), rv["dish"], rv["text"]])
-	right_label.text = "\n".join(r_lines)
+	# 燃料と予報は、必要になる場面だけ出す
+	if GameState.location == "farm" or GameState.fuel < 12.0:
+		lines.append("燃料 %.1fL　明日の予報 %s" % [GameState.fuel, GameData.weather_label(GameState.weather_forecast)])
+	if not GameState.ringing.is_empty():
+		lines.append("☎ 電話が鳴っている")
+	status_label.text = "\n".join(lines)
 
-	var l_start: int = max(0, GameState.logs.size() - 6)
-	var recent_logs: Array[String] = []
-	for i in range(l_start, GameState.logs.size()):
-		recent_logs.append(GameState.logs[i])
-	log_label.text = "\n".join(recent_logs)
+	var r: Array[String] = []
+	for o in GameState.accepted:
+		r.append("受注　%s　%s" % ["、".join(o["dishes"]), GameData.format_yen(o["price"])])
+	if not GameState.incoming.is_empty():
+		r.append("注文ボードに %d 件" % GameState.incoming.size())
+	for pl in GameState.plates:
+		r.append("皿　%s（出来 %d）" % [pl["dish"], int(pl["quality"])])
+	if not GameState.pan.is_empty():
+		r.append("火にかけ中　%s" % GameState.pan["dish"])
+	if not GameState.deliveries.is_empty():
+		r.append("配送中 %d 件" % GameState.deliveries.size())
+	if not GameState.reviews.is_empty():
+		var rv: Dictionary = GameState.reviews.back()
+		r.append("口コミ ★%d　%s" % [int(rv["stars"]), rv["text"]])
+	right_label.text = "\n".join(r)
+	($TopRight as Control).visible = not r.is_empty()
+	($TopRight as Control).reset_size()
+
+	var recent: Array[String] = []
+	for i in range(maxi(0, GameState.logs.size() - 3), GameState.logs.size()):
+		recent.append(GameState.logs[i])
+	log_label.text = "\n".join(recent)
