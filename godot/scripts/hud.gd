@@ -33,6 +33,19 @@ func _ready() -> void:
 	GameState.state_changed.connect(_refresh)
 	GameState.day_ended.connect(_on_day_ended)
 	right_label.custom_minimum_size = Vector2(290, 0)
+	_step_label = Label.new()
+	_step_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_step_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_step_label.offset_top = 14
+	_step_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_step_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_step_label.custom_minimum_size = Vector2(520, 0)
+	_step_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_step_label.add_theme_color_override("font_color", Color(1.0, 0.95, 0.82))
+	_step_label.add_theme_color_override("font_outline_color", Color(0.12, 0.06, 0.04))
+	_step_label.add_theme_constant_override("outline_size", 8)
+	add_child(_step_label)
+	move_child(_step_label, panel.get_index())
 	var ui := UiTheme.make()
 	for c in get_children():
 		if c is Control:
@@ -134,17 +147,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		if GameState.load_game():
 			close_panel()
 			GameState.add_log("読み込んだ")
+	elif event.keycode == KEY_M:
+		Sfx.toggle_mute()
 	elif event.keycode == KEY_F1:
 		_open_panel("start", "操作説明")
 
 const HELP := """WASD: 移動　マウス: 見回す　E: 使う　G: 掴む／置く　T: 30分待つ
-F5: 保存　F9: 読み込み　F1: この説明　Esc: 閉じる
+F5: 保存　F9: 読み込み　M: 音を消す　F1: この説明　Esc: 閉じる
 
 【営業の流れ】
 1. 注文ボードか電話で注文を受け、値段を決める
 2. PC通販・畑・魚市場で材料をそろえる
 3. 調理台で量って切り、コンロで火にかけて、皿に盛る
-4. 翌日の夕方に客が来る。皿がそろっていれば提供される"""
+4. 翌日の夕方に客が来る。皿がそろっていれば提供される
+畑へは店の前の軽トラで行く（ガソリンと 30 分かかる）。画面上に次にやることが出る"""
 
 func _build_start_panel() -> void:
 	_add_text(HELP)
@@ -419,6 +435,7 @@ func _open_cut(ing_name: String, style: String) -> void:
 	_clear_body()
 	var board := CutBoard.new()
 	board.setup(ing_name, style, GameState.mood < 25.0)
+	board.chopped.connect(Sfx.play.bind("chop", -4.0))
 	board.finished.connect(_on_cut_finished.bind(ing_name))
 	panel_body.add_child(board)
 	_add_text("白い線が包丁です。マウスで位置を決めてクリック。均等に切るほど良い出来になります。")
@@ -430,6 +447,16 @@ func _on_cut_finished(score: float, ing_name: String) -> void:
 	_rebuild_panel()
 
 func _build_pc_panel() -> void:
+	var short := GameState.missing_for_orders()
+	if not short.is_empty():
+		var parts: Array[String] = []
+		for ing in short.keys():
+			parts.append("%s %dg" % [ing, short[ing]])
+		_add_text("受けた注文に足りない物: " + "、".join(parts))
+		_add_button("足りない食材をまとめて注文", func():
+			GameState.buy_missing()
+			_rebuild_panel()
+		)
 	_add_text("— 種を買う（12作物） —")
 	for crop_name in GameData.crops.keys():
 		var spec: Dictionary = GameData.crops[crop_name]
@@ -597,6 +624,8 @@ func _build_phone_panel() -> void:
 		_rebuild_panel()
 	)
 
+var _step_label: Label
+
 func _refresh() -> void:
 	var lines: Array[String] = [
 		"%s　%s%s" % [GameState.fmt_time(), GameData.weather_label(GameState.weather), "（畑）" if GameState.location == "farm" else ""],
@@ -609,6 +638,7 @@ func _refresh() -> void:
 	if not GameState.ringing.is_empty():
 		lines.append("☎ 電話が鳴っている")
 	status_label.text = "\n".join(lines)
+	_step_label.text = GameState.next_step() if GameState.running else ""
 
 	var r: Array[String] = []
 	for o in GameState.accepted:

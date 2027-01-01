@@ -213,6 +213,75 @@ func can_cook(dish_name: String) -> Dictionary:
 			missing.append("%s(不足%dg)" % [ing_name, need - have])
 	return {"ok": missing.is_empty(), "missing": missing}
 
+# ----- 案内 -----
+
+## 受けた注文のうち、まだ皿がない料理の一覧
+func pending_dishes() -> Array[String]:
+	var ready: Dictionary = {}
+	for pl in plates:
+		ready[pl["dish"]] = int(ready.get(pl["dish"], 0)) + 1
+	if not pan.is_empty():
+		ready[pan["dish"]] = int(ready.get(pan["dish"], 0)) + 1
+	var out: Array[String] = []
+	for o in accepted:
+		for dish in o["dishes"]:
+			if int(ready.get(dish, 0)) > 0:
+				ready[dish] = int(ready[dish]) - 1
+			else:
+				out.append(str(dish))
+	return out
+
+## pending_dishes を作るのに足りない食材（在庫と配送中を引いた g）
+func missing_for_orders(include_deliveries: bool = true) -> Dictionary:
+	var need: Dictionary = {}
+	for dish in pending_dishes():
+		var ings: Dictionary = GameData.dish_info(dish).get("ingredients", {})
+		for ing in ings.keys():
+			if ing != "水":
+				need[ing] = int(need.get(ing, 0)) + int(ings[ing])
+	var coming: Dictionary = {}
+	if include_deliveries:
+		for d in deliveries:
+			for ing in (d.get("items", {}) as Dictionary).keys():
+				coming[ing] = int(coming.get(ing, 0)) + int(d["items"][ing])
+	var out: Dictionary = {}
+	for ing in need.keys():
+		var short := int(need[ing]) - int(stock.get(ing, 0)) - int(coming.get(ing, 0))
+		if short > 0:
+			out[ing] = short
+	return out
+
+## 足りない食材を 100g 単位でまとめて通販する。注文した品数を返す
+func buy_missing() -> int:
+	var missing := missing_for_orders()
+	var count := 0
+	for ing in missing.keys():
+		if buy_online(ing, int(ceil(float(missing[ing]) / 100.0)) * 100):
+			count += 1
+	return count
+
+## 画面上に出す「次にやること」
+func next_step() -> String:
+	if not ringing.is_empty():
+		return "電話が鳴っています。黒電話を調べて出てください"
+	if not pan.is_empty():
+		return "コンロで「%s」の火加減を見て、頃合いで盛ってください" % pan["dish"]
+	if not prep.is_empty():
+		return "調理台で量って切ったら、鍋に入れてください（%s）" % prep["dish"]
+	if not incoming.is_empty():
+		return "厨房の左の注文ボードで、注文を受けるか決めてください"
+	var todo := pending_dishes()
+	if not todo.is_empty():
+		var short := missing_for_orders()
+		if not short.is_empty():
+			return "材料が %d 品足りません。PC の「まとめて注文」か買い物へ" % short.size()
+		if not missing_for_orders(false).is_empty():
+			return "配送を待っています（T で 30 分進む）"
+		return "調理台で「%s」を作ってください" % todo[0]
+	if not accepted.is_empty():
+		return "料理はそろいました。客が来るのを待ちます（T で 30 分進む）"
+	return "注文を待ちます。畑の世話や買い物に行くこともできます（T で 30 分進む）"
+
 # ----- 下ごしらえ（量る・切る） -----
 
 func start_prep(dish_name: String) -> bool:
@@ -784,6 +853,9 @@ func _try_serve(o: Dictionary) -> bool:
 
 	_earn(pay)
 	today["served"] = int(today.get("served", 0)) + 1
+	o["final_q"] = int(round(final_q))
+	o["verdict"] = verdict
+	o["complaint"] = complaint
 	served.emit(o)
 	reputation = clamp(reputation + gain, 0.0, 100.0)
 	add_log("提供完了（出来%d）+%s・評判 %+d%s" % [int(round(final_q)), GameData.format_yen(pay), gain, "・文句あり" if complaint else ""])

@@ -398,25 +398,6 @@ for x in (-31, -17.5, -4.5, 12, 27):
         ball(random.choice(["leaf", "leaf", "ceramic_green"]), random.uniform(0.3, 0.55),
              (x + random.uniform(-0.8, 0.8), 2.8 + random.uniform(-0.35, 0.8), 7.6 + random.uniform(-0.6, 0.6)), 0.85, 8)
 
-# 軽トラック（車）: 長手は z
-cx, cz = -9.0, 1.0
-box("car_trim", (1.8, 0.35, 3.9), (cx, 0.55, cz), 0.12)
-box("car_body", (1.76, 0.95, 1.45), (cx, 1.2, cz - 1.15), 0.28)
-box("screen", (1.5, 0.45, 0.04), (cx, 1.38, cz - 1.89), 0.02)
-for sx in (-0.89, 0.89):
-    box("screen", (0.03, 0.42, 0.8), (cx + sx, 1.38, cz - 1.15), 0.01)
-    box("car_body", (0.08, 0.42, 2.25), (cx + sx, 0.93, cz + 0.75), 0.03)
-    for dz in (-1.25, 1.3):
-        tire = cyl("black", 0.34, 0.24, (cx + sx * 1.02, 0.34, cz + dz), 18)
-        tire.rotation_euler = (0, math.pi / 2, 0)
-        hub = cyl("steel", 0.15, 0.26, (cx + sx * 1.02, 0.34, cz + dz), 14)
-        hub.rotation_euler = (0, math.pi / 2, 0)
-    ball("lantern_white", 0.1, (cx + sx * 0.68, 0.95, cz - 1.9), 1.0, 10)
-box("car_body", (1.8, 0.42, 0.08), (cx, 0.93, cz + 1.9), 0.03)
-box("wood_light", (1.0, 0.4, 0.8), (cx, 0.98, cz + 0.9), 0.04)
-for _ in range(14):
-    ball("leaf", 0.13, (cx + random.uniform(-0.35, 0.35), 1.24, cz + 0.9 + random.uniform(-0.25, 0.25)), 0.8, 9)
-
 # 給油機
 box("cloth_red", (0.9, 1.6, 0.6), (-13.5, 0.85, -2.8), 0.12)
 box("paper", (0.66, 0.4, 0.03), (-13.5, 1.3, -2.48), 0.02)
@@ -522,6 +503,28 @@ def customer():
         ball("black", 0.028, (sx * 0.055, 0.79, -0.166), 1.0, 8)
 
 
+# 軽トラック（車）: 長手は z。畑にも同じ物を置くので別の物にする
+def truck():
+    cx, cz = -9.0, 1.0
+    box("car_trim", (1.8, 0.35, 3.9), (cx, 0.55, cz), 0.12)
+    box("car_body", (1.76, 0.95, 1.45), (cx, 1.2, cz - 1.15), 0.28)
+    box("screen", (1.5, 0.45, 0.04), (cx, 1.38, cz - 1.89), 0.02)
+    for sx in (-0.89, 0.89):
+        box("screen", (0.03, 0.42, 0.8), (cx + sx, 1.38, cz - 1.15), 0.01)
+        box("car_body", (0.08, 0.42, 2.25), (cx + sx, 0.93, cz + 0.75), 0.03)
+        for dz in (-1.25, 1.3):
+            tire = cyl("black", 0.34, 0.24, (cx + sx * 1.02, 0.34, cz + dz), 18)
+            tire.rotation_euler = (0, math.pi / 2, 0)
+            hub = cyl("steel", 0.15, 0.26, (cx + sx * 1.02, 0.34, cz + dz), 14)
+            hub.rotation_euler = (0, math.pi / 2, 0)
+        ball("lantern_white", 0.1, (cx + sx * 0.68, 0.95, cz - 1.9), 1.0, 10)
+    box("car_body", (1.8, 0.42, 0.08), (cx, 0.93, cz + 1.9), 0.03)
+    box("wood_light", (1.0, 0.4, 0.8), (cx, 0.98, cz + 0.9), 0.04)
+    for _ in range(14):
+        ball("leaf", 0.13, (cx + random.uniform(-0.35, 0.35), 1.24, cz + 0.9 + random.uniform(-0.25, 0.25)), 0.8, 9)
+
+
+group("Truck", truck, (-9.0, 0.0, 1.0))
 group("Pan", pan, (-0.9, 1.0, -7.8))
 group("Plate", plate, (0.0, 0.975, -7.8))
 group("TomatoProp", tomato, (0.4, 1.025, -7.72))

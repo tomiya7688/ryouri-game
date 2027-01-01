@@ -4,7 +4,9 @@ extends Node3D
 var _sun: DirectionalLight3D
 var _lamp_lights: Array[OmniLight3D] = []
 var _walkers: Array[Dictionary] = []
-var _plot_visuals: Array[Dictionary] = []
+var _farm: FarmScene
+var _location := ""
+var _sizzle_heat := -1.0
 var _env: Environment
 var _sky: ProceduralSkyMaterial
 var _model: Node3D
@@ -26,6 +28,7 @@ func _ready() -> void:
 	_build_districts()
 	_build_farm_area()
 	_build_walkers()
+	_build_town_bounds()
 	_build_cooking_effects()
 	GameState.state_changed.connect(_on_state_changed)
 	GameState.served.connect(_on_served)
@@ -33,6 +36,7 @@ func _ready() -> void:
 	_on_state_changed()
 
 func _on_state_changed() -> void:
+	_follow_location()
 	_update_time_lighting()
 	_update_farm_visuals()
 	_update_food()
@@ -41,6 +45,13 @@ func _process(delta: float) -> void:
 	_time += delta
 	_update_walkers(delta)
 	_update_cooking_effects()
+	var heat := 0.0 if GameState.pan.is_empty() else float(GameState.pan["heat"])
+	if heat != _sizzle_heat:
+		_sizzle_heat = heat
+		Sfx.set_sizzle(heat)
+	for g in _guests:
+		# 食べている間は軽くうなずく
+		(g["node"] as Node3D).rotation.x = -absf(sin(_time * 2.6 + (g["node"] as Node3D).position.x)) * 0.09
 	for i in range(_guests.size() - 1, -1, -1):
 		_guests[i]["left"] = float(_guests[i]["left"]) - delta
 		if float(_guests[i]["left"]) <= 0.0:
@@ -449,7 +460,7 @@ func _update_food() -> void:
 
 # ----- 客 -----
 
-func _spawn_guest(seat: Vector3, seconds: float) -> void:
+func _spawn_guest(seat: Vector3, seconds: float) -> Node3D:
 	var src := _model.find_child("Customer", true, false) as Node3D
 	var g := src.duplicate() as Node3D
 	g.visible = true
@@ -459,6 +470,7 @@ func _spawn_guest(seat: Vector3, seconds: float) -> void:
 	var hair := [Color(0.08, 0.05, 0.04), Color(0.35, 0.18, 0.08), Color(0.72, 0.72, 0.74)].pick_random() as Color
 	_tint(g, {"shirt": shirt, "hair": hair})
 	_guests.append({"node": g, "left": seconds})
+	return g
 
 func _tint(node: Node, colors: Dictionary) -> void:
 	if node is MeshInstance3D:
@@ -480,10 +492,29 @@ func _free_seat() -> Vector3:
 			return Vector3(x, 0.71, -6.75)
 	return Vector3(-0.8, 0.71, -6.75)
 
-func _on_served(_order: Dictionary) -> void:
-	_spawn_guest(_free_seat(), 30.0)
+func _on_served(order: Dictionary) -> void:
+	var seat := _free_seat()
+	var node := _spawn_guest(seat, 30.0)
+	var q := int(order.get("final_q", 70))
+	var words := "おいしい！" if q >= 80 else ("ごちそうさま" if q >= 50 else "うーん…")
+	if str(order.get("verdict", "")) == "underFed":
+		words = "ちょっと足りないな"
+	elif order.get("complaint", false):
+		words = "ねえ、ひとこと言っていい？"
+	var bubble := Label3D.new()
+	bubble.text = words
+	bubble.font_size = 72
+	bubble.pixel_size = 0.0028
+	bubble.outline_size = 22
+	bubble.modulate = Color(0.16, 0.08, 0.05)
+	bubble.outline_modulate = Color(0.98, 0.94, 0.82)
+	bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	bubble.position = Vector3(0, 1.22, 0)
+	node.add_child(bubble)
+	Sfx.play("coin" if q >= 50 else "sad")
 
 func _on_order_received(channel: String) -> void:
+	Sfx.play("phone" if channel == "phone" else "bell")
 	if channel == "walkin" and _guests.size() < 4:
 		_spawn_guest(_free_seat(), 12.0)
 
@@ -524,72 +555,46 @@ func _build_districts() -> void:
 	_add_label(d, "魚市場 [E]", Vector3(0.0, 2.1, -22.2))
 
 func _build_farm_area() -> void:
-	var f := Node3D.new()
-	f.name = "FarmArea"
-	f.position = Vector3(20, 0, -10)
-	add_child(f)
-	_plot_visuals.clear()
-	for i in range(FarmSim.PLOT_COUNT):
-		var col := i % 4
-		var row := int(i / 4)
-		var p := Vector3(col * 2.2, 0.12, row * 2.2)
-		var soil_body := _add_box(f, "Plot_%d" % i, Vector3(1.8, 0.24, 1.8), p, Color(0.36, 0.24, 0.15), "farm", "畑（12区画管理）")
-		var soil_mesh := soil_body.get_child(0) as MeshInstance3D
-
-		var crop_mi := MeshInstance3D.new()
-		var c_box := BoxMesh.new()
-		c_box.size = Vector3(0.85, 0.9, 0.85)
-		crop_mi.mesh = c_box
-		crop_mi.material_override = _make_mat(Color(0.24, 0.62, 0.26), 0.7)
-		crop_mi.position = Vector3(0, 0.55, 0)
-		crop_mi.visible = false
-		soil_body.add_child(crop_mi)
-
-		var weed_mi := MeshInstance3D.new()
-		var w_box := BoxMesh.new()
-		w_box.size = Vector3(1.4, 0.22, 0.25)
-		weed_mi.mesh = w_box
-		weed_mi.material_override = _make_mat(Color(0.42, 0.52, 0.20), 0.85)
-		weed_mi.position = Vector3(0, 0.2, 0.65)
-		weed_mi.visible = false
-		soil_body.add_child(weed_mi)
-
-		var pest_mi := MeshInstance3D.new()
-		var p_box := BoxMesh.new()
-		p_box.size = Vector3(0.28, 0.28, 0.28)
-		pest_mi.mesh = p_box
-		pest_mi.material_override = _make_mat(Color(0.90, 0.20, 0.18), 0.4)
-		pest_mi.position = Vector3(0.55, 0.45, -0.55)
-		pest_mi.visible = false
-		soil_body.add_child(pest_mi)
-
-		_plot_visuals.append({"soil": soil_mesh, "crop": crop_mi, "weed": weed_mi, "pest": pest_mi})
-	_add_label(f, "畑 [E]", Vector3(3.3, 1.4, -1.2))
+	_farm = FarmScene.new()
+	add_child(_farm)
+	var truck := (_model.find_child("Truck", true, false) as Node3D).duplicate() as Node3D
+	_farm.add_child(truck)
+	truck.position = Vector3(2.9, 0.0, 10.5)
+	_farm._solid(Vector3(1.9, 1.6, 3.9), Vector3(2.9, 0.8, 10.5), "car", "軽トラで店へ帰る")
 
 func _update_farm_visuals() -> void:
-	for i in range(mini(_plot_visuals.size(), GameState.plots.size())):
-		var vis: Dictionary = _plot_visuals[i]
-		var plot: Dictionary = GameState.plots[i]
-		var soil := vis["soil"] as MeshInstance3D
-		if soil:
-			var m_frac := snappedf(clampf(float(plot.get("moisture", 50.0)) / 100.0, 0.0, 1.0), 0.1)
-			soil.material_override = Art.mat(Color(0.52, 0.36, 0.22).lerp(Color(0.20, 0.13, 0.08), m_frac), 4)
-		var crop_mi := vis["crop"] as MeshInstance3D
-		var crop_name := str(plot.get("crop", ""))
-		if crop_mi:
-			if crop_name == "":
-				crop_mi.visible = false
-			else:
-				var g := clampf(float(plot.get("growth", 0.0)), 0.12, 1.0)
-				crop_mi.visible = true
-				crop_mi.scale = Vector3(0.45 + g * 0.65, 0.2 + g * 0.9, 0.45 + g * 0.65)
-				crop_mi.position.y = 0.12 + 0.45 * crop_mi.scale.y
-		var weed_mi := vis["weed"] as MeshInstance3D
-		if weed_mi:
-			weed_mi.visible = float(plot.get("weed", 0.0)) > 20.0
-		var pest_mi := vis["pest"] as MeshInstance3D
-		if pest_mi:
-			pest_mi.visible = bool(plot.get("pest", false))
+	_farm.refresh(GameState.plots)
+
+## 車で移動したら、プレイヤーを行き先へ運ぶ
+func _follow_location() -> void:
+	if _location == GameState.location:
+		return
+	var first := _location == ""
+	_location = GameState.location
+	var player := get_node_or_null("../Player") as Node3D
+	if player == null:
+		return
+	if _location == "farm":
+		player.global_position = FarmScene.ARRIVAL
+		player.rotation.y = 0.0
+	elif not first:
+		player.global_position = Vector3(-7.4, 0.15, 1.0)
+		player.rotation.y = -PI * 0.5
+	if not first:
+		Sfx.play("engine")
+
+## 町の外へ落ちないようにする見えない壁
+func _build_town_bounds() -> void:
+	for spec in [[Vector3(0, 1.5, -46), Vector3(112, 3, 0.4)], [Vector3(0, 1.5, 21), Vector3(112, 3, 0.4)],
+			[Vector3(-55, 1.5, -12), Vector3(0.4, 3, 68)], [Vector3(55, 1.5, -12), Vector3(0.4, 3, 68)]]:
+		var body := StaticBody3D.new()
+		body.position = spec[0]
+		var col := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = spec[1]
+		col.shape = shape
+		body.add_child(col)
+		add_child(body)
 
 func _part(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

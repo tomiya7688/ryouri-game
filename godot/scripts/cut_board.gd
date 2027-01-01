@@ -2,6 +2,7 @@ class_name CutBoard
 extends Control
 ## まな板。食材の上で包丁の位置を決めてクリックすると切れる。回数と均等さで出来が決まる。
 
+signal chopped
 signal finished(score: float)
 
 const CUTS_BY_STYLE := {
@@ -39,6 +40,7 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 func cut_at(x: float) -> void:
+	chopped.emit()
 	if shaky:
 		x += _rng.randf_range(-0.05, 0.05)
 	if x <= 0.01 or x >= 0.99:

@@ -12,6 +12,11 @@ Godot 4.4 以降で `godot/project.godot` を開き、再生（F5）。
 blender -b --factory-startup --python tools/blender/build_shop.py -- godot/assets
 ```
 
+## 遊び方のメモ
+
+- 画面上に「次にやること」が出る。受けた注文に足りない食材は、PC の「まとめて注文」で買える。
+- 畑へは店の前の軽トラで行く。M で音を消せる。
+
 ## 検証
 
 `GODOT=<Godot 4.4> tools/godot/check_godot.sh`（`godot/tests/*_test.gd` を全部実行）

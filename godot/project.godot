@@ -19,6 +19,7 @@ config/features=PackedStringArray("4.4", "Forward Plus")
 
 GameData="*res://scripts/game_data.gd"
 GameState="*res://scripts/game_state.gd"
+Sfx="*res://scripts/sfx.gd"
 
 [display]
 
