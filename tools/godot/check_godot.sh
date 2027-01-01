@@ -15,4 +15,7 @@ if grep -q "ERROR" "$LOG"; then grep "ERROR" "$LOG" | sort | uniq -c; echo "NG: 
 # 1 日の試験（注文 → 通販 → 調理 → 提供）。RESULT: OK 以外は失敗
 timeout 200 "$G" --headless --path "$ROOT/godot" -s res://tests/play_day_test.gd >"$LOG.day" 2>&1
 if ! grep -q "RESULT: OK" "$LOG.day"; then grep "FAIL\|RESULT\|ERROR" "$LOG.day" | head -20; echo "NG: 1 日の試験（ログ: $LOG.day）"; exit 1; fi
-echo "OK: エラーなし（起動 300 フレーム）・1 日の試験 OK"
+# 畑の試験（種 → 植える → 水・肥料 → 収穫 → 出荷）
+timeout 200 "$G" --headless --path "$ROOT/godot" -s res://tests/farm_test.gd >"$LOG.farm" 2>&1
+if ! grep -q "RESULT: OK" "$LOG.farm"; then grep "FAIL\|RESULT\|ERROR" "$LOG.farm" | head -20; echo "NG: 畑の試験（ログ: $LOG.farm）"; exit 1; fi
+echo "OK: エラーなし（起動 300 フレーム）・1 日の試験 OK・畑の試験 OK"

@@ -30,7 +30,13 @@
 
 変更内容に応じて以下を実行し、結果を確認する。
 
-1. **ビルド**: `npm run build` がエラーなく通る
+### 4.0 Godot 版（`godot/`）の完了条件
+
+- `GODOT=<Godot 4.4 の実行ファイル> tools/godot/check_godot.sh` が OK（解析エラー 0、起動時の ERROR 0、1 日の試験 `godot/tests/play_day_test.gd` が RESULT: OK）。
+- 機能を足したら、試験に項目を 1 つ以上足す。試験を弱めて通さない。
+- 以下の §4.1〜§4.4 は、Three.js 版（ルート直下の `src/`）に触ったときだけ行う。
+
+1. **ビルド**（Three.js 版に触ったとき）: `npm run build` がエラーなく通る
 2. **デバッグ混入チェック**: `src/main.js` に `__dbg` が残っていない（0 件）
 3. **ロジック・経済の確認**（ゲームロジックやデータを触った場合）:
    - `node tools/sim/economy_check.mjs` を実行して破綻や異常値がないことを確認
