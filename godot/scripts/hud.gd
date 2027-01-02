@@ -589,9 +589,28 @@ func _build_food_shop_panel(shop_name: String, items: Array) -> void:
 			GameState.buy_and_eat(nm, cost, hg, mg)
 			_rebuild_panel()
 		)
+	_build_store_goods("supermarket" if shop_name == "スーパー" else "convenience")
+
+## 町の店の材料棚。受けた注文に足りない物はまとめて買える
+func _build_store_goods(store_id: String) -> void:
+	var items := GameState.store_items(store_id)
+	_add_text("— 材料を買う（500g・その場で在庫に入る） —")
+	var short := GameState.missing_for_orders()
+	var here: Array = short.keys().filter(func(n): return items.has(n))
+	if not here.is_empty():
+		_add_button("足りない食材をここで買う（%s）" % "、".join(here), func():
+			for ing in here:
+				GameState.buy_at_store(store_id, ing, int(ceil(float(short[ing]) / 100.0)) * 100)
+			_rebuild_panel()
+		)
+	for nm in items:
+		_add_button("%s 500g（%s・在庫 %dg）" % [nm, GameData.format_yen(GameState.store_price(store_id, nm, 500)), int(GameState.stock.get(nm, 0))], func():
+			GameState.buy_at_store(store_id, nm, 500)
+			_rebuild_panel()
+		)
 
 func _build_farm_stand_panel() -> void:
-	_add_text("農産物直売所：在庫食材をその場で買い取ってもらえます（通販基準の 1.1 倍）。")
+	_add_text("農産物直売所：野菜を買えます。在庫の食材は通販の 8 割で買い取ってもらえます。")
 	var any := false
 	for k in GameState.stock.keys():
 		if str(k).begins_with("種:") or int(GameState.stock[k]) < 100:
@@ -599,13 +618,14 @@ func _build_farm_stand_panel() -> void:
 		any = true
 		var nm := str(k)
 		var item: Dictionary = GameData.shop_by_name.get(nm, {})
-		var earn := int(round(float(item.get("price", 150)) * 1.1))
+		var earn := int(round(float(item.get("price", 150)) * GameState.FARM_STAND_BUY_RATE))
 		_add_button("%s 100g を出荷（+%s / 在庫 %dg）" % [nm, GameData.format_yen(earn), int(GameState.stock[nm])], func():
 			GameState.sell_to_farm_stand(nm, 100)
 			_rebuild_panel()
 		)
 	if not any:
 		_add_text("出荷できる食材（100g 以上）がありません。")
+	_build_store_goods("farm_stand")
 
 func _build_fish_market_panel() -> void:
 	_add_text("海辺の魚市場：魚介類を通販の 8 割で即仕入れできます（10 分経過）。")

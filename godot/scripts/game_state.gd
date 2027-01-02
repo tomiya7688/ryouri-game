@@ -15,6 +15,12 @@ const SAVE_KEYS := ["now", "money", "reputation", "location", "weather", "weathe
 
 const DAY := 1440
 
+# 町の店の材料の値段（通販を 1.0 とする）。その場で手に入る分だけ高い
+const STORE_RATES := {"convenience": 1.5, "supermarket": 1.2, "farm_stand": 1.1}
+const CONVENIENCE_ITEMS := ["米", "卵", "牛乳", "塩", "玉ねぎ", "小麦粉", "豚肉", "鶏肉"]
+# 直売所の買い取り値（通販を 1.0 とする）。1.0 を超えると買って売るだけで増える
+const FARM_STAND_BUY_RATE := 0.8
+
 var rng := RandomNumberGenerator.new()
 var now: int = 6 * 60
 var money: int = 3000000
@@ -615,13 +621,40 @@ func buy_and_eat(item_name: String, cost: int, hunger_gain: float, mood_gain: fl
 	state_changed.emit()
 	return true
 
+## 町の店に並ぶ材料。スーパーは 1 時間で届く品すべて、直売所は畑の作物
+func store_items(store_id: String) -> Array[String]:
+	var names: Array = []
+	match store_id:
+		"convenience": names = CONVENIENCE_ITEMS
+		"supermarket": names = GameData.shop_by_name.keys().filter(func(n): return int(GameData.shop_by_name[n].get("hours", 1)) <= 1)
+		"farm_stand": names = GameData.crops.keys()
+	var out: Array[String] = []
+	for n in names:
+		if GameData.shop_by_name.has(n):
+			out.append(str(n))
+	return out
+
+func store_price(store_id: String, ing_name: String, grams: int) -> int:
+	var item: Dictionary = GameData.shop_by_name.get(ing_name, {})
+	return int(round(float(item.get("price", 0)) * float(STORE_RATES.get(store_id, 1.0)) * grams / 100.0))
+
+func buy_at_store(store_id: String, ing_name: String, grams: int = 500) -> bool:
+	if grams <= 0 or not store_items(store_id).has(ing_name):
+		return false
+	var cost := store_price(store_id, ing_name, grams)
+	money -= cost
+	stock[ing_name] = int(stock.get(ing_name, 0)) + grams
+	add_log("%sを %dg 買った（%s）" % [ing_name, grams, GameData.format_yen(cost)])
+	advance(10)
+	return true
+
 # ----- 農産物直売所・魚市場 -----
 
 func sell_to_farm_stand(ing_name: String, grams: int = 100) -> bool:
 	if grams <= 0 or int(stock.get(ing_name, 0)) < grams:
 		return false
 	var item: Dictionary = GameData.shop_by_name.get(ing_name, {})
-	var unit_100 := int(round(float(item.get("price", 150)) * 1.1))
+	var unit_100 := int(round(float(item.get("price", 150)) * FARM_STAND_BUY_RATE))
 	var earn := int(round(float(unit_100) * grams / 100.0))
 	stock[ing_name] = int(stock[ing_name]) - grams
 	_earn(earn)

@@ -42,6 +42,18 @@ func _initialize() -> void:
 		guard += 1
 	_check(GS.listings.is_empty() and GS.money > money, "直売が売れて代金が入る")
 
+	# 町の店で材料を買う（その場で在庫に入る。品ぞろえと値段は店ごと）
+	for shop in ["convenience", "supermarket", "farm_stand"]:
+		var items: Array = GS.store_items(shop)
+		_check(not items.is_empty(), "%s に材料の品ぞろえがある" % shop)
+		var nm := str(items[0])
+		GS.stock[nm] = 0
+		money = GS.money
+		var before: int = GS.now
+		_check(GS.buy_at_store(shop, nm, 500) and int(GS.stock[nm]) == 500 and GS.money == money - GS.store_price(shop, nm, 500) and GS.now > before, "%s で %s を買うとすぐ在庫に入る" % [shop, nm])
+	_check(GS.store_price("convenience", "卵", 100) > GS.store_price("supermarket", "卵", 100), "コンビニはスーパーより高い")
+	_check(not GS.buy_at_store("convenience", "羊の内臓", 500), "置いていない品は買えない")
+
 	GS.incoming.clear()
 	GS.ringing = {"at": GS.now}
 	_check(GS.answer_phone() and GS.incoming.size() == 1, "電話に出ると注文が入る")

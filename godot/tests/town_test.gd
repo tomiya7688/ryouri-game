@@ -58,6 +58,16 @@ func _initialize() -> void:
 	world._on_served({"final_q": 90, "verdict": "good", "complaint": false})
 	_check(world._guests.size() == before + 1, "提供すると客が座る")
 
+	# 町の店の画面（材料棚）が開ける
+	var hud: Node = main.find_child("HUD", true, false)
+	GS.stock = {}
+	for shop in ["convenience", "supermarket", "farm_stand"]:
+		hud._open_panel(shop, shop)
+		await process_frame
+		var buttons: Array = hud.panel_body.get_children().filter(func(c): return c is Button and "500g" in c.text)
+		_check(buttons.size() == GS.store_items(shop).size(), "%s の画面に材料が並ぶ" % shop)
+		hud.close_panel()
+
 	var dir := DirAccess.open("user://")
 	if dir:
 		dir.remove("town_test.dat")

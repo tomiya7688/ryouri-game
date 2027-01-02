@@ -640,12 +640,12 @@ func _build_districts() -> void:
 	_add_label(d, "給油 [E]", Vector3(-13.5, 2.3, -2.8))
 
 	# コンビニ（西側）
-	_add_box(d, "ConvenienceStore", Vector3(8.5, 3.6, 7.0), Vector3(-22.0, 1.8, -8.5), Color(0.92, 0.94, 0.95), "convenience", "コンビニ（弁当・軽食）")
+	_add_box(d, "ConvenienceStore", Vector3(8.5, 3.6, 7.0), Vector3(-22.0, 1.8, -8.5), Color(0.92, 0.94, 0.95), "convenience", "コンビニ（食材・弁当）")
 	_add_box(d, "ConvBand", Vector3(8.7, 0.65, 0.2), Vector3(-22.0, 3.15, -4.95), Color(0.18, 0.62, 0.36))
 	_add_label(d, "コンビニ [E]", Vector3(-22.0, 2.0, -4.7))
 
 	# スーパー（南側・車道の向こう）
-	_add_box(d, "Supermarket", Vector3(16.0, 4.8, 10.0), Vector3(-20.0, 2.4, 15.0), Color(0.86, 0.88, 0.90), "supermarket", "スーパー（食事・惣菜）")
+	_add_box(d, "Supermarket", Vector3(16.0, 4.8, 10.0), Vector3(-20.0, 2.4, 15.0), Color(0.86, 0.88, 0.90), "supermarket", "スーパー（食材・惣菜）")
 	_add_box(d, "SuperBand", Vector3(16.2, 0.9, 0.25), Vector3(-20.0, 4.2, 9.9), Color(0.18, 0.36, 0.68))
 	_add_label(d, "スーパー [E]", Vector3(-20.0, 2.6, 9.7), 180.0)
 
@@ -655,7 +655,7 @@ func _build_districts() -> void:
 	_add_label(d, "競合店 [E]", Vector3(11.5, 2.4, -4.1))
 
 	# 農産物直売所（畑の入口）
-	_add_box(d, "FarmStand", Vector3(4.2, 2.8, 2.8), Vector3(23.2, 1.4, -14.2), Color(0.66, 0.48, 0.30), "farm_stand", "農産物直売所（出荷）")
+	_add_box(d, "FarmStand", Vector3(4.2, 2.8, 2.8), Vector3(23.2, 1.4, -14.2), Color(0.66, 0.48, 0.30), "farm_stand", "農産物直売所（野菜・出荷）")
 	_add_label(d, "農産物直売所 [E]", Vector3(23.2, 3.3, -12.6))
 
 	_hide_boxes(d.get_node("FarmStand"))
