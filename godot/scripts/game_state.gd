@@ -18,6 +18,12 @@ const DAY := 1440
 # 町の店の材料の値段（通販を 1.0 とする）。その場で手に入る分だけ高い
 const STORE_RATES := {"convenience": 1.5, "supermarket": 1.2, "farm_stand": 1.1}
 const CONVENIENCE_ITEMS := ["米", "卵", "牛乳", "塩", "玉ねぎ", "小麦粉", "豚肉", "鶏肉"]
+# 常温でしまう物は蔵（種も蔵）。ここに無い食材は冷蔵庫
+const KURA_ITEMS := ["米", "小麦粉", "塩", "砂糖", "醤油", "味噌", "みりん", "お酢", "ナンプラー", "はちみつ",
+	"オリーブオイル", "ごま油", "パーム油", "ごま", "ピーナッツ", "香辛料ミックス", "カルダモン", "サフラン", "ターメリック", "タマリンド",
+	"ヒヨコ豆", "レンズ豆", "赤インゲン豆", "ササゲ", "エグシ種", "オートミール", "コーンミール", "セモリナ粉", "クスクス", "ブルグル", "テフ粉",
+	"春雨", "パスタ", "米麺", "玉ねぎ", "ジャガイモ", "サツマイモ", "タロイモ", "かぼちゃ", "にんにく"]
+const STORAGE_NAMES := {"fridge": "冷蔵庫", "kura": "蔵"}
 # 直売所の買い取り値（通販を 1.0 とする）。1.0 を超えると買って売るだけで増える
 const FARM_STAND_BUY_RATE := 0.8
 
@@ -34,12 +40,12 @@ var fuel: float = 30.0
 var hunger: float = 100.0
 var mood: float = 100.0
 
-var stock: Dictionary = {}       # 食材名 -> g / 種 '種:作物名' -> 袋
-var carried: Dictionary = {}     # 手荷物（買った・収穫した食材。店の厨房に持ち帰ると在庫に入る） 食材名 -> g
+var stock: Dictionary = {}       # 冷蔵庫と蔵の中身。食材名 -> g / 種 '種:作物名' -> 袋
+var carried: Dictionary = {}     # 手荷物。調理・出荷・出品・種まきに使えるのはここの分だけ。単位は stock と同じ
 var plates: Array = []           # 料理 { id, dish, grams, kcal, quality, salt_ratio, char, core_c, reasons }
 var prep: Dictionary = {}        # 下ごしらえ中 { dish, amounts, cuts }
 var pan: Dictionary = {}         # 火にかけた鍋 { dish, amounts, cut_score, salt_added, heat, sim }
-var deliveries: Array = []       # 配送中 { items: { key: qty }, at }
+var deliveries: Array = []       # 通販 { items: { key: qty }, at, at_door, missed }。at_door は配達の人が入口で待っている
 var incoming: Array = []         # 未受付の注文
 var accepted: Array = []         # 受付済み注文
 var ringing: Dictionary = {}     # 電話着信中 { at }
@@ -217,7 +223,7 @@ func can_cook(dish_name: String) -> Dictionary:
 		if ing_name == "水":
 			continue
 		var need := int(ings[ing_name])
-		var have := int(stock.get(ing_name, 0))
+		var have := int(carried.get(ing_name, 0))
 		if have < need:
 			missing.append("%s(不足%dg)" % [ing_name, need - have])
 	return {"ok": missing.is_empty(), "missing": missing}
@@ -240,7 +246,7 @@ func pending_dishes() -> Array[String]:
 				out.append(str(dish))
 	return out
 
-## pending_dishes を作るのに足りない食材（在庫を引いた g。include_incoming なら配送中と手荷物も引く）
+## pending_dishes を作るのに足りない食材（在庫と手荷物を引いた g。include_incoming なら配送中も引く）
 func missing_for_orders(include_incoming: bool = true) -> Dictionary:
 	var need: Dictionary = {}
 	for dish in pending_dishes():
@@ -248,9 +254,8 @@ func missing_for_orders(include_incoming: bool = true) -> Dictionary:
 		for ing in ings.keys():
 			if ing != "水":
 				need[ing] = int(need.get(ing, 0)) + int(ings[ing])
-	var coming: Dictionary = {}
+	var coming: Dictionary = carried.duplicate()
 	if include_incoming:
-		coming = carried.duplicate()
 		for d in deliveries:
 			for ing in (d.get("items", {}) as Dictionary).keys():
 				coming[ing] = int(coming.get(ing, 0)) + int(d["items"][ing])
@@ -274,6 +279,8 @@ func buy_missing() -> int:
 func next_step() -> String:
 	if not ringing.is_empty():
 		return "電話が鳴っています。黒電話を調べて出てください"
+	if is_courier_waiting():
+		return "配達の人が来ています。店の入口で受け取ってください"
 	if not pan.is_empty() and not is_pan_on_stove():
 		return "火から下ろしています。白い皿に向けて[G]で盛るか、コンロに[G]で戻してください"
 	if not pan.is_empty():
@@ -288,9 +295,11 @@ func next_step() -> String:
 		if not short.is_empty():
 			return "材料が %d 品足りません。PC の「まとめて注文」か買い物へ" % short.size()
 		if not missing_for_orders(false).is_empty():
-			if not carried.is_empty():
-				return "手荷物の食材を店の厨房へ持ち帰ってください"
-			return "配送を待っています（T で 30 分進む）"
+			return "配達を待っています（T で 30 分進む）"
+		for place in STORAGE_NAMES.keys():
+			var take := to_take(place)
+			if not take.is_empty():
+				return "%sの前で材料を取り出してください（%s）" % [STORAGE_NAMES[place], "、".join(take.keys())]
 		return "調理台で「%s」を作ってください" % todo[0]
 	if not accepted.is_empty():
 		return "料理はそろいました。客が来るのを待ちます（T で 30 分進む）"
@@ -314,7 +323,7 @@ func add_amount(ing_name: String, grams: int) -> int:
 	if prep.is_empty():
 		return 0
 	var amounts: Dictionary = prep["amounts"]
-	var have := 100000 if ing_name == "水" else int(stock.get(ing_name, 0))
+	var have := 100000 if ing_name == "水" else int(carried.get(ing_name, 0))
 	var v := clampi(int(amounts.get(ing_name, 0)) + grams, 0, have)
 	amounts[ing_name] = v
 	return v
@@ -342,7 +351,7 @@ func put_in_pan(heat: float) -> bool:
 		total += g
 		water += g if ing_name == "水" else (0.0 if ing_name == "塩" else g * 0.65)
 		if ing_name != "水":
-			stock[ing_name] = maxi(0, int(stock.get(ing_name, 0)) - int(g))
+			_use(ing_name, int(g))
 	if total <= 0.0:
 		add_log("鍋に入れる材料を量っていない")
 		state_changed.emit()
@@ -389,12 +398,12 @@ func stir_pan() -> void:
 		state_changed.emit()
 
 func season_pan(grams: float) -> bool:
-	if pan.is_empty() or float(stock.get("塩", 0)) < grams:
+	if pan.is_empty() or float(carried.get("塩", 0)) < grams:
 		return false
 	# 塩は g 単位の整数在庫なので、端数は貯めてから引く
 	var before: float = float(pan["salt_added"])
 	pan["salt_added"] = before + grams
-	stock["塩"] = int(stock["塩"]) - (int(ceil(before + grams)) - int(ceil(before)))
+	_use("塩", int(ceil(before + grams)) - int(ceil(before)))
 	state_changed.emit()
 	return true
 
@@ -453,6 +462,9 @@ func plate_pan() -> Dictionary:
 
 ## 標準の分量・中火・レシピ時間でまとめて作る（試験・模擬用。画面の操作では使わない）
 func cook_dish(dish_name: String, heat: float = CookingSim.DEFAULT_HEAT, minutes: float = -1.0) -> Dictionary:
+	var need: Dictionary = GameData.dish_info(dish_name).get("ingredients", {})
+	for ing_name in need.keys():
+		take_out(ing_name, int(need[ing_name]) - int(carried.get(ing_name, 0)))
 	var check := can_cook(dish_name)
 	if not check.get("ok", false):
 		return {"ok": false, "msg": "、".join(check.get("missing", []))}
@@ -506,11 +518,11 @@ func plant_crop(plot_id: int, crop_name: String) -> bool:
 	if str(p["crop"]) != "":
 		return false
 	var seed_key := "種:" + crop_name
-	if int(stock.get(seed_key, 0)) <= 0:
-		add_log("%sの種がない（PC通販で買えます）" % crop_name)
+	if int(carried.get(seed_key, 0)) <= 0:
+		add_log("%sの種を持っていない（PC通販で買い、蔵から持ってきます）" % crop_name)
 		state_changed.emit()
 		return false
-	stock[seed_key] = int(stock[seed_key]) - 1
+	_use(seed_key, 1)
 	p["crop"] = crop_name
 	p["growth"] = 0.0
 	p["health"] = 100.0
@@ -570,6 +582,9 @@ func drive_toggle() -> bool:
 		return false
 	fuel -= need
 	location = "farm" if location == "shop" else "shop"
+	if location == "farm":
+		for d in deliveries:
+			d["at_door"] = false  # 留守の間は待たずに持ち帰る
 	add_log("%sへ移動した（残り燃料 %.1fL）" % ["畑" if location == "farm" else "店", fuel])
 	advance(int(car.get("driveMinutes", 30)))
 	state_changed.emit()
@@ -658,27 +673,90 @@ func buy_at_store(store_id: String, ing_name: String, grams: int = 500) -> bool:
 func _carry(ing_name: String, grams: int) -> void:
 	carried[ing_name] = int(carried.get(ing_name, 0)) + grams
 
-## 手荷物を店の在庫にしまう（店の中に入ったときに呼ぶ）
-func unload_carried() -> void:
-	if carried.is_empty() or location != "shop":
-		return
+func _use(key: String, amount: int) -> void:
+	var left := int(carried.get(key, 0)) - amount
+	if left > 0:
+		carried[key] = left
+	else:
+		carried.erase(key)
+
+# ----- 配達 -----
+
+func is_courier_waiting() -> bool:
+	return deliveries.any(func(d): return bool(d.get("at_door", false)))
+
+## 入口で待つ配達の人から荷物を受け取る。中身は手荷物になる
+func receive_delivery() -> bool:
+	if location != "shop" or not is_courier_waiting():
+		return false
+	var parts: Array[String] = []
+	for i in range(deliveries.size() - 1, -1, -1):
+		if not bool(deliveries[i].get("at_door", false)):
+			continue
+		var items: Dictionary = deliveries[i]["items"]
+		for k in items.keys():
+			_carry(k, int(items[k]))
+			parts.append(amount_text(k, int(items[k])))
+		deliveries.remove_at(i)
+	add_log("荷物を受け取った（%s）" % "、".join(parts))
+	state_changed.emit()
+	return true
+
+# ----- 冷蔵庫と蔵 -----
+
+func storage_of(key: String) -> String:
+	return "kura" if key.begins_with("種:") or KURA_ITEMS.has(key) else "fridge"
+
+## 在庫から手荷物へ。取り出せた量を返す
+func take_out(key: String, amount: int) -> int:
+	var n := mini(amount, int(stock.get(key, 0)))
+	if n <= 0:
+		return 0
+	stock[key] = int(stock[key]) - n
+	_carry(key, n)
+	state_changed.emit()
+	return n
+
+## 手荷物のうち place にしまう物を在庫へ戻す。しまった品数を返す
+func put_away(place: String) -> int:
 	var parts: Array[String] = []
 	for k in carried.keys():
-		stock[k] = int(stock.get(k, 0)) + int(carried[k])
-		parts.append("%s %dg" % [k, int(carried[k])])
-	carried = {}
-	add_log("持ち帰った食材をしまった（%s）" % "、".join(parts))
-	state_changed.emit()
+		if storage_of(k) == place:
+			stock[k] = int(stock.get(k, 0)) + int(carried[k])
+			parts.append(amount_text(k, int(carried[k])))
+			carried.erase(k)
+	if not parts.is_empty():
+		add_log("%sにしまった（%s）" % [STORAGE_NAMES[place], "、".join(parts)])
+		state_changed.emit()
+	return parts.size()
+
+## 受けた注文の分で、まだ手に持っていない place の材料
+func to_take(place: String) -> Dictionary:
+	var need: Dictionary = {}
+	for dish in pending_dishes():
+		var ings: Dictionary = GameData.dish_info(dish).get("ingredients", {})
+		for ing in ings.keys():
+			if ing != "水" and storage_of(ing) == place:
+				need[ing] = int(need.get(ing, 0)) + int(ings[ing])
+	var out: Dictionary = {}
+	for ing in need.keys():
+		var n := mini(int(need[ing]) - int(carried.get(ing, 0)), int(stock.get(ing, 0)))
+		if n > 0:
+			out[ing] = n
+	return out
+
+func amount_text(key: String, amount: int) -> String:
+	return "%s %d%s" % [key, amount, "袋" if key.begins_with("種:") else "g"]
 
 # ----- 農産物直売所・魚市場 -----
 
 func sell_to_farm_stand(ing_name: String, grams: int = 100) -> bool:
-	if grams <= 0 or int(stock.get(ing_name, 0)) < grams:
+	if grams <= 0 or int(carried.get(ing_name, 0)) < grams:
 		return false
 	var item: Dictionary = GameData.shop_by_name.get(ing_name, {})
 	var unit_100 := int(round(float(item.get("price", 150)) * FARM_STAND_BUY_RATE))
 	var earn := int(round(float(unit_100) * grams / 100.0))
-	stock[ing_name] = int(stock[ing_name]) - grams
+	_use(ing_name, grams)
 	_earn(earn)
 	add_log("農産物直売所に%s %dg を出荷（+%s）" % [ing_name, grams, GameData.format_yen(earn)])
 	state_changed.emit()
@@ -719,13 +797,13 @@ func list_plate_for_sale(plate_id: int, price: int) -> bool:
 	return false
 
 func list_ingredient_for_sale(ing_name: String, grams: int = 100, price_per_100: int = -1) -> bool:
-	if grams <= 0 or int(stock.get(ing_name, 0)) < grams:
+	if grams <= 0 or int(carried.get(ing_name, 0)) < grams:
 		return false
 	var mult := float(GameData.config.get("stall", {}).get("baseMultiplier", 1.3))
 	var shop_item: Dictionary = GameData.shop_by_name.get(ing_name, {})
 	var base := int(round(float(shop_item.get("price", 150)) * mult))
 	var unit_price: float = float(base) if float(price_per_100) < 0.0 else maxf(10.0, float(price_per_100))
-	stock[ing_name] = int(stock[ing_name]) - grams
+	_use(ing_name, grams)
 	listings.append({
 		"id": _next_id,
 		"kind": "g",
@@ -747,7 +825,7 @@ func remove_listing(listing_id: int) -> bool:
 			if l["kind"] == "plate":
 				plates.append(l["plate"])
 			else:
-				stock[l["name"]] = int(stock.get(l["name"], 0)) + int(l["qty"])
+				_carry(l["name"], int(l["qty"]))
 			add_log("直売の%sを取り下げた" % l["name"])
 			state_changed.emit()
 			return true
@@ -797,14 +875,16 @@ func _tick_minute() -> void:
 	if hunger < 25.0:
 		mood = max(0.0, mood - 0.05)
 
-	# 配送の到着
-	for i in range(deliveries.size() - 1, -1, -1):
-		if int(deliveries[i]["at"]) <= now:
-			var items: Dictionary = deliveries[i]["items"]
-			for k in items.keys():
-				stock[k] = int(stock.get(k, 0)) + int(items[k])
-			deliveries.remove_at(i)
-			add_log("通販の荷物が届いた")
+	# 配達の人が店に届けに来る。留守なら、戻ってから来る
+	for d in deliveries:
+		if int(d["at"]) > now or bool(d.get("at_door", false)):
+			continue
+		if location == "shop":
+			d["at_door"] = true
+			add_log("配達の人が荷物を届けに来た")
+		elif not bool(d.get("missed", false)):
+			d["missed"] = true
+			add_log("不在票が入った（店に戻ると、また届けに来る）")
 
 	var m := minute_of(now)
 	var orders_cfg: Dictionary = GameData.config.get("orders", {})

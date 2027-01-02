@@ -21,8 +21,11 @@ func _initialize() -> void:
 
 	_check(GS.buy_seed(crop, 1), "種を 1 袋注文できる")
 	GS.advance(3 * 60)
-	_check(int(GS.stock.get("種:" + crop, 0)) >= 1, "種が配送で在庫に入る")
+	_check(GS.is_courier_waiting() and GS.receive_delivery() and int(GS.carried.get("種:" + crop, 0)) >= 1, "届けに来た種を受け取ると手荷物になる")
+	GS.put_away("kura")
 
+	_check(not GS.plant_crop(0, crop), "蔵に入れたままの種は植えられない")
+	GS.take_out("種:" + crop, 1)
 	_check(GS.plant_crop(0, crop), "区画 1 に種を植えられる")
 	_check(str(GS.plots[0]["crop"]) == crop, "区画 1 に %s が入っている" % crop)
 	_check(GS.plant_crop(0, crop) == false, "植えた区画には二重に植えられない")
@@ -40,8 +43,9 @@ func _initialize() -> void:
 	var before_stock := int(GS.stock.get(crop, 0))
 	_check(GS.harvest_plot(0), "収穫できる")
 	_check(int(GS.carried.get(crop, 0)) > 0 and int(GS.stock.get(crop, 0)) == before_stock, "収穫した %s は手荷物になる" % crop)
-	GS.unload_carried()
-	_check(int(GS.stock.get(crop, 0)) > before_stock, "店へ持ち帰ると %s が在庫に増える" % crop)
+	GS.put_away(GS.storage_of(crop))
+	_check(int(GS.stock.get(crop, 0)) > before_stock, "しまうと %s が在庫に増える" % crop)
+	GS.take_out(crop, 100)
 	_check(GS.harvest_plot(0) == false, "収穫後の区画はもう収穫できない")
 
 	var before_money := int(GS.money)

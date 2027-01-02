@@ -30,6 +30,8 @@ func _initialize() -> void:
 
 	GS.money = 1234567
 	GS.stock["米"] = 777
+	GS.take_out("種:トマト", 1)
+	GS.take_out("玉ねぎ", 40)
 	GS.plant_crop(2, "トマト")
 	GS.start_prep("プルコギ")
 	GS.add_amount("玉ねぎ", 40)
@@ -48,6 +50,7 @@ func _initialize() -> void:
 	var day: int = GS.day_of()
 	var start_money: int = GS.money
 	GS.stock["米"] = 1000
+	GS.take_out("米", 500)
 	GS.sell_to_farm_stand("米", 500)
 	var sold: int = GS.money - start_money
 	var guard := 0

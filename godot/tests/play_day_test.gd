@@ -44,8 +44,12 @@ func _initialize() -> void:
 	var wait := 0
 	while not GS.deliveries.is_empty() and wait < 72:
 		GS.advance(60)
+		if GS.is_courier_waiting():
+			GS.receive_delivery()
 		wait += 1
-	_check(GS.deliveries.is_empty(), "注文した食材がすべて届く（%d 時間）" % wait)
+	_check(GS.deliveries.is_empty(), "注文した食材をすべて受け取る（%d 時間）" % wait)
+	GS.put_away("fridge")
+	GS.put_away("kura")
 	for ing_name in ings.keys():
 		if ing_name == "水" or not GD.shop_by_name.has(ing_name):
 			continue

@@ -87,6 +87,9 @@ func _on_interact(target_id: String, target_label: String) -> void:
 	if target_id == "car":
 		GameState.drive_toggle()
 		return
+	if target_id == "courier":
+		GameState.receive_delivery()
+		return
 	_open_panel(target_id, target_label)
 
 func _open_panel(panel_id: String, title: String) -> void:
@@ -114,6 +117,7 @@ func _rebuild_panel() -> void:
 	_clear_body()
 	match _current_panel:
 		"orders": _build_orders_panel()
+		"fridge", "kura": _build_storage_panel(_current_panel)
 		"start": _build_start_panel()
 		"report": _build_report_panel()
 		"stove": _build_stove_panel()
@@ -159,6 +163,8 @@ F5: 保存　F9: 読み込み　M: 音を消す　F1: この説明　Esc: 閉じ
 【営業の流れ】
 1. 注文ボードか電話で注文を受け、値段を決める
 2. PC通販・畑・魚市場で材料をそろえる
+   食材と種は冷蔵庫か蔵（裏口の左）から取り出して持つ。買った物はそこへしまう。
+   通販は配達の人が店に来るので、入口で受け取る
 3. 調理台で量り、食材を掴んでまな板へ置いて切る。鍋かフライパンをコンロに置くと
    火にかかり、持ち上げると下りる。白い皿に向けて置くと盛れる
 4. 翌日の夕方に客が来る。皿がそろっていれば提供される
@@ -221,6 +227,43 @@ func _add_row_buttons(items: Array) -> void:
 		b.pressed.connect(cb)
 		h.add_child(b)
 	panel_body.add_child(h)
+
+func _build_storage_panel(place: String) -> void:
+	var place_name: String = GameState.STORAGE_NAMES[place]
+	_add_text("%sから取り出した物だけを、調理・出荷・種まきに使えます。" % place_name)
+	var mine: Array = GameState.carried.keys().filter(func(k): return GameState.storage_of(k) == place)
+	if not mine.is_empty():
+		_add_button("手荷物をしまう（%s）" % "、".join(mine), func():
+			GameState.put_away(place)
+			_rebuild_panel()
+		)
+	var take := GameState.to_take(place)
+	if not take.is_empty():
+		_add_button("受けた注文の分を取り出す（%s）" % "、".join(take.keys()), func():
+			for k in take:
+				GameState.take_out(k, take[k])
+			_rebuild_panel()
+		)
+	var any := false
+	for k in GameState.stock.keys():
+		var key := str(k)
+		var have := int(GameState.stock[k])
+		if have <= 0 or GameState.storage_of(key) != place:
+			continue
+		any = true
+		_add_text("%s（手持ち %d）" % [GameState.amount_text(key, have), int(GameState.carried.get(key, 0))])
+		var unit := 1 if key.begins_with("種:") else 100
+		var suffix := "袋" if unit == 1 else "g"
+		_add_row_buttons([
+			["%d%s 取り出す" % [mini(unit, have), suffix], func():
+				GameState.take_out(key, unit)
+				_rebuild_panel()],
+			["全部取り出す", func():
+				GameState.take_out(key, have)
+				_rebuild_panel()],
+		])
+	if not any:
+		_add_text("中は空です。")
 
 func _build_orders_panel() -> void:
 	if GameState.incoming.is_empty():
@@ -352,7 +395,7 @@ func _build_prep_panel() -> void:
 				shown.append(d["name"])
 		for dn in shown:
 			var chk := GameState.can_cook(dn)
-			var suffix := "✓" if chk.get("ok", false) else "不足: " + "、".join(chk.get("missing", []))
+			var suffix := "✓" if chk.get("ok", false) else "手元に不足: " + "、".join(chk.get("missing", []))
 			_add_button("%s [%s]" % [dn, suffix], _start_prep.bind(str(dn)))
 		return
 
@@ -430,12 +473,12 @@ func _update_scale(ing_name: String) -> void:
 	if label == null or not is_instance_valid(label) or GameState.prep.is_empty():
 		return
 	var info := GameData.dish_info(str(GameState.prep["dish"]))
-	var have := "∞" if ing_name == "水" else "%dg" % int(GameState.stock.get(ing_name, 0))
+	var have := "∞" if ing_name == "水" else "%dg" % int(GameState.carried.get(ing_name, 0))
 	var cut_txt := ""
 	var cuts: Dictionary = GameState.prep["cuts"]
 	if cuts.has(ing_name):
 		cut_txt = " ／ 切り %d点" % int(cuts[ing_name])
-	label.text = "%s: %dg（レシピ %dg・在庫 %s%s）" % [
+	label.text = "%s: %dg（レシピ %dg・手持ち %s%s）" % [
 		ing_name, int(GameState.prep["amounts"].get(ing_name, 0)),
 		int(info["ingredients"][ing_name]), have, cut_txt,
 	]
@@ -498,7 +541,7 @@ func _build_farm_panel() -> void:
 	var crop_btns: Array = []
 	for cname in GameData.crops.keys():
 		var c := str(cname)
-		var have := int(GameState.stock.get("種:" + c, 0))
+		var have := int(GameState.carried.get("種:" + c, 0))
 		crop_btns.append(["%s(%d)" % [c, have], func(): _selected_crop = c; _rebuild_panel()])
 		if crop_btns.size() == 4:
 			_add_row_buttons(crop_btns)
@@ -558,11 +601,11 @@ func _build_stall_panel() -> void:
 		)
 
 	_add_text("— 食材を 100g 出品 —")
-	for k in GameState.stock.keys():
-		if str(k).begins_with("種:") or int(GameState.stock[k]) < 100:
+	for k in GameState.carried.keys():
+		if str(k).begins_with("種:") or int(GameState.carried[k]) < 100:
 			continue
 		var nm := str(k)
-		_add_button("%s 100g を出品（在庫 %dg）" % [nm, int(GameState.stock[nm])], func():
+		_add_button("%s 100g を出品（手持ち %dg）" % [nm, int(GameState.carried[nm])], func():
 			GameState.list_ingredient_for_sale(nm, 100)
 			_rebuild_panel()
 		)
@@ -594,7 +637,7 @@ func _build_food_shop_panel(shop_name: String, items: Array) -> void:
 ## 町の店の材料棚。受けた注文に足りない物はまとめて買える
 func _build_store_goods(store_id: String) -> void:
 	var items := GameState.store_items(store_id)
-	_add_text("— 材料を買う（500g・店へ持ち帰ると在庫に入る） —")
+	_add_text("— 材料を買う（500g・手荷物になる） —")
 	var short := GameState.missing_for_orders()
 	var here: Array = short.keys().filter(func(n): return items.has(n))
 	if not here.is_empty():
@@ -604,31 +647,31 @@ func _build_store_goods(store_id: String) -> void:
 			_rebuild_panel()
 		)
 	for nm in items:
-		_add_button("%s 500g（%s・手持ち %dg）" % [nm, GameData.format_yen(GameState.store_price(store_id, nm, 500)), int(GameState.stock.get(nm, 0)) + int(GameState.carried.get(nm, 0))], func():
+		_add_button("%s 500g（%s・店に %dg・手持ち %dg）" % [nm, GameData.format_yen(GameState.store_price(store_id, nm, 500)), int(GameState.stock.get(nm, 0)), int(GameState.carried.get(nm, 0))], func():
 			GameState.buy_at_store(store_id, nm, 500)
 			_rebuild_panel()
 		)
 
 func _build_farm_stand_panel() -> void:
-	_add_text("農産物直売所：野菜を買えます。在庫の食材は通販の 8 割で買い取ってもらえます。")
+	_add_text("農産物直売所：野菜を買えます。持ってきた食材は通販の 8 割で買い取ってもらえます。")
 	var any := false
-	for k in GameState.stock.keys():
-		if str(k).begins_with("種:") or int(GameState.stock[k]) < 100:
+	for k in GameState.carried.keys():
+		if str(k).begins_with("種:") or int(GameState.carried[k]) < 100:
 			continue
 		any = true
 		var nm := str(k)
 		var item: Dictionary = GameData.shop_by_name.get(nm, {})
 		var earn := int(round(float(item.get("price", 150)) * GameState.FARM_STAND_BUY_RATE))
-		_add_button("%s 100g を出荷（+%s / 在庫 %dg）" % [nm, GameData.format_yen(earn), int(GameState.stock[nm])], func():
+		_add_button("%s 100g を出荷（+%s / 手持ち %dg）" % [nm, GameData.format_yen(earn), int(GameState.carried[nm])], func():
 			GameState.sell_to_farm_stand(nm, 100)
 			_rebuild_panel()
 		)
 	if not any:
-		_add_text("出荷できる食材（100g 以上）がありません。")
+		_add_text("手荷物に出荷できる食材（100g 以上）がありません。冷蔵庫や蔵から持ってきます。")
 	_build_store_goods("farm_stand")
 
 func _build_fish_market_panel() -> void:
-	_add_text("海辺の魚市場：魚介類を通販の 8 割で仕入れられます（10 分経過・店へ持ち帰ると在庫に入る）。")
+	_add_text("海辺の魚市場：魚介類を通販の 8 割で仕入れられます（10 分経過・手荷物になる）。")
 	for nm in ["白身魚", "鮭", "エビ", "イカ", "イワシ", "アンチョビ"]:
 		var item: Dictionary = GameData.shop_by_name.get(nm, {})
 		if item.is_empty():
@@ -688,10 +731,10 @@ func _refresh() -> void:
 	if not GameState.pan.is_empty():
 		r.append("火にかけ中　%s" % GameState.pan["dish"])
 	if not GameState.carried.is_empty():
-		var bags: Array = GameState.carried.keys().map(func(k): return "%s %dg" % [k, int(GameState.carried[k])])
+		var bags: Array = GameState.carried.keys().map(func(k): return GameState.amount_text(k, int(GameState.carried[k])))
 		r.append("手荷物　%s" % "、".join(bags))
 	if not GameState.deliveries.is_empty():
-		r.append("配送中 %d 件" % GameState.deliveries.size())
+		r.append("配達待ち %d 件" % GameState.deliveries.size())
 	if not GameState.reviews.is_empty():
 		var rv: Dictionary = GameState.reviews.back()
 		r.append("口コミ ★%d　%s" % [int(rv["stars"]), rv["text"]])

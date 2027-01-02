@@ -16,7 +16,7 @@ const DISH := "プルコギ"
 func _cook(minutes_ratio: float, heat: float, amount_ratio := 1.0, cut := 100.0) -> Dictionary:
 	var info: Dictionary = GD.dish_info(DISH)
 	for k in info["ingredients"]:
-		GS.stock[k] = 10000
+		GS.carried[k] = 10000
 	GS.plates.clear()
 	GS.start_prep(DISH)
 	for k in info["ingredients"]:
@@ -74,7 +74,7 @@ func _initialize() -> void:
 	var hud: Node = main.get_node("HUD")
 	var info: Dictionary = GD.dish_info(DISH)
 	for k in info["ingredients"]:
-		GS.stock[k] = 10000
+		GS.carried[k] = 10000
 	GS.plates.clear()
 	hud._open_panel("prep", "調理台")
 	await process_frame
@@ -121,7 +121,7 @@ func _initialize() -> void:
 	var ray: RayCast3D = player.ray
 	GS.plates.clear()
 	for k in info["ingredients"]:
-		GS.stock[k] = 10000
+		GS.carried[k] = 10000
 	GS.start_prep(DISH)
 	for k in info["ingredients"]:
 		GS.add_amount(k, int(info["ingredients"][k]))

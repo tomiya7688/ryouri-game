@@ -40,15 +40,28 @@ func _initialize() -> void:
 	_check(not GS.missing_for_orders().is_empty() and "足りません" in GS.next_step(), "材料不足を案内する")
 	var count: int = GS.buy_missing()
 	_check(count > 0 and GS.missing_for_orders().is_empty(), "まとめて注文すると不足がなくなる（%d 品）" % count)
-	_check("配送" in GS.next_step(), "配送待ちを案内する")
+	_check("配達" in GS.next_step(), "配達待ちを案内する")
 	var guard := 0
 	while not GS.deliveries.is_empty() and guard < 200:
 		GS.advance(30)
+		if GS.is_courier_waiting():
+			GS.receive_delivery()
 		guard += 1
+	GS.put_away("fridge")
+	GS.put_away("kura")
 	# 待つ間に鳴った電話や届いた注文は、案内の確認の前に片付ける
 	GS.ringing.clear()
 	GS.incoming.clear()
-	_check("調理台" in GS.next_step(), "材料がそろったら調理を案内する")
+	_check("取り出して" in GS.next_step(), "材料がそろったら冷蔵庫・蔵から出すよう案内する")
+	var hud0: Node = main.get_node("HUD")
+	for place in ["fridge", "kura"]:
+		hud0._open_panel(place, place)
+		await process_frame
+		for c in hud0.panel_body.get_children():
+			if c is Button and c.text.begins_with("受けた注文の分"):
+				c.pressed.emit()
+		hud0.close_panel()
+	_check("調理台" in GS.next_step(), "取り出したら調理を案内する")
 	for dish in GS.pending_dishes():
 		GS.cook_dish(dish)
 	_check("待ちます" in GS.next_step(), "皿がそろったら客を待つと案内する")
@@ -68,18 +81,33 @@ func _initialize() -> void:
 		_check(buttons.size() == GS.store_items(shop).size(), "%s の画面に材料が並ぶ" % shop)
 		hud.close_panel()
 
-	# 買った物は店の厨房に入るまで在庫にならない
-	GS.stock = {}
-	GS.carried = {}
-	player.global_position = Vector3(-22.0, 0.15, -3.0)
-	GS.buy_at_store("convenience", "卵", 500)
+	# 配達の人は入口に立ち、見て使うと荷物を受け取れる
+	GS.buy_online("卵", 100)
+	GS.advance(70)
+	await physics_frame
+	var at := Vector3(0.7, 0.15, -5.0)
+	player.global_position = at
+	var to := Vector3(0.7, 1.2, -3.5) - (at + Vector3(0, 1.55, 0))
+	player.rotation.y = atan2(-to.x, -to.z)
+	player.camera.rotation.x = atan2(to.y, Vector2(to.x, to.z).length())
+	for i in 4:
+		await physics_frame
 	await process_frame
-	await process_frame
-	_check(int(GS.stock.get("卵", 0)) == 0 and int(GS.carried.get("卵", 0)) == 500, "店の外では手荷物のまま")
-	player.global_position = Vector3(0.0, 0.15, -9.2)
-	await process_frame
-	await process_frame
-	_check(int(GS.stock.get("卵", 0)) == 500 and GS.carried.is_empty(), "厨房に入ると在庫にしまわれる")
+	_check(player.current_target_id == "courier", "入口の配達の人を操作できる（%s）" % player.current_target_id)
+	main.get_node("HUD")._on_interact("courier", "")
+	_check(int(GS.carried.get("卵", 0)) == 100 and not GS.is_courier_waiting(), "受け取ると配達の人は帰る")
+
+	# 冷蔵庫と蔵は、その前に立って見れば使える
+	player.ray.force_raycast_update()
+	for spec in [["fridge", Vector3(-4.1, 0.15, -10.2), Vector3(-4.2, 1.2, -11.4)], ["kura", Vector3(-3.8, 0.15, -14.0), Vector3(-3.8, 1.2, -15.6)]]:
+		player.global_position = spec[1]
+		var d: Vector3 = spec[2] - (spec[1] + Vector3(0, 1.55, 0))
+		player.rotation.y = atan2(-d.x, -d.z)
+		player.camera.rotation.x = atan2(d.y, Vector2(d.x, d.z).length())
+		for i in 4:
+			await physics_frame
+		await process_frame
+		_check(player.current_target_id == spec[0], "%s の前で操作できる（%s）" % [spec[0], player.current_target_id])
 
 	var dir := DirAccess.open("user://")
 	if dir:

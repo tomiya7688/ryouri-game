@@ -40,22 +40,13 @@ func _ready() -> void:
 		hands.bind_player.call_deferred(player)
 
 func _on_state_changed() -> void:
+	_update_courier()
 	_follow_location()
 	_update_time_lighting()
 	_update_farm_visuals()
 	_update_food()
 
-## 店の厨房（床の上）に手荷物を持って入ると、在庫にしまう
-func _unload_in_shop() -> void:
-	var player := get_node_or_null("../Player") as Node3D
-	if player == null or GameState.carried.is_empty():
-		return
-	var at := player.global_position
-	if absf(at.x) < 4.9 and at.z > -12.9 and at.z < -4.1:
-		GameState.unload_carried()
-
 func _process(delta: float) -> void:
-	_unload_in_shop()
 	_time += delta
 	_update_walkers(delta)
 	_update_cooking_effects()
@@ -226,7 +217,8 @@ func _build_shop() -> void:
 	_add_box(s, "CuttingBoard", Vector3(0.9, 0.08, 0.55), Vector3(1.6, 0.99, -7.8), Color(0.80, 0.66, 0.44), "prep", "調理台（量る・切る）")
 	_add_label(s, "調理台 [E]", Vector3(1.6, 1.5, -7.8))
 
-	_add_box(s, "Fridge", Vector3(1.1, 2.0, 0.85), Vector3(-4.2, 1.0, -11.8), Color(0.82, 0.86, 0.88), "", "", 0.35)
+	_add_box(s, "Fridge", Vector3(1.1, 2.0, 0.85), Vector3(-4.2, 1.0, -11.8), Color(0.82, 0.86, 0.88), "fridge", "冷蔵庫（出し入れ）", 0.35)
+	_add_label(s, "冷蔵庫 [E]", Vector3(-4.2, 2.25, -11.8))
 
 	_add_box(s, "OrderBoard", Vector3(0.16, 0.95, 1.5), Vector3(-4.78, 1.75, -9.5), Color(0.32, 0.24, 0.16), "orders", "注文ボード（受付・価格調整）")
 	_add_label(s, "注文ボード [E]", Vector3(-1.8, 2.35, -7.2))
@@ -241,9 +233,30 @@ func _build_shop() -> void:
 	_add_box(s, "BackStall", Vector3(2.8, 0.95, 1.0), Vector3(0.0, 0.475, -15.2), Color(0.58, 0.40, 0.24), "stall", "裏手の直売台")
 	_add_label(s, "直売台 [E]", Vector3(0.0, 1.6, -15.2))
 
+	_build_kura(s)
+
 	# 畑への車（店の西側）
 	_add_box(s, "Car", Vector3(2.0, 1.4, 4.2), Vector3(-9.0, 0.7, 1.0), Color(0.86, 0.88, 0.90), "car", "車（店⇔畑 移動）", 0.35)
 	_add_label(s, "車：畑へ [E]", Vector3(-9.0, 1.9, 1.0))
+
+## 裏口を出た左の蔵。常温の食材と種をしまう。当たり判定の箱は隠れないので見た目は別に作る
+func _build_kura(s: Node3D) -> void:
+	_add_box(s, "Kura", Vector3(3.0, 2.9, 2.8), Vector3(-3.8, 1.45, -17.0), Color(0.93, 0.91, 0.85), "kura", "蔵（出し入れ）")
+	_add_label(s, "蔵 [E]", Vector3(-3.8, 2.35, -15.45))
+
+func _decorate_kura() -> void:
+	var c := Vector3(-3.8, 0, -17.0)
+	var root := Node3D.new()
+	root.name = "KuraLook"
+	add_child(root)
+	_slab(root, c + Vector3(0, 1.45, 0), Vector3(3.0, 2.9, 2.8), Color(0.93, 0.90, 0.82), 0)
+	_slab(root, c + Vector3(0, 0.4, 0), Vector3(3.08, 0.8, 2.88), Color(0.22, 0.22, 0.26), 0)
+	_slab(root, c + Vector3(0, 3.02, 0), Vector3(3.6, 0.26, 3.4), Color(0.20, 0.21, 0.27), 0)
+	_slab(root, c + Vector3(0, 3.28, 0), Vector3(2.6, 0.28, 2.5), Color(0.20, 0.21, 0.27), 0)
+	_slab(root, c + Vector3(0, 3.5, 0), Vector3(1.4, 0.18, 1.5), Color(0.14, 0.14, 0.18), 0)
+	_slab(root, c + Vector3(0, 0.95, 1.43), Vector3(1.2, 1.9, 0.08), Color(0.30, 0.18, 0.10), 1)
+	_slab(root, c + Vector3(0.38, 1.0, 1.5), Vector3(0.08, 0.28, 0.06), Color(0.12, 0.10, 0.10), 0)
+	_sign(root, "蔵", c + Vector3(0, 2.4, 1.45), 0.8)
 
 ## Blender で作った店を読み込み、動かせる道具を当たり判定つきの物にする
 func _build_model() -> void:
@@ -284,6 +297,7 @@ func _build_model() -> void:
 	_decorate_block(Vector3(11.5, 0, -8.5), Vector3(9.5, 4.2, 8.0), 1.0, Color(0.66, 0.12, 0.10), "洋食 みなと")
 	_decorate_block(Vector3(-20.0, 0, 15.0), Vector3(16.0, 4.8, 10.0), -1.0, Color(0.14, 0.26, 0.52), "スーパー まるよし")
 	_build_stalls()
+	_decorate_kura()
 	_plate_root = Node3D.new()
 	add_child(_plate_root)
 	_prep_root = Node3D.new()
@@ -578,6 +592,39 @@ func _update_food() -> void:
 		for k in n:
 			_blob(_prep_root, at + Vector3(cos(k * 2.4) * 0.045, 0.035 + k * 0.008, sin(k * 2.4) * 0.045), 0.035, 0.055, _food_color(str(ing)))
 		j += 1
+
+# ----- 配達の人 -----
+
+var _courier: StaticBody3D = null
+
+## 荷物を届けに来た人は、受け取るまで入口に立つ
+func _update_courier() -> void:
+	var waiting := GameState.is_courier_waiting()
+	if waiting == (_courier != null):
+		return
+	if not waiting:
+		_courier.queue_free()
+		_courier = null
+		return
+	_courier = StaticBody3D.new()
+	_courier.name = "Courier"
+	_courier.position = Vector3(0.7, 0, -3.5)
+	_courier.set_meta("interact_id", "courier")
+	_courier.set_meta("interact_label", "配達の荷物を受け取る")
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(0.6, 1.7, 0.5)
+	col.shape = shape
+	col.position.y = 0.85
+	_courier.add_child(col)
+	var green := Color(0.16, 0.42, 0.30)
+	_slab(_courier, Vector3(0, 0.38, 0), Vector3(0.34, 0.76, 0.24), Color(0.18, 0.18, 0.22), 0)
+	_slab(_courier, Vector3(0, 1.06, 0), Vector3(0.48, 0.62, 0.3), green, 0)
+	_ball(_courier, Vector3(0, 1.54, 0), Vector3(0.32, 0.34, 0.32), Color(0.90, 0.70, 0.55))
+	_slab(_courier, Vector3(0, 1.72, -0.03), Vector3(0.34, 0.1, 0.36), green, 0)
+	_slab(_courier, Vector3(0, 1.0, -0.28), Vector3(0.46, 0.34, 0.3), Color(0.72, 0.54, 0.32), 1)
+	add_child(_courier)
+	Sfx.play("bell")
 
 # ----- 客 -----
 
