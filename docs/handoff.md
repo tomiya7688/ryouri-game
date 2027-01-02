@@ -1,0 +1,34 @@
+# 引き継ぎ（最新の状態。引き継ぐたびに書き直す）
+
+## ユーザーの依頼（未完）
+
+- 「アプリの完成を目指して効率的な開発をしてください。既存の手順やルールが非効率的ならばそっちをその都度変えながら進めてください」
+- 直近の不満: 「見た目が相変わらずしょうもないからもっと全然新しいゲームって感じにして」（画風を作り直した。反応はまだ無い）
+- 「使用量消費ペースがえぐいのでキャッシュ読み込み量が増大してきたら新しい会話に引き継ぐ」（CLAUDE.md のルール）
+
+## 決まっていること
+
+- 完成の対象は `godot/`（Godot 4.4）。ルートの `src/`（Three.js 版）は参考のみ。
+- 変更は作業ブランチ `ccr-bcd75b57-8sedmo` と `main` の両方へ push する（ユーザー指示「Mainに順次反映しながら」）。強制 push はしない。PR は頼まれたときだけ。
+- 画風は絵本調の夕暮れの小料理屋（docs/decisions.md）。未決定の事項は自分で決めて表に記録する。
+- 返事は日本語で短く。まだ確かめていないことは正直に書く。
+- サブエージェントの割合などは `.claude/workflow.md`。共有ファイルをまたぐ作業は一人で続けて行う（docs/backlog.md）。
+
+## 今の状態（dbeaacc まで）
+
+- 遊べる流れ: 注文 → 値付け → 通販（まとめ買い）→ 量る・切る・煮る・盛る → 客の提供と反応 → 1 日の報告、保存と読み込み。
+- 軽トラで離れた畑へ行く。次にやることを画面に表示。効果音と曲は起動時に合成（音は未確認）。
+- 検証ゲートは 6 本の試験が全部 OK。人が通しで遊んだことはない。
+
+## 次の順（docs/backlog.md）
+
+1. 手で掴んだ鍋・食材を調理につなぐ（一番足りない所）
+2. ガソリンスタンド・魚市場・直売所・コンビニ・スーパーを箱から作り直す
+3. 人が遊んだ感想で操作と音量を直す
+
+## 道具の準備（新しいコンテナで必要）
+
+- Godot 4.4: `https://github.com/godotengine/godot/releases/download/4.4-stable/Godot_v4.4-stable_linux.x86_64.zip` を作業用フォルダに展開し、`GODOT=<実行ファイル> tools/godot/check_godot.sh`。
+- 撮影: `apt-get install -y mesa-vulkan-drivers` の後、`xvfb-run -a -s "-screen 0 1280x720x24" $GODOT --path godot -s res://tests/zz_shot.gd`（撮影用の一時スクリプト。`_test.gd` で終わる名前にしない。終わったら消す）。
+- `-s` の試験では自動読み込み名を直接書けない。`await process_frame` の後に `root.get_node("/root/GameState")`。
+- 店のモデル: `bash tools/blender/ensure_blender.sh` の後、`blender -b --factory-startup --python tools/blender/build_shop.py -- godot/assets`。
