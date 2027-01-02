@@ -273,6 +273,7 @@ func _build_model() -> void:
 	_decorate_block(Vector3(-22.0, 0, -8.5), Vector3(8.5, 3.6, 7.0), 1.0, Color(0.16, 0.46, 0.34), "コンビニ")
 	_decorate_block(Vector3(11.5, 0, -8.5), Vector3(9.5, 4.2, 8.0), 1.0, Color(0.66, 0.12, 0.10), "洋食 みなと")
 	_decorate_block(Vector3(-20.0, 0, 15.0), Vector3(16.0, 4.8, 10.0), -1.0, Color(0.14, 0.26, 0.52), "スーパー まるよし")
+	_build_stalls()
 	_plate_root = Node3D.new()
 	add_child(_plate_root)
 	_prep_root = Node3D.new()
@@ -351,6 +352,101 @@ func _slab(parent: Node3D, pos: Vector3, size: Vector3, color: Color, pattern: i
 	mi.position = pos
 	mi.material_override = Art.mat(color, pattern, glow)
 	parent.add_child(mi)
+
+# ----- 町の店（ガソリンスタンド・魚市場・直売所） -----
+
+func _ball(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> void:
+	var s := SphereMesh.new()
+	s.radius = 0.5
+	s.height = 1.0
+	s.radial_segments = 10
+	s.rings = 5
+	var mi := _part(parent, s, pos, color)
+	mi.scale = size
+
+func _sign(parent: Node3D, text: String, pos: Vector3, width: float) -> void:
+	_slab(parent, pos, Vector3(width, 0.62, 0.1), Color(0.76, 0.52, 0.28), 1)
+	var t := Label3D.new()
+	t.text = text
+	t.font_size = 80
+	t.pixel_size = 0.0045
+	t.modulate = Color(0.14, 0.06, 0.04)
+	t.position = pos + Vector3(0, 0, 0.07)
+	parent.add_child(t)
+
+## 縞の日よけ
+func _awning(parent: Node3D, center: Vector3, width: float, depth: float, a: Color, b: Color) -> void:
+	var n := int(width / 0.5)
+	var w := width / n
+	for i in n:
+		var x := center.x - width * 0.5 + w * (i + 0.5)
+		var color := a if i % 2 == 0 else b
+		_slab(parent, Vector3(x, center.y, center.z), Vector3(w, 0.08, depth), color, 5)
+		_slab(parent, Vector3(x, center.y - 0.14, center.z + depth * 0.5), Vector3(w * 0.92, 0.24, 0.04), color, 5)
+
+func _build_stalls() -> void:
+	var root := Node3D.new()
+	root.name = "Stalls"
+	add_child(root)
+	var wood := Color(0.42, 0.26, 0.14)
+	var dark := Color(0.24, 0.12, 0.07)
+	var white := Color(0.94, 0.91, 0.84)
+
+	# ガソリンスタンド：給油機の上の大屋根と看板
+	var red := Color(0.80, 0.22, 0.16)
+	_slab(root, Vector3(-13.5, 0.03, -3.6), Vector3(6.4, 0.06, 4.6), Color(0.62, 0.60, 0.62), 0)
+	for x in [-16.2, -10.8]:
+		_slab(root, Vector3(x, 1.75, -4.8), Vector3(0.22, 3.5, 0.22), white, 0)
+	_slab(root, Vector3(-13.5, 3.65, -3.7), Vector3(6.4, 0.32, 3.8), white, 0)
+	_slab(root, Vector3(-13.5, 3.65, -1.78), Vector3(6.44, 0.34, 0.06), red, 0)
+	_sign(root, "ガソリン　170円", Vector3(-13.5, 4.15, -1.8), 3.6)
+	_slab(root, Vector3(-13.5, 0.9, -2.8), Vector3(0.8, 1.8, 0.6), red, 0)
+	_slab(root, Vector3(-13.5, 1.35, -2.47), Vector3(0.52, 0.42, 0.05), Color(0.7, 0.92, 1.0), 0, 0.8)
+	_slab(root, Vector3(-13.0, 0.95, -2.8), Vector3(0.1, 0.8, 0.1), dark, 0)
+
+	# 魚市場：柱で支えた屋根、氷の上の魚
+	for x in [-5.7, 5.7]:
+		for z in [-26.9, -21.2]:
+			_slab(root, Vector3(x, 1.8, z), Vector3(0.24, 3.6, 0.24), dark, 1)
+	var roof := Color(0.16, 0.22, 0.34)
+	for side in [-1.0, 1.0]:
+		var half := Node3D.new()
+		half.position = Vector3(0, 3.95, -24.0 + side * 1.65)
+		half.rotation.x = side * 0.22
+		root.add_child(half)
+		_slab(half, Vector3.ZERO, Vector3(12.6, 0.18, 3.5), roof, 4)
+	_slab(root, Vector3(0, 4.35, -24.0), Vector3(12.8, 0.22, 0.3), dark, 1)
+	_sign(root, "魚 市 場", Vector3(0, 3.25, -20.9), 3.2)
+	for i in 10:
+		_slab(root, Vector3(-4.95 + i * 1.1, 2.75, -21.0), Vector3(1.0, 0.5, 0.04), Color(0.14, 0.26, 0.52) if i % 2 == 0 else white, 5)
+	_slab(root, Vector3(0, 0.55, -23.5), Vector3(6.5, 0.9, 1.5), wood, 1)
+	_slab(root, Vector3(0, 1.05, -23.5), Vector3(6.3, 0.12, 1.4), Color(0.84, 0.94, 0.98), 0, 0.15)
+	var fish := [Color(0.48, 0.58, 0.72), Color(0.92, 0.50, 0.38), Color(0.82, 0.24, 0.18), Color(0.70, 0.74, 0.78)]
+	for i in 12:
+		for j in 2:
+			var at := Vector3(-2.75 + i * 0.5, 1.17, -23.8 + j * 0.6)
+			var c: Color = fish[(i / 3 + j) % fish.size()]
+			_ball(root, at, Vector3(0.18, 0.12, 0.46), c)
+			_slab(root, at + Vector3(0, 0, -0.27), Vector3(0.16, 0.03, 0.1), c.darkened(0.2), 0)
+			_ball(root, at + Vector3(0.05, 0.05, 0.14), Vector3(0.045, 0.045, 0.045), dark)
+	for x in [-4.3, 4.3]:
+		_ball(root, Vector3(x, 2.6, -21.1), Vector3(0.45, 0.58, 0.45), Color(0.90, 0.28, 0.16))
+
+	# 農産物直売所：小屋と野菜の木箱
+	for x in [21.25, 25.15]:
+		for z in [-15.5, -12.9]:
+			_slab(root, Vector3(x, 1.4, z), Vector3(0.18, 2.8, 0.18), dark, 1)
+	_slab(root, Vector3(23.2, 1.4, -15.55), Vector3(4.1, 2.8, 0.12), wood, 1)
+	_slab(root, Vector3(23.2, 2.95, -14.3), Vector3(4.6, 0.22, 3.1), roof, 4)
+	_awning(root, Vector3(23.2, 2.55, -12.45), 4.5, 1.0, Color(0.20, 0.50, 0.28), white)
+	_sign(root, "農産物直売所", Vector3(23.2, 3.4, -12.8), 3.4)
+	_slab(root, Vector3(23.2, 0.42, -13.3), Vector3(4.0, 0.84, 1.0), wood, 1)
+	var veg := [Color(0.84, 0.18, 0.12), Color(0.36, 0.62, 0.22), Color(0.94, 0.54, 0.12), Color(0.46, 0.22, 0.50)]
+	for i in 4:
+		var x := 21.75 + i * 0.97
+		_slab(root, Vector3(x, 0.95, -13.2), Vector3(0.82, 0.22, 0.72), Color(0.66, 0.46, 0.26), 1)
+		for k in 9:
+			_ball(root, Vector3(x - 0.24 + (k % 3) * 0.24, 1.12, -13.42 + (k / 3) * 0.22), Vector3.ONE * 0.24, veg[i])
 
 # ----- 料理の見た目（湯気・炎・煙・材料・皿） -----
 
@@ -562,11 +658,15 @@ func _build_districts() -> void:
 	_add_box(d, "FarmStand", Vector3(4.2, 2.8, 2.8), Vector3(23.2, 1.4, -14.2), Color(0.66, 0.48, 0.30), "farm_stand", "農産物直売所（出荷）")
 	_add_label(d, "農産物直売所 [E]", Vector3(23.2, 3.3, -12.6))
 
+	_hide_boxes(d.get_node("FarmStand"))
+
 	# 海辺の魚市場（北奥）
 	_add_box(d, "SeaWater", Vector3(110.0, 0.2, 24.0), Vector3(0.0, -0.35, -34.0), Color(0.12, 0.42, 0.68), "", "", 0.15)
 	_add_box(d, "FishPier", Vector3(14.0, 0.35, 8.0), Vector3(0.0, 0.05, -24.5), Color(0.50, 0.44, 0.36))
 	_add_box(d, "FishMarketRoof", Vector3(12.0, 0.4, 6.5), Vector3(0.0, 3.6, -24.0), Color(0.28, 0.42, 0.56))
 	_add_box(d, "FishStall", Vector3(6.5, 1.1, 1.6), Vector3(0.0, 0.55, -23.5), Color(0.78, 0.86, 0.90), "fish_market", "海辺の魚市場（仕入れ）", 0.35)
+	_hide_boxes(d.get_node("FishStall"))
+	_hide_boxes(d.get_node("FishMarketRoof"))
 	_add_label(d, "魚市場 [E]", Vector3(0.0, 2.1, -22.2))
 
 func _build_farm_area() -> void:

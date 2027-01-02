@@ -19,14 +19,16 @@
 - 遊べる流れ: 注文 → 値付け → 通販（まとめ買い）→ 量る・切る・煮る・盛る → 客の提供と反応 → 1 日の報告、保存と読み込み。
 - 軽トラで離れた畑へ行く。次にやることを画面に表示。効果音と曲は起動時に合成（音は未確認）。
 - 鍋・食材を手で掴んで調理できる（コンロに置く→持ち上げる→皿へ盛る、食材をまな板へ）。
+- ガソリンスタンド・魚市場・直売所は屋根・看板・商品つきに作り直した（コンビニ・スーパー・競合店は装飾済み）。
 - 検証ゲートは 6 本の試験が全部 OK。人が通しで遊んだことはない。
 
 ## 次の順（docs/backlog.md）
 
-1. ガソリンスタンド・魚市場・直売所・コンビニ・スーパーを箱から作り直す
-2. 人が遊んだ感想で操作と音量を直す
+1. 人が遊んだ感想で操作と音量を直す
 
 ## 道具の準備（新しいコンテナで必要）
+
+- 撮影は `--fixed-fps 60` を付け、待つ間は `RenderingServer.render_loop_enabled = false` にすると速い。
 
 - Godot 4.4: `https://github.com/godotengine/godot/releases/download/4.4-stable/Godot_v4.4-stable_linux.x86_64.zip` を作業用フォルダに展開し、`GODOT=<実行ファイル> tools/godot/check_godot.sh`。
 - 撮影: `apt-get install -y mesa-vulkan-drivers` の後、`xvfb-run -a -s "-screen 0 1280x720x24" $GODOT --path godot -s res://tests/zz_shot.gd`（撮影用の一時スクリプト。`_test.gd` で終わる名前にしない。終わったら消す）。
