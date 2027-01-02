@@ -5,6 +5,7 @@ var _sun: DirectionalLight3D
 var _lamp_lights: Array[OmniLight3D] = []
 var _walkers: Array[Dictionary] = []
 var _farm: FarmScene
+var hands: KitchenHands
 var _location := ""
 var _sizzle_heat := -1.0
 var _env: Environment
@@ -34,6 +35,9 @@ func _ready() -> void:
 	GameState.served.connect(_on_served)
 	GameState.order_received.connect(_on_order_received)
 	_on_state_changed()
+	var player := get_node_or_null("../Player")
+	if player != null:
+		hands.bind_player.call_deferred(player)
 
 func _on_state_changed() -> void:
 	_follow_location()
@@ -45,7 +49,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	_update_walkers(delta)
 	_update_cooking_effects()
-	var heat := 0.0 if GameState.pan.is_empty() else float(GameState.pan["heat"])
+	var heat := 0.0 if not GameState.is_pan_on_stove() else float(GameState.pan["heat"])
 	if heat != _sizzle_heat:
 		_sizzle_heat = heat
 		Sfx.set_sizzle(heat)
@@ -243,6 +247,10 @@ func _build_model() -> void:
 	var props := Node3D.new()
 	props.name = "KitchenProps"
 	add_child(props)
+	hands = KitchenHands.new()
+	hands.name = "KitchenHands"
+	add_child(hands)
+	(_model.find_child("StovePot", true, false) as Node3D).visible = false
 	for spec in [["Pot", "鍋", Vector3(0.44, 0.24, 0.4)], ["Pan", "フライパン", Vector3(0.36, 0.1, 0.4)],
 			["Plate", "白い皿", Vector3(0.34, 0.05, 0.34)], ["TomatoProp", "トマト", Vector3(0.15, 0.13, 0.15)],
 			["OnionProp", "玉ねぎ", Vector3(0.16, 0.15, 0.16)]]:
@@ -308,6 +316,7 @@ func _make_grabbable(parent: Node3D, node_name: String, label: String, size: Vec
 	mesh.owner = null
 	rb.add_child(mesh)
 	mesh.position = Vector3.ZERO
+	hands.register(rb)
 
 ## 周りの店に、瓦屋根・光る窓・暖簾・看板を付ける。face は正面の向き（+1 で +z）
 func _decorate_block(center: Vector3, size: Vector3, face: float, cloth: Color, title: String) -> void:
@@ -396,10 +405,16 @@ func _build_cooking_effects() -> void:
 	_fire.visible = false
 
 func _update_cooking_effects() -> void:
-	var on := not GameState.pan.is_empty()
+	var on := GameState.is_pan_on_stove()
 	_fire.visible = on
-	_steam.emitting = on and float(GameState.pan["sim"]["core"]) > 55.0
-	_smoke.emitting = on and float(GameState.pan["sim"]["char"]) > 0.35
+	# 湯気と煙は、火から下ろしても鍋について行く
+	var has := not GameState.pan.is_empty()
+	_steam.emitting = has and float(GameState.pan["sim"]["core"]) > 55.0
+	_smoke.emitting = has and float(GameState.pan["sim"]["char"]) > 0.35
+	if has:
+		var vessel: Node3D = hands.bodies[str(GameState.pan.get("vessel", "Pot"))]
+		_steam.position = vessel.global_position + Vector3(0, 0.2, 0)
+		_smoke.position = _steam.position
 	if not on:
 		_fire_light.light_energy = 0.0
 		return

@@ -35,10 +35,7 @@
 
 ## コミット時の attribution（Claude 専用）
 
-```
-Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01XBdQUHqirsgwTtaJ3gcFDh
-```
+その会話で指示されている `Co-Authored-By` と `Claude-Session` の 2 行を末尾に付ける（固定の値は書かない。会話ごとに変わる）。
 
 モデル名はコミットメッセージやリポジトリの成果物に書かない（上記 2 行を除く）。
 PR はユーザーが頼んだときだけ作る。

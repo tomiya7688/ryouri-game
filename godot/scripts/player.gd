@@ -2,6 +2,8 @@ extends CharacterBody3D
 ## 一人称プレイヤー（WASD 移動・マウス視点・E で操作・G で掴む/置く・T で 30 分待つ・Esc で解除）。
 
 signal interact_requested(target_id: String, target_label: String)
+signal grabbed(body: RigidBody3D)
+signal released(body: RigidBody3D, target: Object)
 
 @export var speed: float = 4.6
 @export var mouse_sensitivity: float = 0.0022
@@ -74,12 +76,18 @@ func _physics_process(delta: float) -> void:
 
 func _toggle_grab() -> void:
 	if held_body != null:
-		held_body.freeze = false
-		held_body.gravity_scale = 1.0
-		held_body.linear_velocity = (-camera.global_transform.basis.z) * 1.4
+		var body := held_body
+		ray.force_raycast_update()
+		var target: Object = ray.get_collider() if ray.is_colliding() else null
+		ray.remove_exception(body)
+		body.freeze = false
+		body.gravity_scale = 1.0
+		body.linear_velocity = (-camera.global_transform.basis.z) * 1.4
 		held_body = null
 		held_label = ""
+		released.emit(body, target)
 		return
+	ray.force_raycast_update()
 	if ray and ray.is_colliding():
 		var col := ray.get_collider()
 		if col is RigidBody3D and col.has_meta("grabbable"):
@@ -87,6 +95,8 @@ func _toggle_grab() -> void:
 			held_label = str(col.get_meta("grab_label", "物"))
 			held_body.freeze = true
 			held_body.gravity_scale = 0.0
+			ray.add_exception(held_body)
+			grabbed.emit(held_body)
 
 func _update_held(_delta: float) -> void:
 	if held_body == null:
@@ -98,13 +108,26 @@ func _update_held(_delta: float) -> void:
 func _update_target() -> void:
 	current_target_id = ""
 	current_target_label = ""
-	if held_body != null:
-		current_target_label = "[G] %s を置く" % held_label
-		return
-	if ray and ray.is_colliding():
-		var col := ray.get_collider()
-		if col is Node and col.has_meta("interact_id"):
-			current_target_id = str(col.get_meta("interact_id"))
-			current_target_label = str(col.get_meta("interact_label"))
-		elif col is RigidBody3D and col.has_meta("grabbable"):
-			current_target_label = "[G] %s を掴む" % str(col.get_meta("grab_label", "物"))
+	var col: Object = ray.get_collider() if ray and ray.is_colliding() else null
+	if col is Node and col.has_meta("interact_id") and held_body == null:
+		current_target_id = str(col.get_meta("interact_id"))
+		current_target_label = str(col.get_meta("interact_label"))
+		if col.has_meta("grabbable"):
+			current_target_label += " ／ [G] 掴む"
+	elif held_body != null:
+		current_target_label = "[G] %s を%s" % [held_label, _place_hint(col)]
+	elif col is RigidBody3D and col.has_meta("grabbable"):
+		current_target_label = "[G] %s を掴む" % str(col.get_meta("grab_label", "物"))
+
+func _place_hint(col: Object) -> String:
+	if not (col is Node):
+		return "置く"
+	var id := str((col as Node).get_meta("interact_id", ""))
+	if str(held_body.name) in KitchenHands.VESSELS:
+		if id == "stove":
+			return "コンロに置く"
+		if str((col as Node).name) == "Plate":
+			return "傾けて盛る"
+	elif held_body.has_meta("ingredient") and id == "prep":
+		return "まな板に置く"
+	return "置く"

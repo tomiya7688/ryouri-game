@@ -32,6 +32,7 @@ func _ready() -> void:
 	close_btn.pressed.connect(close_panel)
 	GameState.state_changed.connect(_refresh)
 	GameState.day_ended.connect(_on_day_ended)
+	GameState.cut_requested.connect(_on_cut_requested)
 	right_label.custom_minimum_size = Vector2(290, 0)
 	_step_label = Label.new()
 	_step_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -158,7 +159,8 @@ F5: 保存　F9: 読み込み　M: 音を消す　F1: この説明　Esc: 閉じ
 【営業の流れ】
 1. 注文ボードか電話で注文を受け、値段を決める
 2. PC通販・畑・魚市場で材料をそろえる
-3. 調理台で量って切り、コンロで火にかけて、皿に盛る
+3. 調理台で量り、食材を掴んでまな板へ置いて切る。鍋かフライパンをコンロに置くと
+   火にかかり、持ち上げると下りる。白い皿に向けて置くと盛れる
 4. 翌日の夕方に客が来る。皿がそろっていれば提供される
 畑へは店の前の軽トラで行く（ガソリンと 30 分かかる）。画面上に次にやることが出る"""
 
@@ -292,6 +294,8 @@ func _build_pan_controls() -> void:
 	_live_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel_body.add_child(_live_label)
 	_update_live()
+	if not GameState.is_pan_on_stove():
+		_add_button("コンロに戻す", _return_to_stove)
 	_add_row_buttons([
 		["弱火", GameState.set_heat.bind(CookingSim.LOW_HEAT)],
 		["中火", GameState.set_heat.bind(CookingSim.DEFAULT_HEAT)],
@@ -306,6 +310,10 @@ func _build_pan_controls() -> void:
 		["捨てる", _discard_pan],
 	])
 	_add_text("時間が経つほど火が入ります。パネルを閉じても鍋は煮え続けます。")
+
+func _return_to_stove() -> void:
+	GameState.set_pan_on_stove(true)
+	_rebuild_panel()
 
 func _plate_pan() -> void:
 	GameState.plate_pan()
@@ -322,6 +330,8 @@ func _update_live() -> void:
 	var sim: Dictionary = pan["sim"]
 	var heat: float = float(pan["heat"])
 	var heat_name := "弱火" if heat < 0.45 else ("中火" if heat < 0.72 else "強火")
+	if not GameState.is_pan_on_stove():
+		heat_name = "火から下ろしている"
 	_live_label.text = "%s（%s）\n経過 %d分（レシピ %d分） ／ 中心温度 %d℃\n様子: %s" % [
 		pan["dish"], heat_name, int(sim["minutes"]), int(sim["recipe_min"]),
 		int(round(float(sim["core"]))), CookingSim.look(sim),
@@ -429,6 +439,14 @@ func _update_scale(ing_name: String) -> void:
 		ing_name, int(GameState.prep["amounts"].get(ing_name, 0)),
 		int(info["ingredients"][ing_name]), have, cut_txt,
 	]
+
+## 食材をまな板に置いたら、切る画面を開く
+func _on_cut_requested(ing_name: String) -> void:
+	var style: Variant = GameData.dish_info(str(GameState.prep["dish"])).get("cut", {}).get(ing_name)
+	if style == null:
+		return
+	_open_panel("prep", "調理台")
+	_open_cut(ing_name, str(style))
 
 func _open_cut(ing_name: String, style: String) -> void:
 	_stop_pour()

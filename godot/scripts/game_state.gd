@@ -5,6 +5,7 @@ signal state_changed
 signal served(order: Dictionary)
 signal order_received(channel: String)
 signal day_ended(report: Dictionary)
+signal cut_requested(ing_name: String)
 
 const SAVE_PATH := "user://save.dat"
 const SAVE_VERSION := 1
@@ -264,10 +265,12 @@ func buy_missing() -> int:
 func next_step() -> String:
 	if not ringing.is_empty():
 		return "電話が鳴っています。黒電話を調べて出てください"
+	if not pan.is_empty() and not is_pan_on_stove():
+		return "火から下ろしています。白い皿に向けて[G]で盛るか、コンロに[G]で戻してください"
 	if not pan.is_empty():
 		return "コンロで「%s」の火加減を見て、頃合いで盛ってください" % pan["dish"]
 	if not prep.is_empty():
-		return "調理台で量って切ったら、鍋に入れてください（%s）" % prep["dish"]
+		return "調理台で量ったら食材をまな板へ。鍋を掴んで[G]でコンロに置くと火にかかります（%s）" % prep["dish"]
 	if not incoming.is_empty():
 		return "厨房の左の注文ボードで、注文を受けるか決めてください"
 	var todo := pending_dishes()
@@ -343,6 +346,8 @@ func put_in_pan(heat: float) -> bool:
 	pan = {
 		"dish": dish_name,
 		"amounts": amounts.duplicate(),
+		"vessel": "Pot",
+		"on_stove": true,
 		"cut_score": 100.0 if cut_count == 0 else cut_total / cut_count,
 		"salt_added": 0.0,
 		"heat": heat,
@@ -352,6 +357,15 @@ func put_in_pan(heat: float) -> bool:
 	add_log("%sを火にかけた" % dish_name)
 	state_changed.emit()
 	return true
+
+func is_pan_on_stove() -> bool:
+	return not pan.is_empty() and bool(pan.get("on_stove", true))
+
+## 鍋を火にかける（true）・火から下ろす（false）。下ろしている間は煮えず、ガスも使わない
+func set_pan_on_stove(on: bool) -> void:
+	if not pan.is_empty() and is_pan_on_stove() != on:
+		pan["on_stove"] = on
+		state_changed.emit()
 
 func set_heat(heat: float) -> void:
 	if not pan.is_empty():
@@ -721,7 +735,7 @@ func advance(minutes: int) -> void:
 	state_changed.emit()
 
 func _tick_minute() -> void:
-	if not pan.is_empty():
+	if is_pan_on_stove():
 		CookingSim.step(pan["sim"], float(pan["heat"]))
 		money -= int(GameData.config.get("fixedCosts", {}).get("gasPerCookMinute", 15))
 	hunger = max(0.0, hunger - 0.04)
