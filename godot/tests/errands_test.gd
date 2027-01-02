@@ -32,7 +32,9 @@ func _initialize() -> void:
 	_check(GS.buy_and_eat("幕の内弁当", 580, 56.0, 14.0) and GS.hunger > 60.0 and GS.mood > 25.0 and GS.money == money - 580, "買って食べると空腹とやる気が戻る")
 
 	GS.stock["鮭"] = 0
-	_check(GS.buy_fish_market("鮭", 300) and int(GS.stock["鮭"]) == 300, "魚市場で仕入れるとすぐ在庫に入る")
+	_check(GS.buy_fish_market("鮭", 300) and int(GS.stock["鮭"]) == 0 and int(GS.carried["鮭"]) == 300, "魚市場で仕入れた魚は手荷物になる")
+	GS.unload_carried()
+	_check(int(GS.stock["鮭"]) == 300, "持ち帰ると魚が在庫に入る")
 
 	_check(GS.list_ingredient_for_sale("鮭", 100) and int(GS.stock["鮭"]) == 200, "裏手の直売に出品できる")
 	money = GS.money
@@ -50,7 +52,9 @@ func _initialize() -> void:
 		GS.stock[nm] = 0
 		money = GS.money
 		var before: int = GS.now
-		_check(GS.buy_at_store(shop, nm, 500) and int(GS.stock[nm]) == 500 and GS.money == money - GS.store_price(shop, nm, 500) and GS.now > before, "%s で %s を買うとすぐ在庫に入る" % [shop, nm])
+		_check(GS.buy_at_store(shop, nm, 500) and int(GS.carried.get(nm, 0)) == 500 and int(GS.stock[nm]) == 0 and GS.money == money - GS.store_price(shop, nm, 500) and GS.now > before, "%s で %s を買うと手荷物になる（在庫には入らない）" % [shop, nm])
+		GS.unload_carried()
+		_check(int(GS.stock[nm]) == 500 and GS.carried.is_empty(), "%s で買った %s は持ち帰ると在庫に入る" % [shop, nm])
 	_check(GS.store_price("convenience", "卵", 100) > GS.store_price("supermarket", "卵", 100), "コンビニはスーパーより高い")
 	_check(not GS.buy_at_store("convenience", "羊の内臓", 500), "置いていない品は買えない")
 

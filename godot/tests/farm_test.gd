@@ -39,7 +39,9 @@ func _initialize() -> void:
 
 	var before_stock := int(GS.stock.get(crop, 0))
 	_check(GS.harvest_plot(0), "収穫できる")
-	_check(int(GS.stock.get(crop, 0)) > before_stock, "収穫で %s が在庫に増える" % crop)
+	_check(int(GS.carried.get(crop, 0)) > 0 and int(GS.stock.get(crop, 0)) == before_stock, "収穫した %s は手荷物になる" % crop)
+	GS.unload_carried()
+	_check(int(GS.stock.get(crop, 0)) > before_stock, "店へ持ち帰ると %s が在庫に増える" % crop)
 	_check(GS.harvest_plot(0) == false, "収穫後の区画はもう収穫できない")
 
 	var before_money := int(GS.money)

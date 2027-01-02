@@ -594,7 +594,7 @@ func _build_food_shop_panel(shop_name: String, items: Array) -> void:
 ## 町の店の材料棚。受けた注文に足りない物はまとめて買える
 func _build_store_goods(store_id: String) -> void:
 	var items := GameState.store_items(store_id)
-	_add_text("— 材料を買う（500g・その場で在庫に入る） —")
+	_add_text("— 材料を買う（500g・店へ持ち帰ると在庫に入る） —")
 	var short := GameState.missing_for_orders()
 	var here: Array = short.keys().filter(func(n): return items.has(n))
 	if not here.is_empty():
@@ -604,7 +604,7 @@ func _build_store_goods(store_id: String) -> void:
 			_rebuild_panel()
 		)
 	for nm in items:
-		_add_button("%s 500g（%s・在庫 %dg）" % [nm, GameData.format_yen(GameState.store_price(store_id, nm, 500)), int(GameState.stock.get(nm, 0))], func():
+		_add_button("%s 500g（%s・手持ち %dg）" % [nm, GameData.format_yen(GameState.store_price(store_id, nm, 500)), int(GameState.stock.get(nm, 0)) + int(GameState.carried.get(nm, 0))], func():
 			GameState.buy_at_store(store_id, nm, 500)
 			_rebuild_panel()
 		)
@@ -628,13 +628,13 @@ func _build_farm_stand_panel() -> void:
 	_build_store_goods("farm_stand")
 
 func _build_fish_market_panel() -> void:
-	_add_text("海辺の魚市場：魚介類を通販の 8 割で即仕入れできます（10 分経過）。")
+	_add_text("海辺の魚市場：魚介類を通販の 8 割で仕入れられます（10 分経過・店へ持ち帰ると在庫に入る）。")
 	for nm in ["白身魚", "鮭", "エビ", "イカ", "イワシ", "アンチョビ"]:
 		var item: Dictionary = GameData.shop_by_name.get(nm, {})
 		if item.is_empty():
 			continue
 		var cost := int(round(float(item.get("price", 300)) * 0.8 * 3.0))
-		_add_button("%s 300g（%s・即入手）" % [nm, GameData.format_yen(cost)], func():
+		_add_button("%s 300g（%s）" % [nm, GameData.format_yen(cost)], func():
 			GameState.buy_fish_market(nm, 300)
 			_rebuild_panel()
 		)
@@ -687,6 +687,9 @@ func _refresh() -> void:
 		r.append("皿　%s（出来 %d）" % [pl["dish"], int(pl["quality"])])
 	if not GameState.pan.is_empty():
 		r.append("火にかけ中　%s" % GameState.pan["dish"])
+	if not GameState.carried.is_empty():
+		var bags: Array = GameState.carried.keys().map(func(k): return "%s %dg" % [k, int(GameState.carried[k])])
+		r.append("手荷物　%s" % "、".join(bags))
 	if not GameState.deliveries.is_empty():
 		r.append("配送中 %d 件" % GameState.deliveries.size())
 	if not GameState.reviews.is_empty():

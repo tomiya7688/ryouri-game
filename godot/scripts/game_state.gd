@@ -10,7 +10,7 @@ signal cut_requested(ing_name: String)
 const SAVE_PATH := "user://save.dat"
 const SAVE_VERSION := 1
 const SAVE_KEYS := ["now", "money", "reputation", "location", "weather", "weather_forecast", "next_weather", "demand",
-	"fuel", "hunger", "mood", "stock", "plates", "prep", "pan", "deliveries", "incoming", "accepted", "ringing",
+	"fuel", "hunger", "mood", "stock", "carried", "plates", "prep", "pan", "deliveries", "incoming", "accepted", "ringing",
 	"listings", "reviews", "plots", "logs", "_next_id", "today", "last_report"]
 
 const DAY := 1440
@@ -35,6 +35,7 @@ var hunger: float = 100.0
 var mood: float = 100.0
 
 var stock: Dictionary = {}       # 食材名 -> g / 種 '種:作物名' -> 袋
+var carried: Dictionary = {}     # 手荷物（買った・収穫した食材。店の厨房に持ち帰ると在庫に入る） 食材名 -> g
 var plates: Array = []           # 料理 { id, dish, grams, kcal, quality, salt_ratio, char, core_c, reasons }
 var prep: Dictionary = {}        # 下ごしらえ中 { dish, amounts, cuts }
 var pan: Dictionary = {}         # 火にかけた鍋 { dish, amounts, cut_score, salt_added, heat, sim }
@@ -80,6 +81,7 @@ func _reset_state() -> void:
 	demand = _roll_demand()
 	plots = FarmSim.create_plots()
 	stock = {"米": 1000, "牛肉": 500, "玉ねぎ": 400, "塩": 200, "トマト": 450, "卵": 300, "種:トマト": 2}
+	carried = {}
 	plates.clear()
 	prep = {}
 	pan = {}
@@ -238,8 +240,8 @@ func pending_dishes() -> Array[String]:
 				out.append(str(dish))
 	return out
 
-## pending_dishes を作るのに足りない食材（在庫と配送中を引いた g）
-func missing_for_orders(include_deliveries: bool = true) -> Dictionary:
+## pending_dishes を作るのに足りない食材（在庫を引いた g。include_incoming なら配送中と手荷物も引く）
+func missing_for_orders(include_incoming: bool = true) -> Dictionary:
 	var need: Dictionary = {}
 	for dish in pending_dishes():
 		var ings: Dictionary = GameData.dish_info(dish).get("ingredients", {})
@@ -247,7 +249,8 @@ func missing_for_orders(include_deliveries: bool = true) -> Dictionary:
 			if ing != "水":
 				need[ing] = int(need.get(ing, 0)) + int(ings[ing])
 	var coming: Dictionary = {}
-	if include_deliveries:
+	if include_incoming:
+		coming = carried.duplicate()
 		for d in deliveries:
 			for ing in (d.get("items", {}) as Dictionary).keys():
 				coming[ing] = int(coming.get(ing, 0)) + int(d["items"][ing])
@@ -285,6 +288,8 @@ func next_step() -> String:
 		if not short.is_empty():
 			return "材料が %d 品足りません。PC の「まとめて注文」か買い物へ" % short.size()
 		if not missing_for_orders(false).is_empty():
+			if not carried.is_empty():
+				return "手荷物の食材を店の厨房へ持ち帰ってください"
 			return "配送を待っています（T で 30 分進む）"
 		return "調理台で「%s」を作ってください" % todo[0]
 	if not accepted.is_empty():
@@ -549,7 +554,7 @@ func harvest_plot(plot_id: int) -> bool:
 		return false
 	var c := str(r["crop"])
 	var g := int(r["grams"])
-	stock[c] = int(stock.get(c, 0)) + g
+	_carry(c, g)
 	add_log("区画%dの%sを %dg 収穫した" % [plot_id + 1, c, g])
 	state_changed.emit()
 	return true
@@ -643,10 +648,27 @@ func buy_at_store(store_id: String, ing_name: String, grams: int = 500) -> bool:
 		return false
 	var cost := store_price(store_id, ing_name, grams)
 	money -= cost
-	stock[ing_name] = int(stock.get(ing_name, 0)) + grams
+	_carry(ing_name, grams)
 	add_log("%sを %dg 買った（%s）" % [ing_name, grams, GameData.format_yen(cost)])
 	advance(10)
 	return true
+
+# ----- 手荷物 -----
+
+func _carry(ing_name: String, grams: int) -> void:
+	carried[ing_name] = int(carried.get(ing_name, 0)) + grams
+
+## 手荷物を店の在庫にしまう（店の中に入ったときに呼ぶ）
+func unload_carried() -> void:
+	if carried.is_empty() or location != "shop":
+		return
+	var parts: Array[String] = []
+	for k in carried.keys():
+		stock[k] = int(stock.get(k, 0)) + int(carried[k])
+		parts.append("%s %dg" % [k, int(carried[k])])
+	carried = {}
+	add_log("持ち帰った食材をしまった（%s）" % "、".join(parts))
+	state_changed.emit()
 
 # ----- 農産物直売所・魚市場 -----
 
@@ -668,8 +690,8 @@ func buy_fish_market(ing_name: String, grams: int = 300) -> bool:
 		return false
 	var cost := int(round(float(item.get("price", 300)) * 0.8 * grams / 100.0))
 	money -= cost
-	stock[ing_name] = int(stock.get(ing_name, 0)) + grams
-	add_log("魚市場で%s %dg を仕入れ（%s・即入手）" % [ing_name, grams, GameData.format_yen(cost)])
+	_carry(ing_name, grams)
+	add_log("魚市場で%s %dg を仕入れた（%s）" % [ing_name, grams, GameData.format_yen(cost)])
 	advance(10)
 	state_changed.emit()
 	return true
@@ -984,6 +1006,7 @@ func load_game() -> bool:
 	if not (data is Dictionary) or int(data.get("version", 0)) != SAVE_VERSION:
 		add_log("保存データを読み込めない")
 		return false
+	carried = {}  # 古い保存データには無い
 	for k in SAVE_KEYS:
 		if not data.has(k):
 			continue

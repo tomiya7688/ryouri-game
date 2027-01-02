@@ -68,6 +68,19 @@ func _initialize() -> void:
 		_check(buttons.size() == GS.store_items(shop).size(), "%s の画面に材料が並ぶ" % shop)
 		hud.close_panel()
 
+	# 買った物は店の厨房に入るまで在庫にならない
+	GS.stock = {}
+	GS.carried = {}
+	player.global_position = Vector3(-22.0, 0.15, -3.0)
+	GS.buy_at_store("convenience", "卵", 500)
+	await process_frame
+	await process_frame
+	_check(int(GS.stock.get("卵", 0)) == 0 and int(GS.carried.get("卵", 0)) == 500, "店の外では手荷物のまま")
+	player.global_position = Vector3(0.0, 0.15, -9.2)
+	await process_frame
+	await process_frame
+	_check(int(GS.stock.get("卵", 0)) == 500 and GS.carried.is_empty(), "厨房に入ると在庫にしまわれる")
+
 	var dir := DirAccess.open("user://")
 	if dir:
 		dir.remove("town_test.dat")

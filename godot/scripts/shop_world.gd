@@ -45,7 +45,17 @@ func _on_state_changed() -> void:
 	_update_farm_visuals()
 	_update_food()
 
+## 店の厨房（床の上）に手荷物を持って入ると、在庫にしまう
+func _unload_in_shop() -> void:
+	var player := get_node_or_null("../Player") as Node3D
+	if player == null or GameState.carried.is_empty():
+		return
+	var at := player.global_position
+	if absf(at.x) < 4.9 and at.z > -12.9 and at.z < -4.1:
+		GameState.unload_carried()
+
 func _process(delta: float) -> void:
+	_unload_in_shop()
 	_time += delta
 	_update_walkers(delta)
 	_update_cooking_effects()
